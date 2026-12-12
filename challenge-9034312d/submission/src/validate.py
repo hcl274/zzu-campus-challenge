@@ -90,6 +90,19 @@ def check_diagram(nodes, edges, positions, canvas, style=None, kind="route"):
             if e["type"] in ("material", "energy", "signal", "mechanical") and not (e.get("from_port") and e.get("to_port")):
                 issues.append({"level": "info", "code": "unportled_connection",
                                "msg": f"connection {e['id']} ({e['source']}->{e['target']}) not anchored to ports"})
+        # port direction sanity: an edge must not leave an "in" port or enter an "out" port
+        for e in edges:
+            sn = by_id.get(e["source"]); tn = by_id.get(e["target"])
+            if e.get("from_port") and sn:
+                p = next((x for x in sn.get("ports", []) if x["id"] == e["from_port"]), None)
+                if p and p.get("direction") == "in":
+                    issues.append({"level": "warning", "code": "port_direction",
+                                   "msg": f"edge {e['id']} leaves 'in' port {e['from_port']} of {e['source']}"})
+            if e.get("to_port") and tn:
+                p = next((x for x in tn.get("ports", []) if x["id"] == e["to_port"]), None)
+                if p and p.get("direction") == "out":
+                    issues.append({"level": "warning", "code": "port_direction",
+                                   "msg": f"edge {e['id']} enters 'out' port {e['to_port']} of {e['target']}"})
         # quantities stated but not expanded
         for n in nodes:
             if (n.get("qty") or 1) > 1:

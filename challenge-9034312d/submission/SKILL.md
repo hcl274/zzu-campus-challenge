@@ -34,7 +34,8 @@ a port, an arrow direction, a numeric value or a unit.
 - Input: `/input/case.json` and `/input/task.md`, plus material files listed in
   `case.json` (PDFs are the real sources; parse them, do not trust filenames).
 - Work dir: `/app/work` (intermediate files, `spec.json`).
-- Output dir: `/app/output` (final editable SVG + PNG/PDF + `result.json`).
+- Output dir: `/app/output` (final editable SVG + PNG/PDF + `result.json`,
+  plus `element_map.json` and `provenance.json` for independent review).
 - Budget: 64 model requests, 900 s wall time, 16384 tokens/response.
   Save the spec and SVG **early**, then improve incrementally.
 - The Skill scripts are installed under `/skills/weekly-skill/src/`. If that
@@ -77,8 +78,10 @@ Apparatus parts additionally carry `ports` and `qty`; route steps carry
 ```json
 {"id": "reactor", "label": "反应器", "category": "reactor", "qty": 1,
  "ports": [
-   {"id": "reactor.in", "side": "left", "label": "进料口", "kind": "material"},
-   {"id": "reactor.out", "side": "right", "label": "出料口", "kind": "material"}],
+   {"id": "reactor.in", "side": "left", "label": "进料口", "kind": "material",
+    "direction": "in"},
+   {"id": "reactor.out", "side": "right", "label": "出料口", "kind": "material",
+    "direction": "out"}],
  "attrs": {"T": {"value": 300, "unit": "K",
                  "source": {"locator": "fig3.pdf p2", "quote": "300 K"}}},
  "sources": [{"locator": "fig3.pdf p1", "quote": "反应器 ..."}],
@@ -96,7 +99,9 @@ Rules:
   `qty > 1` is drawn as one symbol with a `×N` suffix and flagged in checks —
   never draw extra units the source does not place explicitly.
 - `ports` — only ports the material states. `side` ∈ `left/right/top/bottom`;
-  `kind` ∈ `material/energy/signal/mechanical/unspecified`.
+  `kind` ∈ `material/energy/signal/mechanical/unspecified`; `direction` ∈
+  `in/out/io/unknown` (an edge must not leave an `in` port or enter an `out`
+  port — the check flags it).
 - `attrs` — measured values with `value` + `unit` + `source`. **Never fill a
   value you did not read.**
 - `stage` (route) — the phase name; steps in the same stage share a vertical
@@ -124,9 +129,14 @@ Apparatus connections are anchored to ports and carry a **flow type**:
 
 Route links use `precedes` (→), `parallel` (dashed —), `branch` (→, fan-out),
 `merge` (→, fan-in), `feedback` (dashed →, routed backward), `depends_on`
-(dotted →). Direction rules (the most common failure — check every arrow):
-- "A 进入 B" / "A flows into B" ⇒ `source=A, target=B`.
-- "B receives from A" ⇒ still `source=A, target=B`.
+(dotted →). A biological **mechanism / pathway** (e.g. the challenge hint
+"figure03 biological sources") uses `activates` (→), `inhibits` (⊣ bar),
+`regulates` (→), `translocates` (→), `binds` (—), `part_of`/`contains` (→);
+the node categories `protein/gene/rna/complex/small_molecule/receptor/ligand/
+enzyme/transcription_factor/membrane/compartment/cell` map to distinct
+colours. Direction rules (the most common failure — check every arrow):
+- "A 进入 B" / "A flows into B" / "A activates B" ⇒ `source=A, target=B`.
+- "B receives from A" / "B is activated by A" ⇒ still `source=A, target=B`.
 - If the source does not state a direction, use `unspecified` and record
   `uncertainty` — do not guess the arrow.
 - A branch must have ≥2 outgoing; a merge must have ≥2 incoming. Missing
@@ -214,13 +224,15 @@ with a documented reason.
 The runner performs, and `result.json.exports` records:
 
 - **SVG**: exists, has `<svg>`, `<text>`, layers, provenance attributes, no
-  raster smuggling.
+  raster smuggling; embeds the full model in `<metadata id="model-embed">` so
+  the drawing can be read back and re-derived.
 - **PNG/PDF**: real rendering (cairosvg → rsvg-convert → inkscape →
   LibreOffice(+poppler/ghostscript) → matplotlib fallback). Verifies magic
   bytes, dimensions (PNG) and page count (PDF).
 - **Diagram checks** (`checks.issues`): node overlap, text overflow, self-loop,
   out-of-canvas, missing source, missing unit, dangling edge, port mismatch,
-  unported connection, unmerged branch, isolated node, quantity-noted.
+  port direction, unported connection, unmerged branch, isolated node,
+  quantity-noted.
 
 Read `result.json.checks.summary` after every run; fix `error` items first.
 

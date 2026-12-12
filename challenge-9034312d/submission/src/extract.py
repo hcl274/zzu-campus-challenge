@@ -10,7 +10,7 @@ source does not state is recorded as uncertainty, never silently invented.
 import json
 import re
 
-from model import new_node, new_edge, new_port, FLOW_TYPES, LINK_TYPES, DIAGRAM_KINDS
+from model import new_node, new_edge, new_port, FLOW_TYPES, LINK_TYPES, BIOREL_TYPES, DIAGRAM_KINDS
 
 
 def parse_json_block(text):
@@ -82,8 +82,9 @@ def normalize_nodes(raw_nodes, kind):
             pid = _safe_id(p.get("id"), port_used, f"{nid}.p{pi+1}")
             port_used.add(pid)
             side = p.get("side", "left")
-            ports.append(new_port(pid, side, p.get("label"),
-                                  p.get("kind"), p.get("sources") or p.get("evidence") or []))
+            ports.append(new_port(pid, side, p.get("label"), p.get("kind"),
+                                  p.get("sources") or p.get("evidence") or [],
+                                  p.get("direction")))
         cat = n.get("category") or ("stage" if kind == "route" else "unit")
         nodes.append(new_node(
             nid, label, cat,
@@ -156,7 +157,7 @@ def normalize_edges(raw_edges, nodes, kind):
                            "msg": f"edge #{i} unresolved endpoint {e.get('source')!r}->{e.get('target')!r}"})
             continue
         etype = e.get("type") or e.get("relation") or ("material" if kind == "apparatus" else "precedes")
-        if etype not in FLOW_TYPES and etype not in LINK_TYPES:
+        if etype not in FLOW_TYPES and etype not in LINK_TYPES and etype not in BIOREL_TYPES:
             issues.append({"level": "warning",
                            "msg": f"edge #{i} unknown type '{etype}', using 'unspecified'"})
             etype = "unspecified"
@@ -228,4 +229,6 @@ def detect_kind(nodes, edges, explicit=None):
         return "apparatus"
     if has_stages or flow_types & set(LINK_TYPES):
         return "route"
+    if flow_types & set(BIOREL_TYPES):
+        return "flow"   # biological mechanism / pathway
     return "route" if flow_types & {"precedes", "branch", "merge", "feedback", "parallel"} else "flow"

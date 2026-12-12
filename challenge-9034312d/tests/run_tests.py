@@ -224,6 +224,54 @@ def test_export_failure():
     check("export_missing_svg_verify", export_mod.verify_png("/tmp/never.png") == {"exists": False})
 
 
+def test_biological_mechanism():
+    case, kind, nodes, edges = _case("SYN-bio-001", "flow", [
+        {"id": "lig", "label": "配体", "category": "ligand",
+         "sources": [{"locator": "m p1", "quote": "配体"}]},
+        {"id": "rec", "label": "受体", "category": "receptor",
+         "sources": [{"locator": "m p1", "quote": "受体"}]},
+        {"id": "kin", "label": "激酶", "category": "enzyme",
+         "sources": [{"locator": "m p1", "quote": "激酶"}]},
+    ], [
+        {"id": "r1", "source": "lig", "target": "rec", "type": "activates",
+         "sources": [{"locator": "m p1", "quote": "配体激活受体"}]},
+        {"id": "r2", "source": "rec", "target": "kin", "type": "inhibits",
+         "sources": [{"locator": "m p1", "quote": "受体抑制激酶"}]},
+    ])
+    res, out = _run({"kind": kind, "nodes": nodes, "edges": edges}, case)
+    check("bio_success", res["status"] == "success", res["status"])
+    check("bio_kind_flow", res["diagram_kind"] == "flow", res["diagram_kind"])
+    with open(os.path.join(out, "diagram.svg"), encoding="utf-8") as f:
+        svg = f.read()
+    check("bio_tee_marker", "teehead" in svg)          # inhibition bar present
+    check("bio_arrow_marker", "arrowhead" in svg)      # activation arrow present
+    check("bio_model_embed", "model-embed" in svg)     # full model embedded
+
+
+def test_contract_list_form():
+    # output_contract provided as a list of {name, description}
+    case = {
+        "case_id": "SYN-list-001", "example": True, "synthetic_data": True,
+        "materials": ["material.md"],
+        "output_contract": [{"name": "editable_source", "description": "svg"},
+                            {"name": "exports", "description": "png/pdf"},
+                            {"name": "status", "description": "state"}],
+    }
+    spec = {"kind": "route", "nodes": [
+        {"id": "a", "label": "A", "category": "process", "sources": [{"locator": "m p1", "quote": "A"}]},
+        {"id": "b", "label": "B", "category": "process", "sources": [{"locator": "m p1", "quote": "B"}]}],
+        "edges": [{"id": "e1", "source": "a", "target": "b", "type": "precedes",
+                   "sources": [{"locator": "m p1", "quote": "A到B"}]}]}
+    res, out = _run(spec, case)
+    contract_names = {item["name"] for item in case["output_contract"]}
+    check("list_contract_echoed", contract_names.issubset(set(res["output_contract"])),
+          str(list(res["output_contract"].keys())))
+    check("list_contract_unfilled_empty", res.get("unfilled_output_contract") == [],
+          str(res.get("unfilled_output_contract")))
+    check("element_map_written", os.path.exists(os.path.join(out, "element_map.json")))
+    check("provenance_written", os.path.exists(os.path.join(out, "provenance.json")))
+
+
 def test_selfcheck():
     cks = runner.selfcheck()
     check("selfcheck_importable", any(c.get("file") == "src/*.py" and c.get("importable") for c in cks))
@@ -233,7 +281,8 @@ def test_selfcheck():
 def main():
     tests = [test_apparatus_basic, test_route_branch_merge, test_parallel_tasks,
              test_edit_move_keeps_connections, test_port_conflict, test_missing_source,
-             test_long_label, test_export_failure, test_selfcheck]
+             test_long_label, test_export_failure, test_biological_mechanism,
+             test_contract_list_form, test_selfcheck]
     for t in tests:
         try:
             t()

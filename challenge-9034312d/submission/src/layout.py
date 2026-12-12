@@ -83,39 +83,93 @@ def _port_side(node, port_id):
     return "left"
 
 
-def _orthogonal_route(a, b, side_a, side_b, style):
-    """Route A->B as an orthogonal elbow polyline with waypoints."""
+def _simple_elbow(a, b, side_a, side_b, style):
+    """Fallback orthogonal elbow (used when A* cannot find a path)."""
     ax, ay = a
     bx, by = b
     step = float(style.get("port_size", 7) + 12)
-    pts = [(ax, ay)]
-    # exit direction from A
     ex, ey = {"left": (-step, 0), "right": (step, 0),
               "top": (0, -step), "bottom": (0, step)}[side_a]
     ix, iy = {"left": (-step, 0), "right": (step, 0),
               "top": (0, -step), "bottom": (0, step)}[side_b]
     p1 = (ax + ex, ay + ey)
     p3 = (bx + ix, by + iy)
-    # horizontal/vertical manhattan elbow
     if side_a in ("left", "right"):
-        if abs(ax - bx) < 1e-6 and side_a != side_b:
-            mid_y = (ay + by) / 2
-            pts += [p1, (p1[0], mid_y), (p3[0], mid_y), p3]
-        else:
-            mid_x = (ax + ex + bx + ix) / 2
-            pts += [p1, (mid_x, ay + ey), (mid_x, by + iy), p3]
+        mid_x = (p1[0] + p3[0]) / 2
+        pts = [(ax, ay), p1, (mid_x, p1[1]), (mid_x, p3[1]), p3, (bx, by)]
     else:
-        if abs(ay - by) < 1e-6 and side_a != side_b:
-            mid_x = (ax + bx) / 2
-            pts += [p1, (mid_x, p1[1]), (mid_x, p3[1]), p3]
-        else:
-            mid_y = (ay + ey + by + iy) / 2
-            pts += [p1, (ax + ex, mid_y), (bx + ix, mid_y), p3]
-    pts.append((bx, by))
-    # collapse consecutive duplicates
+        mid_y = (p1[1] + p3[1]) / 2
+        pts = [(ax, ay), p1, (p1[0], mid_y), (p3[0], mid_y), p3, (bx, by)]
     out = [pts[0]]
     for p in pts[1:]:
         if abs(p[0] - out[-1][0]) > 1e-3 or abs(p[1] - out[-1][1]) > 1e-3:
+            out.append(p)
+    return out
+
+
+def _orthogonal_route(a, b, side_a, side_b, style, obstacles=None):
+    """Route A->B as an orthogonal polyline that avoids node boxes (A* grid).
+
+    ``obstacles`` is an iterable of (x, y, w, h) node rectangles to keep clear
+    of; the two endpoint anchors are allowed to sit on their own node border."""
+    from heapq import heappush, heappop
+    step = max(8, int(style.get("grid_step", 20)))
+    turn_pen = float(style.get("turn_penalty", 30))
+    pad = int(style.get("port_size", 7) + 6)
+    blocked = set()
+    if obstacles:
+        for (x, y, w, h) in obstacles:
+            for i in range(int((x - pad) // step), int((x + w + pad) // step) + 1):
+                for j in range(int((y - pad) // step), int((y + h + pad) // step) + 1):
+                    blocked.add((i, j))
+    start = (int(round(a[0] / step)), int(round(a[1] / step)))
+    goal = (int(round(b[0] / step)), int(round(b[1] / step)))
+    for c in (start, goal):
+        blocked.discard(c)
+    dirs = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+    exit_dir = {"left": (-1, 0), "right": (1, 0), "top": (0, -1), "bottom": (0, 1)}[side_a]
+    import itertools
+    counter = itertools.count()
+    came = {start: None}
+    gscore = {start: 0}
+    open_heap = [(abs(start[0]-goal[0]) + abs(start[1]-goal[1]), 0, start, exit_dir, next(counter))]
+    found = None
+    expanded = 0
+    max_expand = 25000
+    while open_heap and expanded < max_expand:
+        f, gc, pos, pdir, _ = heappop(open_heap)
+        expanded += 1
+        if pos == goal:
+            found = pos
+            break
+        moves = [pdir] + [d for d in dirs if d != pdir]
+        for d in moves:
+            np = (pos[0] + d[0], pos[1] + d[1])
+            if np in blocked:
+                continue
+            ng = gc + 1 + (turn_pen if d != pdir else 0)
+            if np not in gscore or ng < gscore[np]:
+                gscore[np] = ng
+                came[np] = pos
+                h = abs(np[0] - goal[0]) + abs(np[1] - goal[1])
+                heappush(open_heap, (ng + h, ng, np, d, next(counter)))
+    if found is None:
+        return _simple_elbow(a, b, side_a, side_b, style)
+    path = [found]
+    cur = found
+    while came.get(cur) is not None:
+        cur = came[cur]
+        path.append(cur)
+    path.reverse()
+    pts = [(p[0] * step, p[1] * step) for p in path]
+    pts[0] = (a[0], a[1])
+    pts[-1] = (b[0], b[1])
+    out = [pts[0]]
+    for p in pts[1:]:
+        if len(out) >= 2 and ((out[-2][0] == out[-1][0] == p[0]) or
+                              (out[-2][1] == out[-1][1] == p[1])):
+            out[-1] = p
+        else:
             out.append(p)
     return out
 
@@ -185,8 +239,11 @@ def _apparatus_layout(nodes, edges, style):
     for e in edges:
         a = anchors.get((e["source"], e["from_port"]))
         b = anchors.get((e["target"], e["to_port"]))
+        # obstacles = every node box except this edge's own two endpoints
+        own = {e["source"], e["target"]}
+        obstacles = [(x, y, w, h) for nid, (x, y, w, h) in positions.items() if nid not in own]
         if a and b:
-            routes[e["id"]] = _orthogonal_route((a[0], a[1]), (b[0], b[1]), a[2], b[2], style)
+            routes[e["id"]] = _orthogonal_route((a[0], a[1]), (b[0], b[1]), a[2], b[2], style, obstacles)
         elif e["source"] in positions and e["target"] in positions:
             sx, sy, sw, sh = positions[e["source"]]
             tx, ty, tw, th = positions[e["target"]]

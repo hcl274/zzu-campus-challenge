@@ -61,12 +61,53 @@ LINK_COLORS = {
     "branch": "#33475b", "merge": "#33475b", "feedback": "#b58a1f",
     "depends_on": "#777777",
 }
+BIO_COLORS = {
+    "activates": "#2e7d32", "inhibits": "#c0392b", "regulates": "#33475b",
+    "translocates": "#33475b", "binds": "#777777", "part_of": "#6b4fb5",
+    "contains": "#6b4fb5",
+}
 DASH = {"solid": "", "dashed": "6 4", "dotted": "2 3", "dashdot": "8 4 2 4"}
 
 
 def _esc(s):
     return (str(s).replace("&", "&amp;").replace("<", "&lt;")
             .replace(">", "&gt;").replace('"', "&quot;"))
+
+
+def _script_runs(label):
+    """Split a label into (text, cjk) runs so CJK and Latin use their own font.
+
+    CJK glyphs need a CJK font; Latin/digits render better in the Latin font.
+    Emitting one <tspan> per script run avoids missing-glyph boxes in both
+    LibreOffice and PDF rasterizers."""
+    label = "" if label is None else str(label)
+    runs = []
+    cur = []
+    cur_cjk = None
+    for ch in label:
+        is_cjk = ord(ch) >= 0x2E80
+        if cur_cjk is None:
+            cur_cjk = is_cjk
+        if is_cjk != cur_cjk:
+            runs.append(("".join(cur), cur_cjk))
+            cur = [ch]
+            cur_cjk = is_cjk
+        else:
+            cur.append(ch)
+    if cur:
+        runs.append(("".join(cur), cur_cjk))
+    return runs
+
+
+def _text_spans(label, cjk_font, latin_font, x, y, anchor="middle", fs=12, fill="#111111"):
+    """Return SVG <text> markup with per-script <tspan> children."""
+    spans = []
+    for run, cjk in _script_runs(label):
+        font = cjk_font if cjk else latin_font
+        spans.append(f'<tspan font-family="{_esc(font)}">{_esc(run)}</tspan>')
+    return (f'<text x="{x}" y="{y}" text-anchor="{anchor}" '
+            f'font-family="{_esc(latin_font)}" font-size="{fs}" fill="{fill}">'
+            + "".join(spans) + "</text>")
 
 
 def _cat_style(category):
@@ -102,6 +143,8 @@ def _edge_visual(edge):
         color = FLOW_COLORS[t]
     elif t in LINK_COLORS:
         color = LINK_COLORS[t]
+    elif t in BIO_COLORS:
+        color = BIO_COLORS[t]
     else:
         color = "#555555"
     dash = DASH.get(edge.get("line", "solid"), "")
@@ -130,6 +173,10 @@ def generate_svg(nodes, edges, positions, anchors, routes, canvas, style=None,
                  f'height="{canvas["height"]}" viewBox="0 0 {canvas["width"]} {canvas["height"]}">')
     parts.append(_marker_defs(edge_colors))
     parts.append(f'<rect x="0" y="0" width="{canvas["width"]}" height="{canvas["height"]}" fill="{bg}"/>')
+    # embed the full model so the SVG alone can be read back and re-derived
+    model_json = json.dumps({"kind": kind, "nodes": nodes, "edges": edges},
+                            ensure_ascii=False)
+    parts.append(f'<metadata id="model-embed" data-kind="{_esc(kind)}">{_esc(model_json)}</metadata>')
 
     # lanes (vertical phase bands for route diagrams)
     if lanes:
@@ -200,8 +247,7 @@ def generate_svg(nodes, edges, positions, anchors, routes, canvas, style=None,
             f'data-sources="{_esc(json.dumps(n.get("sources", []), ensure_ascii=False))}" '
             f'transform="translate({x:.1f} {y:.1f})">'
             f'{body}'
-            f'<text x="{w/2:.1f}" y="{h/2 + fs_used*0.35:.1f}" text-anchor="middle" '
-            f'font-family="{_esc(font)}" font-size="{fs_used:.1f}" fill="#111111">{_esc(label + qty_suffix)}</text>'
+            f'{_text_spans(label + qty_suffix, CJK_FONT, font, w/2, h/2 + fs_used*0.35, "middle", fs_used)}'
             f'</g>'
         )
     parts.append('</g>')
@@ -267,6 +313,7 @@ def generate_svg(nodes, edges, positions, anchors, routes, canvas, style=None,
 
 
 STYLE_DEFAULT_FONT = 'Arial, "Helvetica Neue", "Noto Sans", "Noto Sans CJK SC", sans-serif'
+CJK_FONT = '"Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", sans-serif'
 FLOW_TYPES_DASH = {"material": "solid", "energy": "dashed", "signal": "dotted",
                    "mechanical": "dashdot", "unspecified": "solid"}
 

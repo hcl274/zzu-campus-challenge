@@ -48,6 +48,22 @@ NODE_CATEGORIES = {
     "concept":     "concept / note",
     "group":       "group",
     "other":       "other",
+    # biological mechanism entities (figure03-style sources)
+    "protein":          "protein",
+    "gene":             "gene",
+    "rna":              "RNA",
+    "complex":          "complex",
+    "small_molecule":   "small molecule / metabolite",
+    "metabolite":       "metabolite",
+    "receptor":         "receptor",
+    "ligand":           "ligand",
+    "enzyme":           "enzyme",
+    "transcription_factor": "transcription factor",
+    "membrane":         "membrane",
+    "compartment":      "compartment",
+    "organelle":        "organelle",
+    "cell":             "cell",
+    "tissue":           "tissue",
 }
 
 # ---- flow types carried by apparatus connections ----------------------------
@@ -72,7 +88,20 @@ LINK_TYPES = {
     "depends_on":(True,  "arrow", "dotted"),
 }
 
+# ---- biological mechanism relation types (figure03-style sources) ------------
+BIOREL_TYPES = {
+    # type -> (directed, arrow, line_style)
+    "activates":    (True,  "arrow", "solid"),
+    "inhibits":     (True,  "tee",   "solid"),
+    "regulates":    (True,  "arrow", "solid"),
+    "translocates": (True,  "arrow", "solid"),
+    "binds":        (False, "none",  "solid"),
+    "part_of":      (True,  "arrow", "solid"),
+    "contains":     (True,  "arrow", "solid"),
+}
+
 PORT_SIDES = ("left", "right", "top", "bottom")
+PORT_DIRECTIONS = ("in", "out", "io", "unknown")
 
 STYLE_DEFAULT = {
     "font_family": 'Arial, "Helvetica Neue", "Noto Sans", "Noto Sans CJK SC", sans-serif',
@@ -100,13 +129,15 @@ def new_source(locator, quote, kind="text_span"):
     return {"id": "src", "locator": str(locator), "quote": str(quote)[:400], "kind": kind}
 
 
-def new_port(port_id, side, label=None, kind=None, sources=None):
+def new_port(port_id, side, label=None, kind=None, sources=None, direction=None):
     side = side if side in PORT_SIDES else "left"
+    direction = direction if direction in PORT_DIRECTIONS else "unknown"
     return {
         "id": str(port_id).strip(),
         "side": side,
         "label": (str(label).strip() if label else None),
         "kind": kind or "unspecified",
+        "direction": direction,   # in | out | io | unknown
         "sources": sources or [],
     }
 
@@ -144,6 +175,8 @@ def new_edge(edge_id, source, target, etype, flow_type=None, from_port=None,
         arrow = "arrow" if directed else "none"
     elif etype in LINK_TYPES:
         directed, arrow, line = LINK_TYPES[etype]
+    elif etype in BIOREL_TYPES:
+        directed, arrow, line = BIOREL_TYPES[etype]
     else:
         directed, arrow, line = True, "arrow", "solid"
     return {

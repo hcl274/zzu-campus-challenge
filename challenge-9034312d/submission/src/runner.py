@@ -37,6 +37,23 @@ def write_json(obj, path):
     return path
 
 
+def normalize_contract(raw):
+    """Normalize output_contract to a dict {key: description}.
+
+    The platform may provide it as a dict, as a list of {name, description},
+    or as a JSON-schema object with ``properties``.  We keep the original key
+    names so every field can be echoed back under its exact contract name."""
+    if isinstance(raw, dict):
+        if "properties" in raw and isinstance(raw["properties"], dict):
+            return {k: (v.get("description") or v.get("type") or "")
+                    for k, v in raw["properties"].items()}
+        return {k: v for k, v in raw.items() if not str(k).startswith("$")}
+    if isinstance(raw, list):
+        return {item.get("name", f"field_{i}"): item.get("description", "")
+                for i, item in enumerate(raw) if isinstance(item, dict)}
+    return {}
+
+
 def load_case(case_path, task_path):
     case = read_json(case_path) if case_path and os.path.exists(case_path) else {}
     task = ""
@@ -44,7 +61,7 @@ def load_case(case_path, task_path):
         with open(task_path, "r", encoding="utf-8") as f:
             task = f.read()
     case_id = case.get("case_id") or case.get("id") or (os.path.basename(case_path) if case_path else "case")
-    output_contract = case.get("output_contract") or {}
+    output_contract = normalize_contract(case.get("output_contract") or {})
     materials = case.get("materials") or case.get("inputs") or case.get("files") or []
     return case, task, str(case_id), output_contract, materials
 
@@ -112,6 +129,7 @@ def fill_output_contract(contract, result):
 
 
 def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extra=None):
+    output_contract = normalize_contract(output_contract)
     os.makedirs(work_dir, exist_ok=True)
     os.makedirs(out_dir, exist_ok=True)
 
@@ -183,9 +201,14 @@ def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extr
 
     all_issues = n_issues + e_issues + diag_issues + svg_issues
     errors = [i for i in all_issues if i["level"] == "error"]
-    status = "failed" if (not nodes and errors) else ("partial" if (errors or not nodes) else "success")
     if not nodes:
-        status = "failed"
+        status, reason = "failed", "no parts/steps could be extracted"
+    elif errors:
+        status, reason = "partial", f"{len(errors)} error-level check(s) remain"
+    elif any(i["level"] == "warning" for i in all_issues):
+        status, reason = "partial", "warning-level check(s) present"
+    else:
+        status, reason = "success", "all checks passed"
 
     # content map: node id -> label + source locators; edge id -> source->target + type
     content_map = {
@@ -202,6 +225,7 @@ def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extr
     result = {
         "case_id": case_id,
         "status": status,
+        "status_reason": reason,
         "diagram_kind": kind,
         "canvas": canvas,
         "nodes": nodes,
@@ -229,6 +253,25 @@ def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extr
         ],
     }
     result["content_map"] = content_map
+
+    # machine-readable map from SVG ids back to model objects, plus a
+    # standalone provenance bundle a reviewer can check without opening the SVG
+    element_map = {
+        "nodes": {f"node-{n['id']}": {"object": "node", "id": n["id"], "label": n["label"]}
+                  for n in nodes},
+        "edges": {f"edge-{e['id']}": {"object": "edge", "id": e["id"],
+                                       "from": e["source"], "to": e["target"], "type": e["type"]}
+                  for e in edges},
+        "ports": {f"port-{n['id']}-{p['id']}": {"object": "port", "node": n["id"], "port": p["id"]}
+                  for n in nodes for p in n.get("ports", [])},
+    }
+    provenance = {"case_id": case_id, "diagram_kind": kind,
+                  "nodes": nodes, "edges": edges, "sources": sources}
+    write_json(element_map, os.path.join(out_dir, "element_map.json"))
+    write_json(provenance, os.path.join(out_dir, "provenance.json"))
+    result["files"]["element_map"] = "element_map.json"
+    result["files"]["provenance"] = "provenance.json"
+
     filled, unfilled = fill_output_contract(output_contract, result)
     result["output_contract"] = filled
     result["unfilled_output_contract"] = unfilled
