@@ -1,0 +1,24 @@
+# 开发会话记录（challenge-83d4f050）
+
+> 本文件是真实开发过程记录，位于提交包之外，用于留存轨迹；不含令牌或密钥。
+
+## 时间线（2026-12-12 UTC）
+
+1. **凭据与仓库**：确认 Playground 令牌（`/api/auth/me` → `lhczzu@gs.zzu.edu.cn`，郑州大学）与 GitHub 令牌（`hcl274`）。误建的 `hcl274/bohrium-campus-zzu` 已按要求删除；改用既有公开仓库 `hcl274/zzu-campus-challenge`（含 p2 九题 `problem.md`）。
+2. **读题**：`/api/challenges/challenge-83d4f050/content` 与本地 `problem.md` 一致；确认工单 `biological_mechanism_pathway`、Harbor Skill 提交约定、预算（64 请求/900 s/16384 token）、资源上限（50 文件/500 KB/2 MB）、无 `SUBMISSION.md` 必需项、组织方修订（figure03 真实生物来源 + 可编辑 SVG/PNG/PDF + 保源修改）。
+3. **GitHub 检索**：Code/Repo Search 发现 5+ 同题公开作品（`Alita-xky` MIT，其余无 LICENSE）；未复制代码，仅记录接口约定与领域惯例。详见 `RESEARCH.md`。
+4. **环境**：Python 3.12 + LibreOffice/poppler/ghostscript/ImageMagick/Noto；无 cairosvg/rsvg/inkscape，导出走多级回退链。
+5. **实现**：基于本人姊妹题 `challenge-98e5a474` 架构扩展生物领域化：实体分类学（gene/protein/complex/molecule/cell/process/phenotype/compartment）、关系语法（激活/抑制/结合/修饰/转运/转化/未知方向→端型映射）、区室感知布局、多端型 marker、图例自动生成、生物语义校验、反馈环检测、`SKILL.md` + 7 个 Python 模块。
+6. **测试（真实执行，结果如实记录）**：
+   - `--selfcheck` 通过（SKILL.md/GITHUB_URL.txt 存在、src 可导入、frontmatter 合法）。
+   - 6 组合成夹具全部生成 SVG/PNG/PDF；线性/分支反馈/多区室为 `success`（0 问题）；同名异类报 1 info、未知方向/图例颜色报 1 warning、超长标签+自环报 1 warning，均 0 error。
+   - 多区室夹具：extracellular→membrane→cytosol→nucleus 顺序正确；cytosol 内 kinase→phos→TF 左→右分层；反馈环 `kinase→phos→tf→gene→kinase` 正确检测。
+   - 编辑操作 set_label/move/recolor/set_edge/remove 全部生效；语义 diff 正确标出 changed/removed，未改对象未被改动。
+   - 修复 2 处 bug：区室 `order` 的 `setdefault(None)` 不生效、ElementTree 元素真值判断导致自闭合 `<rect/>` 被 `or` 链误判为 None。
+7. **预检**：提交包 9 个 UTF-8 文本文件、约 100 KB、0 符号链接，满足 Harbor 上限（`.gitignore` 已排除 `__pycache__`/`*.pyc`）。
+
+## 未做/待办
+
+- 正式提交（按要求**不提交**）：本题只推 GitHub，不执行 `playground submit`。
+- 官方固定 3 案例与白板由平台在评测时提供，未预生成任何正式答案。
+- `GITHUB_URL.txt` 指向 `challenge-83d4f050/submission`，已用未登录 curl 验证匿名可访问（推送后复核）。

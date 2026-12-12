@@ -1,0 +1,235 @@
+"""Real SVG -> PNG/PDF rendering with a fallback chain and verification.
+
+Order of preference (fastest / most faithful first, then heavier tools):
+  cairosvg -> rsvg-convert -> inkscape -> LibreOffice(+poppler/gs)
+A matplotlib fallback is provided so a PNG/PDF still exists even if every
+SVG rasterizer is absent.  Every step reports *which* renderer succeeded and
+the verification result (magic bytes, dimensions, page count) so the evidence
+is reproducible.
+"""
+
+import os
+import shutil
+import subprocess
+
+
+def _which(cmd):
+    return shutil.which(cmd)
+
+
+def _run(args, timeout=120):
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, p.stdout, p.stderr
+    except Exception as e:
+        return -1, "", str(e)
+
+
+def _try_cairosvg(svg_path, png_path, scale, dpi):
+    try:
+        import cairosvg
+    except Exception:
+        return None
+    try:
+        w = int(scale * 96 * 2)  # approximate; cairosvg scales by output_width
+        cairosvg.svg2png(url=svg_path, write_to=png_path, output_width=w)
+        return "cairosvg"
+    except Exception:
+        return None
+
+
+def _try_rsvg(svg_path, png_path, scale, dpi):
+    if not _which("rsvg-convert"):
+        return None
+    rc, out, err = _run(["rsvg-convert", "-z", str(scale), "-o", png_path, svg_path])
+    return "rsvg-convert" if rc == 0 else None
+
+
+def _try_inkscape(svg_path, png_path, scale, dpi):
+    if not _which("inkscape"):
+        return None
+    rc, out, err = _run(["inkscape", svg_path, "--export-type=png",
+                         "--export-filename", png_path, "--export-dpi", str(dpi)])
+    return "inkscape" if rc == 0 else None
+
+
+def _soffice_to_pdf(svg_path, pdf_path):
+    if not _which("soffice"):
+        return None
+    outdir = os.path.dirname(pdf_path) or "."
+    rc, out, err = _run(["soffice", "--headless", "--convert-to", "pdf",
+                         "--outdir", outdir, svg_path], timeout=180)
+    if rc != 0:
+        return None
+    base = os.path.splitext(os.path.basename(svg_path))[0] + ".pdf"
+    produced = os.path.join(outdir, base)
+    if produced != pdf_path and os.path.exists(produced):
+        try:
+            os.replace(produced, pdf_path)
+        except OSError:
+            pass
+    return "libreoffice" if os.path.exists(pdf_path) else None
+
+
+def _pdf_to_png(pdf_path, png_path, dpi):
+    if _which("pdftoppm"):
+        rc, out, err = _run(["pdftoppm", "-png", "-r", str(dpi),
+                             "-singlefile", pdf_path, png_path[:-4]])
+        return "pdftoppm" if rc == 0 else None
+    if _which("gs"):
+        rc, out, err = _run(["gs", "-q", "-dBATCH", "-dNOPAUSE",
+                             f"-r{dpi}", "-sDEVICE=png16m",
+                             f"-sOutputFile={png_path}", pdf_path])
+        return "ghostscript" if rc == 0 else None
+    return None
+
+
+def render_png(svg_path, png_path, diagram=None, scale=2.0, dpi=150):
+    """Render SVG to PNG; return (ok, renderer, note)."""
+    for fn in (_try_cairosvg, _try_rsvg, _try_inkscape):
+        r = fn(svg_path, png_path, scale, dpi)
+        if r:
+            return True, r, ""
+    # LibreOffice -> PDF -> PNG
+    tmp_pdf = png_path + ".tmp.pdf"
+    r = _soffice_to_pdf(svg_path, tmp_pdf)
+    if r:
+        r2 = _pdf_to_png(tmp_pdf, png_path, dpi)
+        try:
+            os.remove(tmp_pdf)
+        except OSError:
+            pass
+        if r2:
+            return True, f"libreoffice->{r2}", ""
+    # matplotlib fallback (raster preview) if diagram provided
+    if diagram is not None:
+        if _matplotlib_png(diagram, png_path, dpi):
+            return True, "matplotlib-fallback", "SVG rasterizer unavailable; used matplotlib preview"
+    return False, None, "no SVG->PNG renderer available"
+
+
+def render_pdf(svg_path, pdf_path, diagram=None):
+    """Render SVG to PDF; return (ok, renderer, note)."""
+    # cairosvg can emit PDF directly
+    try:
+        import cairosvg
+        try:
+            cairosvg.svg2pdf(url=svg_path, write_to=pdf_path)
+            return True, "cairosvg", ""
+        except Exception:
+            pass
+    except Exception:
+        pass
+    if _which("rsvg-convert"):
+        rc, out, err = _run(["rsvg-convert", "-f", "pdf", "-o", pdf_path, svg_path])
+        if rc == 0:
+            return True, "rsvg-convert", ""
+    r = _soffice_to_pdf(svg_path, pdf_path)
+    if r:
+        return True, r, ""
+    if diagram is not None:
+        if _matplotlib_pdf(diagram, pdf_path):
+            return True, "matplotlib-fallback", "SVG->PDF unavailable; used matplotlib vector PDF"
+    return False, None, "no SVG->PDF renderer available"
+
+
+def _matplotlib_png(diagram, png_path, dpi):
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except Exception:
+        return False
+    try:
+        fig = _draw_matplotlib(diagram)
+        fig.savefig(png_path, dpi=dpi, format="png", bbox_inches="tight")
+        plt.close(fig)
+        return True
+    except Exception:
+        return False
+
+
+def _matplotlib_pdf(diagram, pdf_path):
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except Exception:
+        return False
+    try:
+        fig = _draw_matplotlib(diagram)
+        fig.savefig(pdf_path, format="pdf", bbox_inches="tight")
+        plt.close(fig)
+        return True
+    except Exception:
+        return False
+
+
+def _draw_matplotlib(diagram):
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
+    entities = diagram.get("entities", [])
+    relations = diagram.get("relations", [])
+    positions = diagram.get("positions", {})
+    canvas = diagram.get("canvas", {})
+    fig, ax = plt.subplots(figsize=(max(6, canvas.get("width", 600) / 90),
+                                    max(4, canvas.get("height", 400) / 90)))
+    ax.set_xlim(0, canvas.get("width", 600))
+    ax.set_ylim(canvas.get("height", 400), 0)
+    ax.axis("off")
+    for r in relations:
+        if r["source"] in positions and r["target"] in positions:
+            x1, y1, w1, h1 = positions[r["source"]]
+            x2, y2, w2, h2 = positions[r["target"]]
+            arrowstyle = "-|>" if r["arrow"] == "tee" else ("->" if r["arrow"] == "arrow" else "-")
+            ax.add_patch(FancyArrowPatch((x1 + w1 / 2, y1 + h1 / 2), (x2 + w2 / 2, y2 + h2 / 2),
+                                         arrowstyle=arrowstyle, mutation_scale=12,
+                                         color="#33475b", linewidth=1.2))
+    for e in entities:
+        if e["id"] in positions:
+            x, y, w, h = positions[e["id"]]
+            ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=1,rounding_size=4",
+                                        linewidth=1.2, edgecolor="#33475b", facecolor="#eef3f8"))
+            ax.text(x + w / 2, y + h / 2, e["label"], ha="center", va="center", fontsize=9)
+    return fig
+
+
+# ---------- verification ----------
+
+def verify_png(path):
+    if not os.path.exists(path):
+        return {"exists": False}
+    with open(path, "rb") as f:
+        magic = f.read(8)
+    ok = magic[:8] == b"\x89PNG\r\n\x1a\n"
+    info = {"exists": True, "kind": "png", "valid": ok, "size": os.path.getsize(path)}
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            info["width"], info["height"] = im.size
+    except Exception:
+        pass
+    return info
+
+
+def verify_pdf(path):
+    if not os.path.exists(path):
+        return {"exists": False}
+    with open(path, "rb") as f:
+        magic = f.read(5)
+    info = {"exists": True, "kind": "pdf", "valid": magic[:5] == b"%PDF-", "size": os.path.getsize(path)}
+    if _which("pdfinfo"):
+        rc, out, err = _run(["pdfinfo", path])
+        if rc == 0:
+            for line in out.splitlines():
+                if line.startswith("Pages:"):
+                    info["pages"] = int(line.split(":")[1].strip())
+    return info
+
+
+def verify_svg(path):
+    if not os.path.exists(path):
+        return {"exists": False}
+    with open(path, "r", encoding="utf-8") as f:
+        text = f.read(2000)
+    return {"exists": True, "kind": "svg", "valid": "<svg" in text, "size": os.path.getsize(path)}

@@ -1,0 +1,19 @@
+{
+  "layout_type": "concept",
+  "entities": [
+    {"id": "x", "label": "Protein X", "category": "protein",
+     "sources": [{"locator": "synthetic p1", "quote": "Protein X"}]},
+    {"id": "y", "label": "Protein Y", "category": "protein",
+     "sources": [{"locator": "synthetic p1", "quote": "Protein Y"}]},
+    {"id": "z", "label": "Protein Z", "category": "protein",
+     "style": {"fill": "#ffdddd"},
+     "sources": [{"locator": "synthetic p1", "quote": "Protein Z"}]}
+  ],
+  "relations": [
+    {"id": "r1", "source": "x", "target": "y", "type": "binds",
+     "sources": [{"locator": "synthetic p1", "quote": "X binds Y"}]},
+    {"id": "r2", "source": "x", "target": "z", "type": "associates",
+     "uncertainty": "direction and sign not stated in source",
+     "sources": [{"locator": "synthetic p1", "quote": "X associates with Z"}]}
+  ]
+}

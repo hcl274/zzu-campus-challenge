@@ -1,0 +1,19 @@
+{
+  "layout_type": "flow",
+  "entities": [
+    {"id": "tp53_gene", "label": "TP53", "category": "gene",
+     "identifiers": {"hgnc": "11998"},
+     "sources": [{"locator": "synthetic p1", "quote": "the TP53 gene"}]},
+    {"id": "tp53_protein", "label": "TP53", "category": "protein",
+     "identifiers": {"uniprot": "P04637"},
+     "sources": [{"locator": "synthetic p1", "quote": "the p53 protein"}]},
+    {"id": "target", "label": "CDKN1A", "category": "gene",
+     "sources": [{"locator": "synthetic p2", "quote": "CDKN1A"}]}
+  ],
+  "relations": [
+    {"id": "r1", "source": "tp53_gene", "target": "tp53_protein", "type": "produces",
+     "sources": [{"locator": "synthetic p1", "quote": "TP53 encodes p53"}]},
+    {"id": "r2", "source": "tp53_protein", "target": "target", "type": "activates",
+     "sources": [{"locator": "synthetic p2", "quote": "p53 activates CDKN1A transcription"}]}
+  ]
+}
