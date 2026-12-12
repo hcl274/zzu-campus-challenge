@@ -11,3 +11,4 @@ node_modules/
 credentials*
 .git-credentials
 *.token
+playground-arm.zip

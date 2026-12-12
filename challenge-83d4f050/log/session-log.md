@@ -31,9 +31,17 @@
 14. **真实材料暴露并修复**（详见 `SKILL_DETAIL.md` §六）：省略号引用误报（分段按序匹配）、同对多边重叠（垂直偏移分离）、PTM 徽标缺失、图例压住末区室（动态画布高度）。
 15. 新增 `SKILL_DETAIL.md`（详细说明 + 迭代日志）。
 
+## 提交（2026-12-12，第四轮：官方预检 + 提交）
+
+16. **整理材料**：`--skill submission`（SKILL.md + GITHUB_URL.txt + 7 个 src 模块，9 文件 119502 B）+ `--outputs answer`（GITHUB_URL.txt）；导出真实 conversation-record 轨迹 `log/submission-trace.jsonl`（26 事件，无令牌泄露）。
+17. **官方预检**：`playground trace validate` → valid（26/26）；`playground submit --dry-run` → bundle `playground-arm.zip`（154462 B，sha256 通过），skills/manifest.json 记录 skill "submission"（SKILL.md + 9 文件 + 逐文件 sha256）。
+18. **正式提交**：`playground submit --challenge-id challenge-83d4f050 ...` 成功。
+    - **attempt_id = 158278**，status=submitted，harness=harbor-lbg，author bohrfb7d83。
+    - 进入评分队列（queuePosition 253，stage=queued），scoreMax=100；Harbor 外部验证器将运行 3 个固定案例。
+    - 评分需等待平台（`playground status --attempt-id 158278` 可查）。
+
 ## 未做/待办
 
-- 正式提交（按要求**不提交**）：本题只推 GitHub，不执行 `playground submit`。
-- 官方固定 3 案例与白板由平台在评测时提供，未预生成任何正式答案。
+- 官方 3 固定案例由平台运行，评分结果待出（attempt 158278）。
 - 图标库与受体跨膜锚定已提炼坐标但未落地（记录在 `SKILL_DETAIL.md` §七）。
-- `GITHUB_URL.txt` 指向 `challenge-83d4f050/submission`，已用未登录 curl 验证匿名可访问（推送后复核）。
+- `GITHUB_URL.txt` 指向 `challenge-83d4f050/submission`，已用未登录 curl 验证匿名可访问。
