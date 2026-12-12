@@ -33,5 +33,14 @@
 - 子代理深读 28 个此前未覆盖的同题仓库，落地：柱状图 hatch / 折线 dash 灰度双编码（规避首轮重复 fill bug）、opaque_canvas 闸门、连字/软连字符/全半角排印归一化、灰度调色板 ΔL 检查。
 - 新增负例 `spec_negative.json` 后实测暴露缺陷：**来源未命中不影响 status**（source_check 与 status 谓词脱节）。修复：文本材料下未回证来源/数字转 warning → 正确降级 partial。
 - 新增真实论文用例 `material_real.txt` + `spec_real.json`（Le 2015, NEJM, DOI 10.1056/NEJMoa1500596，PubMed 逐字摘要）：10 数字、16 来源全部逐字回证，`success`。
-- 新增 `SKILL_DETAIL.md`：Skill 详细说明 + 三轮回溯的「问题→更新」记录。
+- 新增 `SKILL_DETAIL.md`：Skill 详细说明 + 四轮回溯的「问题→更新」记录。
 - 测试矩阵扩到 8 例：flow / center_longtext / center_drug / staged / panel / edit / negative / real。
+
+## 正式提交（2026-12-12）
+
+- 整理提交包 `submission/`：SKILL.md + GITHUB_URL.txt + src/7 模块 + examples/最小示例 = 11 个 UTF-8 文本、104KB、无符号链接，满足 Harbor 上限。
+- 轨迹：本沙箱无原生 JSONL，按 conversation-record 格式忠实导出 `trajectory.jsonl`（23 事件，`trace validate` valid=true）。
+- 官方预检：`playground trace validate`（通过）+ `playground submit --dry-run`（bundle 构建成功，harness 自动识别 `harbor-lbg`，skill 打包为 `skills/manifest.json`）。
+- 凭据核查：提交包与轨迹均无 `asp_`/`ghp_` 令牌泄漏；GITHUB_URL.txt 仅含公开链接。
+- **正式提交成功**：`attempt_id=158288`，`status=submitted`，评分队列 `state=queued`（平台将运行 3 固定案例 × 3 重复 × 2 条件并异步评分）。
+- 查询：`playground status --attempt-id 158288`；作品页 https://play.bohrium.com/#challenge/graphical-abstract-7030fff2
