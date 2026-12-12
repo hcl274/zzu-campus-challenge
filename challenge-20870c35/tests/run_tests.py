@@ -86,7 +86,9 @@ def main():
         check("interdisciplinary tradeoffs exists", os.path.exists(os.path.join(out, "tradeoffs.md")))
         check("interdisciplinary renders pdf", os.path.exists(os.path.join(out, "talk.pdf")))
         check("interdisciplinary echoes case_id", res["case_id"] == "local-interdisciplinary", res["case_id"])
-        check("interdisciplinary echoes output_contract", res.get("output_contract") == {"pptx": True, "notes": True, "evidence": True})
+        check("interdisciplinary echoes output_contract",
+              res.get("output_contract") == {"pptx": "talk.pptx", "notes": "notes.md", "evidence": "evidence.json"},
+              str(res.get("output_contract")))
         if os.path.exists(os.path.join(out, "talk.pptx")):
             from pptx import Presentation
             prs = Presentation(os.path.join(out, "talk.pptx"))

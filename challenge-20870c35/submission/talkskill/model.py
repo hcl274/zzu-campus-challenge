@@ -131,6 +131,7 @@ def normalize_plan(raw: dict) -> dict:
                 raise ValueError(
                     f"slide {s['id']}: evidence.strength must be {sorted(EVIDENCE_STRENGTHS)}"
                 )
+            e.setdefault("kind", None)  # number|figure|table|section|quote
         p = s.setdefault("priority", 1.0)
         if p not in VALID_PRIORITY:
             raise ValueError(
@@ -143,6 +144,9 @@ def normalize_plan(raw: dict) -> dict:
         note.setdefault("transition", "")
         note.setdefault("compressible", "")
         note.setdefault("glossary", [])
+        if note.get("reading_seconds") is None:
+            note["reading_seconds"] = 0.0  # silent time for figures/formulas
+        note["reading_seconds"] = float(note["reading_seconds"])
         s["note"] = note
         norm_slides.append(s)
     plan["slides"] = norm_slides
@@ -172,6 +176,20 @@ def normalize_plan(raw: dict) -> dict:
             raise ValueError(f"qa {q['id']}: confidence must be {sorted(QA_CONFIDENCE)}")
         norm_qa.append(q)
     plan["qa"] = norm_qa
+
+    # --- omissions / out-of-scope ledger ---
+    omissions = plan.setdefault("omissions", [])
+    norm_om = []
+    for i, o in enumerate(omissions):
+        if not isinstance(o, dict):
+            raise ValueError(f"omissions {i} is not an object")
+        o.setdefault("item", "")
+        o.setdefault("why", "")
+        o.setdefault("disposition", "dropped")  # dropped|moved_to_backup|merged
+        if o["disposition"] not in ("dropped", "moved_to_backup", "merged"):
+            raise ValueError(f"omissions {i}: disposition must be dropped|moved_to_backup|merged")
+        norm_om.append(o)
+    plan["omissions"] = norm_om
 
     return plan
 

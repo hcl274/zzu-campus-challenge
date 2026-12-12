@@ -7,6 +7,7 @@ exceed a fixed page budget.
 """
 from __future__ import annotations
 
+import os
 import re
 
 from . import model
@@ -145,5 +146,80 @@ def run_checks(plan: dict, timing: dict) -> list:
                         "message": f"qa {q['id']}: numbers {sorted(overlap)} do not appear on referenced slide {sid} — confirm they are in the source, not invented",
                     }
                 )
+
+    return issues
+
+
+def _locator_file(locator: str) -> str:
+    """Best-effort split of 'file · page/section' into its file part."""
+    s = str(locator)
+    for sep in (" · ", " : ", " | ", " / "):
+        if sep in s:
+            return s.split(sep)[0].strip()
+    # 'file.pdf p3' style
+    m = re.match(r"^(\S+\.(?:pdf|md|txt|json|html|tex))\s", s)
+    if m:
+        return m.group(1)
+    return s.strip().split()[0] if s.strip().split() else ""
+
+
+def run_material_checks(plan: dict, material_texts: dict) -> list:
+    """Verbatim quote + locator verification against the actual material files.
+
+    This is the anti-fabrication gate: a claim's evidence must be found in the
+    real source, word for word (modulo whitespace and full-width punctuation).
+    """
+    from . import material as mat
+
+    issues = []
+    files = {str(k): v for k, v in (material_texts or {}).items()}
+    normalized_files = {
+        k: mat.normalize_for_match(v.get("text", "")) for k, v in files.items()
+    }
+
+    def _find_quote(quote: str):
+        q = mat.normalize_for_match(quote)
+        for fname, ftext in normalized_files.items():
+            if q and q in ftext:
+                return fname
+        return None
+
+    seen_locators = {}
+    for s in plan["slides"]:
+        for e in s.get("evidence", []):
+            loc = str(e.get("locator", ""))
+            quote = str(e.get("quote", ""))
+            if not loc or not quote:
+                continue
+            # Locator file must reference a known material file (soft).
+            lf = _locator_file(loc)
+            base = os.path.basename(lf)
+            known = any(base in f or f.endswith(base) or lf in f for f in files)
+            if files and not known:
+                issues.append({
+                    "level": "warning",
+                    "code": "locator_file_unknown",
+                    "message": f"slide {s['id']}: locator '{loc}' does not reference a known material file",
+                })
+            # Verbatim check.
+            found = _find_quote(quote)
+            if found:
+                seen_locators.setdefault(loc, found)
+            else:
+                # Decide severity: PDF extraction can mangle, text files must match.
+                matched_file = next(
+                    (f for f in files if os.path.basename(_locator_file(loc)) in f or _locator_file(loc) in f),
+                    None,
+                )
+                kind = files.get(matched_file, {}).get("kind") if matched_file else None
+                level = "warning" if kind == "pdf" else "error"
+                issues.append({
+                    "level": level,
+                    "code": "quote_not_verbatim" if kind != "pdf" else "quote_not_verbatim_pdf",
+                    "message": (
+                        f"slide {s['id']}: evidence quote '{quote[:40]}…' not found verbatim "
+                        f"in material (locator {loc}); re-read the source and fix the quote"
+                    ),
+                })
 
     return issues

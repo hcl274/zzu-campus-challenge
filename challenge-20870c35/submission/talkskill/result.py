@@ -5,7 +5,7 @@ import csv
 import json
 import os
 
-from . import model
+from . import caseio, model
 
 
 def _fmt_min_sec(seconds: float) -> str:
@@ -123,6 +123,14 @@ def write_tradeoffs(plan, timing, out_dir):
             f"- {s['id']} [{s['section']}] 优先级 {s['priority']} · {status} · {s['title']}"
             + (f" · 理由：{reason}" if reason else "")
         )
+    if plan.get("omissions"):
+        lines.append("")
+        lines.append("## 省略/移出主线的内容（out-of-scope ledger）")
+        for o in plan["omissions"]:
+            lines.append(
+                f"- 省略：{o.get('item','')} · 处置：{o.get('disposition','')}"
+                + (f" · 理由：{o.get('why','')}" if o.get("why") else "")
+            )
     path = os.path.join(out_dir, "tradeoffs.md")
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
@@ -136,14 +144,9 @@ def assemble_result(plan, timing, checks, deck_info, render_info, files, case) -
 
     status = "failed" if errors else ("partial" if warnings else "success")
 
-    output_contract = {}
-    if isinstance(case, dict):
-        output_contract = case.get("output_contract", {}) or {}
-
     result = {
         "case_id": plan.get("case_id", "") or (case or {}).get("case_id", ""),
         "status": status,
-        "output_contract": output_contract,
         "audience": plan.get("audience"),
         "goal": plan.get("goal"),
         "files": files,
@@ -176,6 +179,16 @@ def assemble_result(plan, timing, checks, deck_info, render_info, files, case) -
             "timing is an ESTIMATE from documented speech rates, not a measured rehearsal",
         ],
     }
+
+    # Mirror the original output_contract keys onto the result, mapping known
+    # artifact keys to produced files and leaving unknown keys as None.
+    contract = {}
+    if isinstance(case, dict):
+        contract = case.get("output_contract", {}) or {}
+    result["output_contract"] = caseio.mirror_contract(result, contract, files)
+    result["unfilled_output_contract"] = [
+        k for k, v in result["output_contract"].items() if v is None
+    ]
     return result
 
 

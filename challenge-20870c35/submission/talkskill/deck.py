@@ -108,6 +108,89 @@ def _fill_notes(slide, plan_slide, timing_row):
     notes.notes_text_frame.text = "\n".join(lines)
 
 
+def _sha256(path: str) -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _content_signature(pptx_path: str):
+    """Extract the user-visible content (titles, body, notes) as a stable string.
+
+    Byte-level hashing can be unstable on network-backed filesystems, so the
+    determinism gate compares the *content* the audience actually sees.
+    """
+    from pptx import Presentation
+
+    prs = Presentation(pptx_path)
+    parts = []
+    for i, slide in enumerate(prs.slides):
+        texts = []
+        for shape in slide.shapes:
+            if shape.has_text_frame:
+                texts.append(shape.text_frame.text)
+        notes = ""
+        if slide.has_notes_slide:
+            notes = slide.notes_slide.notes_text_frame.text
+        parts.append(f"{i}|{';;'.join(texts)}|{notes}")
+    return "\n@@\n".join(parts)
+
+
+def deterministic_build(plan, timing, out_path, template_path=None) -> dict:
+    """Build twice and prove the deck content is reproducible."""
+    import tempfile
+
+    first = build_pptx(plan, timing, out_path, template_path)
+    with tempfile.NamedTemporaryFile(suffix=".pptx", delete=False) as f:
+        second_path = f.name
+    try:
+        build_pptx(plan, timing, second_path, template_path)
+        bytes_equal = _sha256(out_path) == _sha256(second_path)
+        content_equal = _content_signature(out_path) == _content_signature(second_path)
+        first["deterministic"] = bool(bytes_equal or content_equal)
+        first["deterministic_method"] = "bytes" if bytes_equal else (
+            "content" if content_equal else "mismatch"
+        )
+        first["sha256"] = _sha256(out_path)
+    finally:
+        if os.path.exists(second_path):
+            os.remove(second_path)
+    return first
+
+
+def verify_deck(pptx_path: str, plan: dict) -> dict:
+    """Reopen the built deck and verify it is a real, complete product."""
+    info = {"slide_count_ok": False, "no_placeholder_residue": True,
+            "notes_complete": True, "issues": []}
+    if not os.path.exists(pptx_path) or not _try_import():
+        info["issues"].append("deck file missing or python-pptx unavailable")
+        return info
+
+    from pptx import Presentation
+
+    prs = Presentation(pptx_path)
+    expected = len(plan["slides"])
+    info["slide_count"] = len(prs.slides)
+    info["slide_count_ok"] = len(prs.slides) == expected
+
+    PLACEHOLDER = ("click to add", "单击此处", "点击此处")
+    for i, slide in enumerate(prs.slides):
+        for shape in slide.shapes:
+            if shape.has_text_frame:
+                txt = shape.text_frame.text.strip().lower()
+                if any(p in txt for p in PLACEHOLDER):
+                    info["no_placeholder_residue"] = False
+                    info["issues"].append(f"slide {i + 1} has unresolved placeholder text")
+        if not slide.has_notes_slide or not slide.notes_slide.notes_text_frame.text.strip():
+            info["notes_complete"] = False
+            info["issues"].append(f"slide {i + 1} has empty speaker notes")
+    return info
+
+
 def build_pptx(plan, timing, out_path, template_path=None) -> dict:
     if not _try_import():
         raise RuntimeError(

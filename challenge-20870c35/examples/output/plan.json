@@ -136,7 +136,8 @@
         {
           "locator": "material.md · 标题",
           "quote": "低温盐模板合成高密度 Fe–N–C 氧还原催化剂",
-          "strength": "strong"
+          "strength": "strong",
+          "kind": null
         }
       ],
       "priority": 1.0,
@@ -146,7 +147,8 @@
         "reminder": "先给一句话结论，再展开。",
         "transition": "先看问题从哪来。",
         "compressible": "",
-        "glossary": []
+        "glossary": [],
+        "reading_seconds": 0.0
       },
       "est_seconds": 40.8
     },
@@ -164,7 +166,8 @@
         {
           "locator": "material.md · 背景与问题",
           "quote": "氧还原反应（ORR）动力学缓慢，当前依赖贵金属铂基催化剂，成本高",
-          "strength": "strong"
+          "strength": "strong",
+          "kind": null
         }
       ],
       "priority": 1.0,
@@ -179,7 +182,8 @@
             "term": "氧还原反应（ORR）",
             "gloss": "氧气得电子被还原的反应，燃料电池阴极关键反应。"
           }
-        ]
+        ],
+        "reading_seconds": 0.0
       },
       "est_seconds": 39.4
     },
@@ -197,7 +201,8 @@
         {
           "locator": "material.md · 背景与问题",
           "quote": "传统高温热解需要在 900°C 以上进行，能耗高，且铁原子在高温下易团聚",
-          "strength": "strong"
+          "strength": "strong",
+          "kind": null
         }
       ],
       "priority": 1.0,
@@ -212,7 +217,8 @@
             "term": "Fe–N4 活性位",
             "gloss": "单铁原子与四个氮配位形成的催化中心。"
           }
-        ]
+        ],
+        "reading_seconds": 0.0
       },
       "est_seconds": 45.3
     },
@@ -231,7 +237,8 @@
         {
           "locator": "material.md · 方法",
           "quote": "提出一种 650°C 盐模板辅助合成路线：以氯化锌为牺牲模板，在氨气气氛下活化前驱体",
-          "strength": "strong"
+          "strength": "strong",
+          "kind": null
         }
       ],
       "priority": 0.7,
@@ -246,7 +253,8 @@
             "term": "牺牲模板",
             "gloss": "合成过程中先占位、之后再去除的模板。"
           }
-        ]
+        ],
+        "reading_seconds": 0.0
       },
       "est_seconds": 39.6
     },
@@ -266,7 +274,8 @@
         {
           "locator": "material.md · 结果",
           "quote": "半波电位 E1/2 = 0.91 V（vs RHE），比对照组高 60 mV",
-          "strength": "strong"
+          "strength": "strong",
+          "kind": null
         }
       ],
       "priority": 1.0,
@@ -281,9 +290,10 @@
             "term": "半波电位 E1/2",
             "gloss": "电流到极限扩散电流一半时的电位，越高活性越好。"
           }
-        ]
+        ],
+        "reading_seconds": 0.0
       },
-      "est_seconds": 37.4
+      "est_seconds": 41.4
     },
     {
       "id": "s6",
@@ -301,7 +311,8 @@
         {
           "locator": "material.md · 结果",
           "quote": "Fe–N4 活性位密度为 2.4×10^19 sites/g",
-          "strength": "strong"
+          "strength": "strong",
+          "kind": null
         }
       ],
       "priority": 0.7,
@@ -311,9 +322,10 @@
         "reminder": "把数量级讲成直觉。",
         "transition": "器件上能工作吗？",
         "compressible": "可只留密度数值。",
-        "glossary": []
+        "glossary": [],
+        "reading_seconds": 0.0
       },
-      "est_seconds": 30.7
+      "est_seconds": 34.7
     },
     {
       "id": "s7",
@@ -332,7 +344,8 @@
         {
           "locator": "material.md · 结果",
           "quote": "峰值功率密度 210 mW/cm²，循环 500 圈后电压衰减 <5%",
-          "strength": "strong"
+          "strength": "strong",
+          "kind": null
         }
       ],
       "priority": 1.0,
@@ -342,9 +355,10 @@
         "reminder": "强调『能工作』。",
         "transition": "总结一下贡献与边界。",
         "compressible": "可略去 Table 1 细节。",
-        "glossary": []
+        "glossary": [],
+        "reading_seconds": 0.0
       },
-      "est_seconds": 32.0
+      "est_seconds": 40.0
     },
     {
       "id": "s8",
@@ -361,17 +375,20 @@
         {
           "locator": "material.md · 贡献",
           "quote": "提出 650°C 低温合成路线，降低合成能耗",
-          "strength": "strong"
+          "strength": "strong",
+          "kind": null
         },
         {
           "locator": "material.md · 局限",
           "quote": "稳定性只测试到 500 圈",
-          "strength": "strong"
+          "strength": "strong",
+          "kind": null
         },
         {
           "locator": "material.md · 局限",
           "quote": "长期耐久（>5000 圈）行为未知",
-          "strength": "strong"
+          "strength": "strong",
+          "kind": null
         }
       ],
       "priority": 1.0,
@@ -381,7 +398,8 @@
         "reminder": "主动讲局限，建立可信度。",
         "transition": "下面进入问答。",
         "compressible": "",
-        "glossary": []
+        "glossary": [],
+        "reading_seconds": 0.0
       },
       "est_seconds": 42.0
     }
@@ -419,5 +437,9 @@
       ],
       "confidence": "high"
     }
+  ],
+  "omissions": [],
+  "_case_aliases_used": [
+    "case_id"
   ]
 }

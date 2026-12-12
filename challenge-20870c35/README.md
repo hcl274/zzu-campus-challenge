@@ -22,9 +22,11 @@ Agent 负责语义判断，确定性工具包负责机制计算：
 
 1. **听众先验知识显式建模**：`unknown_concepts` 逐项带释义与来源定位，驱动背景占比与术语解释。
 2. **逐页时间预算 + 超时自动重排**：按优先级把低优先级/长页移入备用附录，绝不静默删除证据或掩盖局限。
-3. **页级证据映射**：每页 claim 的数值回验到 `locator` + 逐字 `quote`。
+3. **页级证据映射 + 机械闸门**：每页 claim 的数值回验到 `locator` + 逐字 `quote`；并做 `quote_not_verbatim`（quote 必须逐字出现在真实材料里）、`locator_file_unknown`、`claim_number_not_in_quote` 三重校验。
 4. **问答口径一致性**：Q&A 答案与所引用页面做数值交叉校验。
-5. **中英统一语速下限模型**，并显式标注「估算、非实测试讲」。
+5. **中英统一语速下限模型**（含看图静默秒数），并显式标注「估算、非实测试讲」。
+6. **确定性 + 成品级校验**：deck 双跑验证可复现；重开成品校验页数、占位符残留、备注完整性。
+7. **case.json 别名鲁棒 + output_contract 镜像**：容忍 `duration_min`/`slide_limit`/`starting_deck` 等字段别名，case 固定约束覆盖 plan；原始 `output_contract` 键逐一镜像到 `result.json` 并映射产物。
 
 ## 运行（Harbor 契约）
 
@@ -58,6 +60,14 @@ python3 /skills/weekly-skill/run.py \
 ```bash
 cd tests && python3 run_tests.py
 ```
+
+### 真实材料多轮测试（arXiv:1706.03762，Attention Is All You Need）
+
+用真实论文做了多轮迭代，机械闸门实际拦截了两处问题并已修复：
+
+- 第 1 轮：`claim_number_not_in_quote`（claim 写「2 BLEU」而原文是「2.0 BLEU」）、`quote_not_verbatim`（「The」与原文「the」大小写不一致）→ 修复后第 2 轮 success。
+- 超时场景：4 分钟预算下，priority 1.0 的页全部保留、0.7 的页移入备用，并诚实报 `still_over_budget`（不删证据）。
+- 评审听众 + 含问答：`qa_included=true`、`output_contract` 全键镜像、`unfilled_output_contract=[]`，success。
 
 ## 原创性与许可
 

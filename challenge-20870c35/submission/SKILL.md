@@ -51,7 +51,11 @@ numbers, or benchmark scores; the files under `/input` are the only facts.
    file list, and any **fixed constraints** (audience, total time, whether Q&A
    is included, slide-count limit, template path, language, goal). These are
    fixed by the organizer — do not change them; record any you cannot find as
-   an explicit assumption, never as a fact.
+   an explicit assumption, never as a fact. The toolkit reads `case.json`
+   **alias-tolerantly** (e.g. `duration_min`/`duration_minutes`/`duration_seconds`
+   for time, `slide_limit`/`slide_count` for pages, `starting_deck` for
+   template) and the case's fixed values override the plan's, so a stale plan
+   cannot silently change the organizer's constraints.
 2. Read `/input/task.md` and every material file. For PDFs use the platform PDF
    text/render tools. Record each finding with a **locator** (file + page or
    section) and a short **verbatim quote**.
@@ -141,6 +145,23 @@ talk with a flagged warning is delivered, not silently dropped.
 3. Confirm `timing.json` sums to the fixed total (with Q&A handled per the
    case) and `result.json.status` is `success` or honestly `partial`.
 
+The toolkit runs these **verification gates** and reports them in
+`result.json.checks`:
+
+- `quote_not_verbatim` (error for text material, warning for PDF) — every
+  evidence `quote` must appear in the actual material, word for word modulo
+  whitespace, case, and full-width punctuation.
+- `locator_file_unknown` — the locator must reference a known material file.
+- `claim_number_not_in_quote` — every number in a slide claim must occur in an
+  evidence quote (title slides exempt, being summaries).
+- `deck.deterministic` — the deck is built twice and must be reproducible
+  (byte- or content-identical).
+- `deck_slide_count_mismatch` / `deck_placeholder_residue` / `deck_notes_incomplete`
+  — the built deck is reopened and checked as a real product.
+- `output_contract` mirror — every original `output_contract` key is echoed in
+  `result.json` mapped to its produced file; unmapped keys are listed in
+  `unfilled_output_contract`.
+
 ## 3. `plan.json` schema (single source of truth)
 
 ```json
@@ -200,7 +221,7 @@ The toolkit estimates speaking time, it does not measure a rehearsal:
 - CJK 220 chars/min, English 130 words/min (mid-range presentation rates),
   plus 8 s fixed overhead per slide.
 - `est_seconds(slide) = overhead + spoken(title + claim + bullets + note.core +
-  note.reminder + note.transition + glossary)`.
+  note.reminder + note.transition + glossary) + reading_seconds + 4s × figure_refs`.
 - The estimate is a **floor** — the minimum time for the written text; a live
   speaker elaborates, so treat a large unused budget as a signal to expand the
   notes (the toolkit flags it as `talk_under_budget`).
@@ -238,6 +259,9 @@ slides instead of dropping required results.
 | fixed constraints missing | do not invent them; state the assumption explicitly and pick a safe default |
 | a figure/table is missing or low-res | note it in `figure_refs`/`uncertainty`; keep the claim only if the text supports it |
 | number in claim not in any quote | fix the quote or soften the claim; the check flags it as `claim_number_not_in_quote` |
+| quote not found verbatim in material | re-read the source and copy the exact words; `quote_not_verbatim` (error for text, warning for PDF extraction) |
+| locator references an unknown file | fix the locator to a real material file; `locator_file_unknown` |
+| plan constraint differs from case.json | the case wins; `constraint_mismatch` records the override |
 | template missing | error `template_missing`; build from blank deck only after noting the deviation |
 | python-pptx missing | error `deck_build_failed`; plan/notes/QA/timing are still written, deck is marked missing |
 | LibreOffice/pdftoppm missing | `render.status=failed` with reason; PPTX still delivered |

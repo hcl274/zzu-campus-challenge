@@ -50,7 +50,11 @@ def compute_timing(plan: dict) -> dict:
     per_slide = []
     for s in slides:
         est = estimate_seconds(slide_spoken_text(s), language)
-        est = round(max(1.0, est), 1)
+        # Silent reading time: explicit reading_seconds + 4 s per figure/table.
+        note = s.get("note", {}) or {}
+        reading = float(note.get("reading_seconds", 0.0) or 0.0)
+        reading += 4.0 * len(s.get("figure_refs", []) or [])
+        est = round(max(1.0, est + reading), 1)
         s["est_seconds"] = est
         cumulative += est
         per_slide.append(

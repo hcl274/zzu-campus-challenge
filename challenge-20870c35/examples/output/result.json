@@ -1,11 +1,6 @@
 {
   "case_id": "local-interdisciplinary",
   "status": "success",
-  "output_contract": {
-    "pptx": true,
-    "notes": true,
-    "evidence": true
-  },
   "audience": "interdisciplinary",
   "goal": "explain_to_cross_field",
   "files": {
@@ -33,7 +28,17 @@
     "path": "examples/output/talk.pptx",
     "slides": 8,
     "template_used": null,
-    "cjk_font": "Noto Sans CJK SC"
+    "cjk_font": "Noto Sans CJK SC",
+    "deterministic": true,
+    "deterministic_method": "bytes",
+    "sha256": "9bbe6d19a239bad97c28f44b0a28757a2340ea729e9988c6790abe42554a6913",
+    "verification": {
+      "slide_count_ok": true,
+      "no_placeholder_residue": true,
+      "notes_complete": true,
+      "issues": [],
+      "slide_count": 8
+    }
   },
   "render": {
     "pdf": "talk.pdf",
@@ -54,15 +59,15 @@
     "total_minutes": 15.0,
     "qa_included": true,
     "qa_minutes": 3.0,
-    "estimated_content_seconds": 307.2,
+    "estimated_content_seconds": 323.2,
     "over_budget": false,
     "overtime_plan": {
       "strategy": "keep must slides; cut lowest-priority/longest first; never delete evidence — move cut slides to the backup appendix",
       "kept": [
-        "s7",
-        "s5",
         "s2",
+        "s7",
         "s1",
+        "s5",
         "s8",
         "s3",
         "s6",
@@ -70,7 +75,7 @@
       ],
       "cut_to_backup": [],
       "drop": [],
-      "remaining_after_cut_seconds": 307.2,
+      "remaining_after_cut_seconds": 323.2,
       "still_over_budget": false
     },
     "is_estimate": true
@@ -85,7 +90,7 @@
       {
         "level": "info",
         "code": "talk_under_budget",
-        "message": "written notes fill 307s of the 720s content budget — the estimate is a floor, so expand the notes if this is a full talk"
+        "message": "written notes fill 323s of the 720s content budget — the estimate is a floor, so expand the notes if this is a full talk"
       }
     ]
   },
@@ -103,5 +108,14 @@
   "changelog": [
     "plan.json → timing → deck (editable PPTX + notes) → evidence/QA/tradeoffs → render previews",
     "timing is an ESTIMATE from documented speech rates, not a measured rehearsal"
-  ]
+  ],
+  "output_contract": {
+    "pptx": "talk.pptx",
+    "notes": "notes.md",
+    "evidence": "evidence.json"
+  },
+  "unfilled_output_contract": [],
+  "material": {
+    "material.md": "text"
+  }
 }
