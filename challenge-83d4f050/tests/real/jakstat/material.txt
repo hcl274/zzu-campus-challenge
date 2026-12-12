@@ -1,0 +1,12 @@
+JAK-STAT signaling (canonical pathway description, test material).
+
+Interferon-gamma (IFN-γ) binds the IFN-γ receptor (IFNGR1/IFNGR2) on the cell
+surface, and this binding activates the receptor. Receptor engagement brings the
+receptor-associated Janus kinases JAK1 and JAK2 into proximity so they activate
+one another. Activated JAKs phosphorylate the cytoplasmic tail of the receptor
+and then phosphorylate STAT1 at tyrosine 701. Phosphorylated STAT1 dimerizes and
+the STAT1 dimer translocates from the cytosol to the nucleus, where it binds
+gamma-activated sequence (GAS) elements and induces transcription of target
+genes including IRF1. IRF1 mRNA increased 2.5-fold upon stimulation. The SOCS1
+gene is also induced, and the SOCS1 protein inhibits JAK activity, providing
+negative feedback that terminates signaling.

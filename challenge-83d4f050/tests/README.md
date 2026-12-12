@@ -19,6 +19,13 @@
 | `spec_fabricated_number.json` | `attrs` 数值不在材料中（带 `_material_text`） | `number_not_in_materials` |
 | `spec_paraphrased_quote.json` | 改写后的引用逐字不匹配材料 | `quote_not_found` |
 
+真实通路回归（`REAL` 表，材料在 `tests/real/<name>/material.txt`）：
+
+| 夹具 | 通路 | 覆盖点 |
+|---|---|---|
+| `real/jakstat` | JAK-STAT 信号 | 希腊字母、结合+激活同对多边、磷酸化 P 徽标、胞质→核易位、SOCS 负反馈、2.5-fold 数字溯源 |
+| `real/tgfb` | TGF-β/SMAD 信号 | 双受体磷酸化、SMAD 复合物入核、SMAD7 负反馈、COL1A1 靶基因 |
+
 复现：
 
 ```bash

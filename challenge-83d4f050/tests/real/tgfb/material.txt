@@ -1,0 +1,10 @@
+TGF-beta / SMAD signaling (canonical pathway description, test material).
+
+Transforming growth factor beta (TGF-β) binds the type II receptor TGFBR2,
+which recruits and phosphorylates the type I receptor TGFBR1 (ALK5). Activated
+TGFBR1 phosphorylates the receptor-regulated SMADs, SMAD2 and SMAD3, at their
+C-terminal SSXS motif. Phosphorylated SMAD2/3 associates with the common
+mediator SMAD4, and the SMAD2/3-SMAD4 complex translocates to the nucleus. In
+the nucleus the complex cooperates with transcription factors to activate
+target genes such as COL1A1. SMAD7 is an inhibitory SMAD that recruits SMURF
+ubiquitin ligases to degrade TGFBR1, providing negative feedback.

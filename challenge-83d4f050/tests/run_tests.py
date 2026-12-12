@@ -34,6 +34,11 @@ NEGATIVE = {
     "spec_fabricated_number.json": "number_not_in_materials",
     "spec_paraphrased_quote.json": "quote_not_found",
 }
+# real canonical pathways (real genes/proteins/compartments; material text supplied)
+REAL = {
+    "real/jakstat": "real/jakstat/material.txt",
+    "real/tgfb": "real/tgfb/material.txt",
+}
 
 
 def _run_spec(spec_name, spec):
@@ -94,6 +99,24 @@ def main():
                              expectation_met=ok))
             if not ok:
                 failures.append(f"{name}: expected {expected_code}, got {sorted(codes)}")
+        except Exception as e:
+            rows.append({"spec": name, "error": f"{type(e).__name__}: {e}"})
+            failures.append(f"{name}: {e}")
+    for name, mat_path in REAL.items():
+        spec_path = os.path.join(HERE, name, "spec.json")
+        with open(spec_path, encoding="utf-8") as f:
+            spec = json.load(f)
+        try:
+            res = runner.run(spec, case_id=name.split("/")[-1], output_contract={},
+                             work_dir=tempfile.mkdtemp(prefix="zzu_real_work_"),
+                             out_dir=tempfile.mkdtemp(prefix="zzu_real_out_"),
+                             materials=[os.path.join(HERE, mat_path)])
+            s = res["checks"]["summary"]
+            exports_ok = all(v.get("valid") for k, v in res["exports"].items()
+                             if k in ("svg", "png", "pdf") and isinstance(v, dict))
+            rows.append(dict(_row(name, res), real_material=True))
+            if s["errors"] or not exports_ok:
+                failures.append(f"{name}: errors={s['errors']} exports_valid={exports_ok}")
         except Exception as e:
             rows.append({"spec": name, "error": f"{type(e).__name__}: {e}"})
             failures.append(f"{name}: {e}")

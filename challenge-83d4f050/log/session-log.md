@@ -24,8 +24,16 @@
 10. **测试扩展**：新增 3 个负例夹具（unsourced / fabricated_number / paraphrased_quote），`run_tests.py` 改为“正例零 error + 负例命中预期检查码”双断言，全部通过（exit 0）。
 11. **修复**：ElementTree 元素真值陷阱（`or` 链把自闭合 `<rect/>` 判 None）、直线穿节点漏检（采样仅两端点）、若干 issue 缺 `code` 键。
 
+## 迭代（2026-12-12，第三轮：GitHub 广度 + 真实材料）
+
+12. **GitHub 广度搜索**：搜索 API 翻页命中 30+ 同题仓库（新增 sprw-li/lishenginzzu/laker528/yourhoneypomelo-cell/zahdyre 等，详见 `RESEARCH.md` §7）；子代理另拿到图标库 + 受体跨膜锚定的精确坐标。
+13. **真实通路测试**：新增 `tests/real/jakstat`、`tests/real/tgfb`（JAK-STAT、TGF-β/SMAD 真实通路，含希腊字母/上标/名字数字/跨区室易位/负反馈），纳入 `run_tests.py`。
+14. **真实材料暴露并修复**（详见 `SKILL_DETAIL.md` §六）：省略号引用误报（分段按序匹配）、同对多边重叠（垂直偏移分离）、PTM 徽标缺失、图例压住末区室（动态画布高度）。
+15. 新增 `SKILL_DETAIL.md`（详细说明 + 迭代日志）。
+
 ## 未做/待办
 
 - 正式提交（按要求**不提交**）：本题只推 GitHub，不执行 `playground submit`。
 - 官方固定 3 案例与白板由平台在评测时提供，未预生成任何正式答案。
+- 图标库与受体跨膜锚定已提炼坐标但未落地（记录在 `SKILL_DETAIL.md` §七）。
 - `GITHUB_URL.txt` 指向 `challenge-83d4f050/submission`，已用未登录 curl 验证匿名可访问（推送后复核）。

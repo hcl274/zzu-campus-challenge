@@ -1,0 +1,43 @@
+{
+  "layout_type": "compartments",
+  "compartments": [
+    {"id": "extracellular", "label": "Extracellular"},
+    {"id": "membrane", "label": "Plasma membrane", "style": {"shape": "membrane"}},
+    {"id": "cytosol", "label": "Cytosol"},
+    {"id": "nucleus", "label": "Nucleus", "style": {"shape": "nucleus"}}
+  ],
+  "entities": [
+    {"id": "tgfb", "label": "TGF-β", "category": "molecule", "compartment": "extracellular",
+     "sources": [{"locator": "material", "quote": "Transforming growth factor beta (TGF-β) binds"}]},
+    {"id": "tgfbr2", "label": "TGFBR2", "category": "protein", "compartment": "membrane",
+     "sources": [{"locator": "material", "quote": "binds the type II receptor TGFBR2"}]},
+    {"id": "tgfbr1", "label": "TGFBR1 (ALK5)", "category": "protein", "compartment": "membrane",
+     "sources": [{"locator": "material", "quote": "the type I receptor TGFBR1 (ALK5)"}]},
+    {"id": "smad23", "label": "SMAD2/3", "category": "protein", "compartment": "cytosol",
+     "sources": [{"locator": "material", "quote": "SMAD2 and SMAD3"}]},
+    {"id": "smad4", "label": "SMAD4", "category": "protein", "compartment": "cytosol",
+     "sources": [{"locator": "material", "quote": "the common mediator SMAD4"}]},
+    {"id": "smad_complex", "label": "SMAD2/3-SMAD4", "category": "protein_complex", "compartment": "nucleus",
+     "sources": [{"locator": "material", "quote": "the SMAD2/3-SMAD4 complex translocates to the nucleus"}]},
+    {"id": "col1a1", "label": "COL1A1", "category": "gene", "compartment": "nucleus",
+     "sources": [{"locator": "material", "quote": "target genes such as COL1A1"}]},
+    {"id": "smad7", "label": "SMAD7", "category": "protein", "compartment": "cytosol",
+     "sources": [{"locator": "material", "quote": "SMAD7 is an inhibitory SMAD"}]}
+  ],
+  "relations": [
+    {"id": "r_bind", "source": "tgfb", "target": "tgfbr2", "type": "binds",
+     "sources": [{"locator": "material", "quote": "TGF-β binds the type II receptor TGFBR2"}]},
+    {"id": "r2_phos1", "source": "tgfbr2", "target": "tgfbr1", "type": "phosphorylates",
+     "sources": [{"locator": "material", "quote": "phosphorylates the type I receptor TGFBR1"}]},
+    {"id": "r1_phos_smad", "source": "tgfbr1", "target": "smad23", "type": "phosphorylates",
+     "sources": [{"locator": "material", "quote": "TGFBR1 phosphorylates ... SMAD2 and SMAD3"}]},
+    {"id": "r_bind_smad4", "source": "smad23", "target": "smad4", "type": "binds",
+     "sources": [{"locator": "material", "quote": "SMAD2/3 associates with ... SMAD4"}]},
+    {"id": "r_complex", "source": "smad4", "target": "smad_complex", "type": "produces",
+     "sources": [{"locator": "material", "quote": "the SMAD2/3-SMAD4 complex"}]},
+    {"id": "r_induce", "source": "smad_complex", "target": "col1a1", "type": "activates",
+     "sources": [{"locator": "material", "quote": "activate target genes such as COL1A1"}]},
+    {"id": "r_feedback", "source": "smad7", "target": "tgfbr1", "type": "inhibits",
+     "sources": [{"locator": "material", "quote": "SMAD7 ... to degrade TGFBR1"}]}
+  ]
+}

@@ -80,3 +80,24 @@
 8. **A/B 增益实测**（Alita `gain_check.py`）：`gain_check.py` + `GAIN_REPORT.md` 用同一合成 spec 对比 matplotlib 默认直绘（0 可编辑文本、0 可寻址 id、0 检查、不可复现）与本 Skill（17 可编辑文本、11 可寻址 id、5 来源、字节一致、缺陷注入被拦截）。
 
 未采用：PyMuPDF/pdfplumber/networkx/playwright 等重依赖（受限评测环境风险高）；图标库与受体跨膜吸附留作后续（当前语义已由 `translocates`/`compartment` 表达）。
+
+## 7. 第二轮检索与真实材料迭代（GitHub 广度 + 真实通路测试）
+
+### 7.1 新增同题仓库（GitHub 搜索 API 翻页，共命中 30+）
+
+主要新增（均已核对目录与 SKILL.md，均无 LICENSE 除标注外）：`sprw-li/biological-mechanism-pathway-skill`（ARMI 版，7 项机制语义门禁）、`lishenginzzu/bio-mechanism-pathway-skill`（IR 校验 + WCAG AA≥4.5:1 + draw.io 双源）、`laker528/bio-mechanism-pathway-figure`（27 项检查 + 内置 PDF writer 零依赖回退）、`hua0317/pathway-mechanism-figure`（prove_editability 往返证明）、`shufushiwuzuide/biological-pathway-craft-skill`（存在证据/数值证据分离 + membrane_spanning）、`zyx2796/sci-pathway-compiler`（draw.io mxGraph + traced 反查）、`jiachaodong1/biopath-fig-skill`（字符 offset + direction_audit 被动语态翻转）、`wpz-0/bio-pathway-diagram-skill`（MIT）、`zahdyre/bio-mechanism-figure-skill`（MIT）、`yourhoneypomelo-cell/bio-pathway-figure-skill`（MIT，画布 API + 受体 archetype + 膜/细胞器原语）、`zgongzhang674-dotcom/source-bound-biological-pathways-skill`（MIT，双引擎）、`wxbde/bio-pathway-skill`（规则候选→LLM 复核工作表 + risk_flags + curation_log）、`hdciabichb/q3-bio-mechanism-pathway`（同对多边分离）、`Spaceburial/pathway-skill-challenge-83d4f050`（ID-less 元素保留证明 + 目检门禁）等；多题合集（`Bu123ai`、`Copilot-X`、`Very12345/pku-efficiency-3` 等）。
+
+### 7.2 本轮落地改进（详见 `SKILL_DETAIL.md` §六迭代 2）
+
+- 省略号感知的逐字引用匹配（`...`/`…`/`[…]` 分段按序锚定）。
+- 同对多边垂直偏移扇形分离（`edge_sep`）。
+- PTM 徽标（P/Ub/M）+ 图例项。
+- 图例动态预留画布高度（不再压住末区室）。
+- 真实通路回归：`tests/real/{jakstat,tgfb}`（材料 + spec + 断言）。
+
+### 7.3 已提炼但未落地（记录备查）
+
+- 图标库 10 个生物图标与受体跨膜锚定的精确坐标（receptor/channel/dna/nucleus/mitochondrion/antibody/virus/molecule/peptide/cell，`s=th/0.24`、`anchor_in=uy(0.80)`、`anchor_out=uy(0.17)`）——见竞品报告，当前以膜双层线条原语 + `translocates` 语义替代。
+- `dephosphorylation`（T 杠 + 划叉 P）、`transcriptional_regulation`（by-sign，目标须为 gene）、`domain_bar`/`catalysis_to_edge`/`cofactor_arc` 等边/域原语。
+- 方向审计规则表（passive_voice / downstream_of / loss_of_function 翻转）。
+- WCAG AA 对比度、同对多边「未运行检查须报未运行」等检查项。

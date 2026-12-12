@@ -109,16 +109,23 @@ def _bezier_pts(p0, c, p1, n=24):
     return pts
 
 
-def route_edge(src_pos, dst_pos, obstacles=None):
+def route_edge(src_pos, dst_pos, obstacles=None, offset=0):
     """Route an edge between two node boxes, bending around obstacle boxes.
 
     Returns ``(path_d, sample_pts, label_anchor)``. Straight when clear; a
-    quadratic curve bulging perpendicular to the chord otherwise.
+    quadratic curve bulging perpendicular to the chord otherwise. ``offset``
+    shifts both endpoints perpendicular to the chord so parallel relations
+    between the same pair fan out instead of overlapping.
     """
     obstacles = obstacles or []
     x1, y1 = _node_center(src_pos)
     x2, y2 = _node_center(dst_pos)
     ax, ay, bx, by = _trim_to_border(x1, y1, x2, y2, src_pos, dst_pos)
+    dx, dy = bx - ax, by - ay
+    length = math.hypot(dx, dy) or 1.0
+    px, py = -dy / length, dx / length
+    ax, ay = ax + px * offset, ay + py * offset
+    bx, by = bx + px * offset, by + py * offset
     straight = _seg_pts((ax, ay), (bx, by))
     if not hits_boxes(straight, obstacles):
         return (f'M {ax:.1f} {ay:.1f} L {bx:.1f} {by:.1f}',
@@ -138,8 +145,8 @@ def route_edge(src_pos, dst_pos, obstacles=None):
     return (f'M {ax:.1f} {ay:.1f} L {bx:.1f} {by:.1f}', straight, ((ax + bx) / 2, (ay + by) / 2))
 
 
-def _edge_path(src_pos, dst_pos, arrow, gray=False, obstacles=None):
-    d, _, mid = route_edge(src_pos, dst_pos, obstacles)
+def _edge_path(src_pos, dst_pos, arrow, gray=False, obstacles=None, offset=0):
+    d, _, mid = route_edge(src_pos, dst_pos, obstacles, offset=offset)
     prefix = "url(#g_" if gray else "url(#"
     marker = {"arrow": f"{prefix}arrow)", "open": f"{prefix}open)",
               "tee": f"{prefix}tee)", "circle": f"{prefix}circle)", "none": ""}[arrow]
@@ -189,17 +196,11 @@ def generate_svg(entities, relations, positions, canvas, style=None,
     ewidth = float(style.get("edge_width", 1.5))
     estroke = style.get("edge_stroke", DEFAULT_EDGE)
     max_w = float(style.get("max_node_w", 210))
-    parts = []
-    parts.append('<?xml version="1.0" encoding="UTF-8"?>')
-    parts.append(
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{canvas["width"]}" '
-        f'height="{canvas["height"]}" viewBox="0 0 {canvas["width"]} {canvas["height"]}">')
-    parts.append(_marker_defs())
-    parts.append(f'<rect x="0" y="0" width="{canvas["width"]}" height="{canvas["height"]}" fill="{bg}"/>')
+    body = [_marker_defs()]
 
     # compartments behind everything
     if compartments and comp_boxes:
-        parts.append('<g id="layer-compartments">')
+        body.append('<g id="layer-compartments">')
         for c in compartments:
             box = comp_boxes.get(c["id"])
             if not box:
@@ -219,7 +220,7 @@ def generate_svg(entities, relations, positions, canvas, style=None,
                          f'stroke="{cstroke}" stroke-width="2" stroke-linecap="round"/>'
                          f'<line x1="{x+8:.1f}" y1="{my+4:.1f}" x2="{x+w-8:.1f}" y2="{my+4:.1f}" '
                          f'stroke="{cstroke}" stroke-width="2" stroke-linecap="round"/>')
-            parts.append(
+            body.append(
                 f'<g id="comp-{_esc(c["id"])}" data-compartment-id="{_esc(c["id"])}" '
                 f'data-label="{_esc(c["label"])}">'
                 f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="12" '
@@ -228,9 +229,15 @@ def generate_svg(entities, relations, positions, canvas, style=None,
                 f'<text x="{x+12:.1f}" y="{y+16:.1f}" font-family="{_esc(font)}" font-size="12" '
                 f'fill="#444444">{_esc(c["label"])}</text>'
                 f'</g>')
-        parts.append('</g>')
+        body.append('</g>')
 
-    parts.append('<g id="layer-edges">')
+    body.append('<g id="layer-edges">')
+    pair_count, pair_idx = {}, {}
+    for r in relations:
+        key = (r["source"], r["target"])
+        pair_count[key] = pair_count.get(key, 0) + 1
+        pair_idx[r["id"]] = pair_count[key] - 1
+    sep = float(style.get("edge_sep", 14))
     for r in relations:
         src = positions.get(r["source"]); dst = positions.get(r["target"])
         if not src or not dst:
@@ -238,13 +245,16 @@ def generate_svg(entities, relations, positions, canvas, style=None,
         gray = bool(r.get("uncertainty"))
         obstacles = [pos for eid, pos in positions.items()
                      if eid not in (r["source"], r["target"])]
-        d, marker, mid = _edge_path(src, dst, r["arrow"], gray=gray, obstacles=obstacles)
+        n = pair_count[(r["source"], r["target"])]
+        offset = (pair_idx[r["id"]] - (n - 1) / 2) * sep
+        d, marker, mid = _edge_path(src, dst, r["arrow"], gray=gray,
+                                    obstacles=obstacles, offset=offset)
         line = r.get("line", "solid")
         dash = (' stroke-dasharray="8 5"' if line == "dashed" else
                 (' stroke-dasharray="3 4"' if line == "dotted" else ""))
         color = GRAY_EDGE if gray else estroke
         w_used = float((r.get("style") or {}).get("width", ewidth))
-        parts.append(
+        body.append(
             f'<g id="edge-{_esc(r["id"])}" data-relation-id="{_esc(r["id"])}" '
             f'data-type="{_esc(r["type"])}" data-direction="{_esc(str(r.get("directed")))}" '
             f'data-sources="{_esc(json.dumps(r.get("sources", []), ensure_ascii=False))}">'
@@ -254,13 +264,22 @@ def generate_svg(entities, relations, positions, canvas, style=None,
             label = "?"
         if label:
             mx, my = mid
-            parts.append(
+            body.append(
                 f'<text x="{mx:.1f}" y="{my - 4:.1f}" text-anchor="middle" font-family="{_esc(font)}" '
                 f'font-size="10" fill="{color}">{_esc(str(label))}</text>')
-        parts.append('</g>')
-    parts.append('</g>')
+        body.append('</g>')
+    body.append('</g>')
 
-    parts.append('<g id="layer-nodes">')
+    # Post-translational modification badges (P/Ub/M) on the modified node.
+    _PTM_BADGE = {"phosphorylates": "P", "dephosphorylates": "P",
+                  "ubiquitinates": "Ub", "modifies": "M"}
+    ptm_by_target = {}
+    for r in relations:
+        badge = _PTM_BADGE.get(r["type"])
+        if badge:
+            ptm_by_target.setdefault(r["target"], []).append(badge)
+
+    body.append('<g id="layer-nodes">')
     for e in entities:
         pos = positions.get(e["id"])
         if not pos:
@@ -274,17 +293,47 @@ def generate_svg(entities, relations, positions, canvas, style=None,
         fs_used = fs
         shape = _node_shape_fragment(e, w, h, fill, stroke)
         label_frag = _render_label(e, w, h, font, fs_used, max_w)
-        parts.append(
+        badges = ""
+        seen_badge = []
+        for b in ptm_by_target.get(e["id"], []):
+            if b not in seen_badge:
+                seen_badge.append(b)
+        for i, b in enumerate(seen_badge):
+            bx, by = w - 11, 11 + i * 17
+            badges += (f'<g id="ptm-{_esc(e["id"])}-{i}" data-ptm="{_esc(b)}">'
+                       f'<circle cx="{bx:.1f}" cy="{by:.1f}" r="8" fill="#ffffff" '
+                       f'stroke="#7b3fae" stroke-width="1"/>'
+                       f'<text x="{bx:.1f}" y="{by+3:.1f}" text-anchor="middle" '
+                       f'font-size="8" font-family="{_esc(font)}" fill="#7b3fae">{_esc(b)}</text></g>')
+        body.append(
             f'<g id="node-{_esc(e["id"])}" data-entity-id="{_esc(e["id"])}" '
             f'data-category="{_esc(e.get("category", "other"))}" '
             f'data-label="{_esc(e["label"])}" '
             f'data-compartment="{_esc(e.get("compartment") or "")}" '
             f'data-sources="{_esc(json.dumps(e.get("sources", []), ensure_ascii=False))}" '
-            f'transform="translate({x:.1f} {y:.1f})">{shape}{label_frag}</g>')
-    parts.append('</g>')
+            f'transform="translate({x:.1f} {y:.1f})">{shape}{label_frag}{badges}</g>')
+    body.append('</g>')
 
     if legend:
-        parts.append(_legend_fragment(entities, relations, canvas, font))
+        leg_frag, leg_h = _legend_fragment(entities, relations, canvas, font)
+        content_bottom = 0
+        for pos in positions.values():
+            content_bottom = max(content_bottom, pos[1] + pos[3])
+        for box in (comp_boxes or {}).values():
+            content_bottom = max(content_bottom, box[1] + box[3])
+        if int(content_bottom + leg_h + 20) > canvas["height"]:
+            canvas["height"] = int(content_bottom + leg_h + 20)
+            leg_frag, leg_h = _legend_fragment(entities, relations, canvas, font)
+    else:
+        leg_frag = ""
+    header = ('<?xml version="1.0" encoding="UTF-8"?>\n'
+              f'<svg xmlns="http://www.w3.org/2000/svg" width="{canvas["width"]}" '
+              f'height="{canvas["height"]}" viewBox="0 0 {canvas["width"]} {canvas["height"]}">')
+    bg_rect = (f'<rect x="0" y="0" width="{canvas["width"]}" '
+               f'height="{canvas["height"]}" fill="{bg}"/>')
+    parts = [header, bg_rect] + body
+    if legend:
+        parts.append(leg_frag)
     parts.append('</svg>')
     return "\n".join(parts) + "\n"
 
@@ -321,6 +370,11 @@ def _legend_fragment(entities, relations, canvas, font):
         sample = f'<line x1="-2" y1="0" x2="26" y2="0" stroke="{DEFAULT_EDGE}" stroke-width="1.5"{dash} marker-end="{marker}"/>'
         items.append((f'{sample}<text x="34" y="4" font-family="{_esc(font)}" font-size="11" fill="#333">{_esc(t)}</text>',
                       40 + max(30, len(t) * 7)))
+    if any(t in ("phosphorylates", "dephosphorylates", "ubiquitinates", "modifies") for t in used_types):
+        badge = (f'<circle cx="0" cy="0" r="8" fill="#ffffff" stroke="#7b3fae" stroke-width="1"/>'
+                 f'<text x="0" y="3" text-anchor="middle" font-size="8" font-family="{_esc(font)}" fill="#7b3fae">P</text>')
+        items.append((f'{badge}<text x="14" y="4" font-family="{_esc(font)}" font-size="11" fill="#333">modification badge</text>',
+                      26 + 116))
     left, right = 20, w - 16
     cx, cy = left, canvas["height"] - 26
     min_y, max_x = cy, cx
@@ -339,7 +393,8 @@ def _legend_fragment(entities, relations, canvas, font):
     for frag, fw, px, py in placed:
         parts.append(f'<g transform="translate({px} {py})">{frag}</g>')
     parts.append('</g></g>')
-    return "".join(parts)
+    height = canvas["height"] - min_y + 8
+    return "".join(parts), int(height)
 
 
 def save_svg(path, text):

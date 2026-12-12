@@ -214,6 +214,28 @@ def summarize(issues):
             "info": sum(1 for i in issues if i["level"] == "info")}
 
 
+def _quote_anchored(quote, hay):
+    """True if the quote (allowing ellipses) occurs verbatim, in order.
+
+    ``...``/``…``/``[…]`` act as separators: each fragment must be a substring
+    of the material in sequence, so a legitimately elided quote is not flagged.
+    """
+    fragments = [f for f in (squash(p) for p in re.split(r"\.\.\.|…|\[…\]|\[\.\.\.\]", quote)) if f]
+    if not fragments:
+        return True
+    pos = 0
+    for f in fragments:
+        idx = hay.find(f, pos)
+        if idx < 0 and len(f) > 120:
+            # long fragment: allow head+tail anchoring
+            if hay.find(f[:60], pos) >= 0 and hay.find(f[-60:], pos) >= 0:
+                continue
+        if idx < 0:
+            return False
+        pos = idx + len(f)
+    return True
+
+
 def check_sources(entities, relations, material_index=None):
     """Gate every element on a non-placeholder source, and check verbatim quotes
     actually occur in the material text (when available)."""
@@ -243,14 +265,10 @@ def check_sources(entities, relations, material_index=None):
                     issues.append({"level": "error", "code": "unsourced",
                                    "msg": f"{kind} {oid} source is a placeholder ('{quote}')"})
                     continue
-                if quote and has_material:
-                    q = squash(quote)
-                    if q and q not in hay:
-                        anchored = (q[:60] in hay and q[-60:] in hay) if len(q) > 120 else False
-                        if not anchored:
-                            issues.append({"level": "warning", "code": "quote_not_found",
-                                           "msg": f"{kind} {oid} verbatim quote not found in materials",
-                                           "hint": "quote the source text exactly (short span) or fix the paraphrase"})
+                if quote and has_material and not _quote_anchored(quote, hay):
+                    issues.append({"level": "warning", "code": "quote_not_found",
+                                   "msg": f"{kind} {oid} verbatim quote not found in materials",
+                                   "hint": "quote the source text exactly (short span) or fix the paraphrase"})
     return issues
 
 
