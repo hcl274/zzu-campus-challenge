@@ -8,18 +8,20 @@ Bohrium Campus Challenge · ZZU 分站赛 p2 赛题。
 challenge-98e5a474/
 ├── problem.md           # 官方题面存档
 ├── submission/          # 提交包（Harbor 会安装到 /skills/weekly-skill）
-│   ├── SKILL.md         # Skill 本体（含 name/description frontmatter）
+│   ├── SKILL.md         # Skill 本体（含 name/description frontmatter + 来源声明）
 │   ├── GITHUB_URL.txt   # 公开作品链接（第 1 行）+ 相对路径（第 2 行）
 │   └── src/             # 确定性 Python 工具链
-│       ├── model.py     # 实体/关系/来源数据模型
-│       ├── extract.py   # 抽取归一化 + 矛盾/缺证检测
-│       ├── layout.py    # 自动布局（flow/hierarchy/concept/grid）
-│       ├── svg.py       # 可编辑 SVG 生成 + 局部编辑 + diff
+│       ├── model.py     # 实体/关系/区室/来源数据模型
+│       ├── extract.py   # 抽取归一化 + 区室 + 矛盾/缺证检测
+│       ├── layout.py    # 自动布局（flow/hierarchy/concept/grid/区室）+ 反馈环
+│       ├── svg.py       # 可编辑 SVG（嵌套容器/反馈曲线）+ 局部编辑 + diff
 │       ├── validate.py  # 科学一致性 / 图面质量检查
-│       ├── export.py    # SVG→PNG/PDF 渲染（回退链 + 校验）
-│       └── runner.py    # 编排入口（含 --selfcheck）
+│       ├── export.py    # SVG→PNG/PDF 渲染（回退链 + 校验，300 DPI）
+│       ├── figeye.py    # 渲染级几何质检（PNG 空白/裁边、PDF 文本层/边界）
+│       └── runner.py    # 编排入口（figure.* + provenance/preflight/source_check + 安全草稿）
+├── ANALYSIS.md          # 7 个参考仓库竞品分析（架构/算法/缺陷/改进方向）
 ├── RESEARCH.md          # GitHub 检索结论与设计说明
-├── log/session-log.md   # 本次开发会话记录（提交包之外）
+├── log/session-log.md   # 开发会话记录（提交包之外）
 └── tests/               # 本地测试用例（提交包之外）
 ```
 
@@ -34,7 +36,8 @@ python3 /skills/weekly-skill/src/runner.py \
   --spec /app/work/spec.json --work /app/work --out /app/output
 ```
 
-产出 `diagram.svg`（可编辑源文件）、`diagram.png`、`diagram.pdf`、`result.json`。
+产出 `figure.svg`（可编辑源文件）、`figure.png`（300 DPI）、`figure.pdf`、
+`result.json`、`provenance.json`、`preflight.json`、`source_check.json`。
 
 ## 本地自检
 
@@ -52,4 +55,4 @@ playground submit --challenge-id challenge-98e5a474 \
 ```
 
 > 约束：提交包 ≤ 50 个 UTF-8 文本文件、单文件 ≤ 500 KB、总计 ≤ 2 MB、无符号链接。
-> 当前提交包 9 个文件、约 72 KB，满足要求。
+> 当前提交包 10 个文件、约 94 KB，满足要求。

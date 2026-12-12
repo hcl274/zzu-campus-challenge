@@ -110,6 +110,23 @@ Direction rules (most common failure mode — check every arrow twice):
   `uncertainty: "direction not stated in source"` — do not guess.
 - Contradictory or missing evidence is recorded, never silently resolved.
 
+**Containment (compartments)** — when the source says an object is *inside*
+another (nucleus/cytoplasm/membrane/organelle, or "A contains B"), do **not**
+draw a `contains`/`part_of` edge. Declare a compartment and put the member
+entity ids inside it:
+
+```json
+{"compartments": [{"id": "nucleus", "label": "Nucleus",
+                   "members": ["clock_bmal1", "per_cry"]}],
+ "entities": [{"id": "clock_bmal1", "label": "CLOCK/BMAL1", "category": "protein",
+               "compartment": "nucleus", "sources": [...]}]}
+```
+
+The pipeline draws each compartment as a dashed rounded container with a
+top-left label and places its members inside. Feedback/return edges (an arrow
+that points visually backward, e.g. a negative-feedback loop) are drawn as
+dashed curved loops automatically.
+
 ### Step D — Write the spec and generate
 
 Write `/app/work/spec.json`:
@@ -119,6 +136,8 @@ Write `/app/work/spec.json`:
   "layout_type": "flow",            // flow | hierarchy | concept | grid | null(auto)
   "entities": [ ...as above... ],
   "relations": [ ...as above... ],
+  "compartments": [],               // optional nested containers, see above
+  "materials": [],                  // optional; set to case.json materials list for re-anchoring
   "edits": [],                      // optional local edits, see §4
   "style": {}                       // optional overrides, see §6
 }
@@ -127,6 +146,7 @@ Write `/app/work/spec.json`:
 `layout_type` auto-selection: use `hierarchy` when the material is mostly
 `contains`/`part_of`; `flow` when mostly `precedes/causes/activates/inhibits/
 follows`; `concept` for undirected networks; `grid` for parallel panels.
+If `compartments` are present they take priority (compartment-aware layout).
 
 Then run the pipeline:
 
@@ -136,22 +156,29 @@ python3 /skills/weekly-skill/src/runner.py \
   --spec /app/work/spec.json --work /app/work --out /app/output
 ```
 
-This writes `/app/output/diagram.svg`, `diagram.png`, `diagram.pdf` and
-`result.json`. Read `result.json`; if `status` is `partial` or `failed`, fix
-the issues listed in `checks.issues` and re-run (the pipeline is idempotent).
+This writes, under `/app/output`: `figure.svg`, `figure.png` (300 DPI),
+`figure.pdf`, `result.json`, plus `provenance.json` (element→source map),
+`preflight.json` (check summary), and `source_check.json` (verbatim-quote
+re-anchoring against the material). It also writes an early **safety draft**
+`result.json` (status `partial`) before rendering, so an interrupted run still
+delivers a real, honest artifact. Read `result.json`; if `status` is `partial`
+or `failed`, fix the issues listed in `checks.issues` and re-run (idempotent).
 
 ### Step E — Verify the result (always)
 
-Open `diagram.svg` (or read it) and check that every entity, arrow direction,
-hierarchy, number, and unit matches the source. Then open `result.json` and
-confirm: `files.svg/png/pdf` exist, `exports.*.valid == true`, and
-`checks.summary.errors == 0`. If any check fires, fix it or justify it in the
-result.
+Open `figure.svg` (or read it) and check that every entity, arrow direction,
+hierarchy, number, and unit matches the source. Then read `result.json` and
+confirm: `files.svg/png/pdf` exist, `exports.*.valid == true`,
+`checks.summary.errors == 0`, and `checks.figeye.summary.errors == 0`
+(render-level geometric QA). `source_check.json.summary` reports how many
+source quotes re-anchored verbatim into the material — any quote that does not
+appear must be replaced with a verbatim copy or the element must be dropped.
+If any check fires, fix it or justify it in the result.
 
 ## 3. Editable SVG rules (enforced by the toolkit)
 
 - Text is real `<text>` (selectable); never rasterize labels into images.
-- Objects live in layers: `layer-edges`, `layer-nodes`, `layer-legend`.
+- Objects live in layers: `layer-containers`, `layer-edges`, `layer-nodes`, `layer-legend`.
 - Every node is `<g id="node-<id>" data-entity-id=... data-sources=...>`.
 - Every edge is `<g id="edge-<id>" data-relation-id=... data-type=...>`.
 - Never embed a base64 `<image>` to fake editability — that fails validation.
@@ -202,19 +229,28 @@ with a documented reason (e.g., a journal's colorblind-safe palette).
 
 ## 7. Export & quality checks
 
-The runner performs, and `result.json.exports` records:
+The runner performs, and `result.json.exports` / `result.json.checks` records:
 
 - **SVG**: exists, has `<svg>`, `<text>`, layers, provenance attributes, no
   raster smuggling.
 - **PNG/PDF**: real rendering (tries cairosvg → rsvg-convert → inkscape →
-  LibreOffice(+poppler/ghostscript); falls back to matplotlib). Verifies magic
-  bytes, dimensions (PNG) and page count (PDF).
+  LibreOffice(+poppler/ghostscript); falls back to matplotlib) at **300 DPI**.
+  Verifies magic bytes, dimensions (PNG), DPI, and page count (PDF).
 - **Diagram checks** (`checks.issues`): node overlap, text overflow, self-loops,
   out-of-canvas, missing source, missing unit, dangling relation, and
   contradictions (opposite sign, bidirectional causal edges).
+- **Render-level geometric QA** (`checks.figeye`): after rendering, inspects the
+  actual PNG (blank output, ink clipped at the canvas edge, ink coverage, DPI)
+  and PDF (page count, searchable text layer, boundary overflow, blank raster).
+  This gives a text-only harness a visual feedback loop.
+- **Source re-anchoring** (`source_check.json`): every source `quote` is
+  normalized and looked up verbatim in the material text; a quote that is not
+  found is flagged so the agent replaces it with a verbatim copy or drops the
+  element. Never ship an un-anchored claim as if it were sourced.
 
-Read `result.json.checks.summary` after every run. Fix `error` level items
-before finishing.
+Read `result.json.checks.summary` and `result.json.checks.figeye.summary` after
+every run. Fix `error` level items before finishing; `warning` items should be
+fixed or explicitly justified.
 
 ## 8. Error handling
 
@@ -259,7 +295,29 @@ Illustrative `result.json` excerpt (not real scores):
 
 ```json
 {"case_id": "case-1", "status": "success", "layout_type": "flow",
- "files": {"svg": "diagram.svg", "png": "diagram.png", "pdf": "diagram.pdf"},
+ "files": {"svg": "figure.svg", "png": "figure.png", "pdf": "figure.pdf"},
  "checks": {"summary": {"errors": 0, "warnings": 0, "info": 0}},
  "exports": {"png": {"valid": true}, "pdf": {"valid": true}, "svg": {"valid": true}}}
 ```
+
+## 11. Provenance of this Skill (origin & third-party attribution)
+
+This Skill was developed independently for the ZZU campus challenge
+`challenge-98e5a474`. The pipeline design and all `src/*.py` code are original
+work; the following public references were studied for *ideas* only and no
+code or prose was copied:
+
+- Public solutions reviewed for interface conventions and design patterns:
+  `Xiasts/zzu-p2-01-scientific-diagrams-skill`, `wpz-0/scientific-schematic-builder`,
+  `ZhiangzhangTH/bohrium-nine-challenges`, `yeyuetingyan/bohrium-paper2deck`,
+  `jgwy/research-skills`, `Richard-He-happy/bohr-p3-week3-portfolio`
+  (most have **no license**; they were not copied).
+- `Alita-xky/bohrium-efficiency-skills` (MIT) was studied for the
+  "evidence-table fact id / early safety draft / per-op edit validation"
+  ideas; its code was **not** reused.
+
+Renderers and libraries used by the *runtime* are third-party tools invoked
+through their own licenses (cairosvg / rsvg-convert / Inkscape / LibreOffice /
+poppler / ghostscript / matplotlib / Pillow); the Skill only calls them and
+never redistributes them.
+

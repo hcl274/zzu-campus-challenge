@@ -69,3 +69,13 @@
 - 不依赖 lxml（用标准库 `xml.etree`）以降低评测环境依赖风险；SVG 生成为纯文本模板，编辑用 ElementTree。
 - 布局是确定性的（分层拓扑/树/网格），保证同一输入稳定复现；复杂拓扑可再用 `move` 编辑微调。
 - 颜色按实体类别固定映射（含色盲友好考虑），图例与类别自动一致。
+
+## 6. 第二轮改进（对照公开方案后）
+
+完成对 7 个公开参考仓库的源码级竞品分析（见 `ANALYSIS.md`），据此在**不复制任何代码**的前提下独立实现了三项评分相关改进：
+
+1. **渲染级几何质检 fig-eye**（`src/figeye.py`）：导出后程序化检测 PNG 空白/边缘裁切/墨迹密度/DPI、PDF 页数/可检索文本层/边界越界/空白栅格，全部输出为 JSON issue，使 text-only 评测机获得“视觉闭环”；导出统一 300 DPI。
+2. **科学正确性修正**：`contains/part_of` → 嵌套容器框（compartments）；反向箭头自动识别为反馈环并画成虚线曲线；抑制 T-bar / 箭头方向 / 射线-矩形端点裁剪保持。
+3. **契约兼容与可核验**：输出改为 `figure.svg/png/pdf` + `provenance.json`（元素→来源映射）+ `preflight.json`（检查汇总）+ `source_check.json`（quote 在材料中的逐字重锚定）；渲染前先写 partial 安全草稿 `result.json`。
+
+许可证结论：仅 `Alita-xky/bohrium-efficiency-skills` 为真实 MIT（可合法复用），其余公开仓库多数无 LICENSE；我方仅借鉴思想、独立实现，详见 `SKILL.md` §11 与 `ANALYSIS.md` §6。

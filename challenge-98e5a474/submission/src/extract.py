@@ -10,7 +10,7 @@ that nothing unsupported is silently drawn.
 import json
 import re
 
-from model import new_entity, new_relation, RELATION_TYPES
+from model import new_entity, new_relation, new_compartment, RELATION_TYPES
 
 
 def parse_json_block(text):
@@ -74,13 +74,16 @@ def normalize_entities(raw_entities):
             continue
         eid = _safe_id(e.get("id"), used, f"e{i+1}")
         used.add(eid)
-        entities.append(new_entity(
+        ent = new_entity(
             eid, label, e.get("category"),
             attrs=e.get("attrs") or e.get("attributes") or {},
             sources=e.get("sources") or e.get("evidence") or [],
             style=e.get("style") or {},
             uncertainty=e.get("uncertainty") or e.get("note"),
-        ))
+        )
+        if e.get("compartment"):
+            ent["compartment"] = str(e["compartment"])
+        entities.append(ent)
     if not entities:
         issues.append({"level": "error", "msg": "no valid entities"})
     return entities, issues
@@ -156,6 +159,42 @@ def normalize_relations(raw_relations, entities):
             issues.append({"level": "warning",
                            "msg": f"entity {e['id']} ({e['label']}) is isolated (no relations)"})
     return relations, issues
+
+
+def normalize_compartments(raw_compartments, entities):
+    """Return (compartments, issues). Accepts list or keyed dict."""
+    if raw_compartments is None:
+        return [], []
+    if isinstance(raw_compartments, dict):
+        items = [{"id": k, **v} if isinstance(v, dict) else {"id": k, "label": k, "members": v}
+                 for k, v in raw_compartments.items()]
+        raw_compartments = items
+    comps, issues, used = [], [], set()
+    ids = {e["id"] for e in entities}
+    for i, c in enumerate(raw_compartments):
+        if isinstance(c, str):
+            c = {"label": c}
+        if not isinstance(c, dict):
+            continue
+        cid = _safe_id(c.get("id") or c.get("name"), used, f"c{i+1}")
+        used.add(cid)
+        members = c.get("members") or []
+        # also collect entities that declared this compartment
+        members += [e["id"] for e in entities if e.get("compartment") == cid]
+        members = [m for m in dict.fromkeys(members) if m in ids]
+        label = (c.get("label") or cid).strip()
+        if not members:
+            issues.append({"level": "warning", "msg": f"compartment {cid} has no members"})
+        comps.append(new_compartment(cid, label, members, c.get("style"), c.get("sources")))
+    # entities declaring a compartment not in the list -> auto-create
+    known = {c["id"] for c in comps}
+    by_comp = {}
+    for e in entities:
+        if e.get("compartment") and e["compartment"] not in known:
+            by_comp.setdefault(e["compartment"], []).append(e["id"])
+    for cid, members in by_comp.items():
+        comps.append(new_compartment(cid, cid, members))
+    return comps, issues
 
 
 def detect_contradictions(relations):

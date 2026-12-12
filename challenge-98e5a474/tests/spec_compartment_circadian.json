@@ -1,0 +1,25 @@
+{
+  "layout_type": "compartments",
+  "compartments": [
+    {"id": "nucleus", "label": "Nucleus", "members": ["clock_bmal1", "per_cry", "target_gene"]},
+    {"id": "cytoplasm", "label": "Cytoplasm", "members": ["per_cry_cyt", "kinase"]}
+  ],
+  "entities": [
+    {"id": "clock_bmal1", "label": "CLOCK/BMAL1", "category": "protein", "compartment": "nucleus",
+     "sources": [{"locator": "mat p1", "quote": "CLOCK/BMAL1 heterodimer"}]},
+    {"id": "per_cry", "label": "PER/CRY", "category": "protein", "compartment": "nucleus",
+     "sources": [{"locator": "mat p1", "quote": "PER/CRY complex"}]},
+    {"id": "target_gene", "label": "Per/Cry genes", "category": "gene", "compartment": "nucleus",
+     "sources": [{"locator": "mat p1", "quote": "Per and Cry genes"}]},
+    {"id": "per_cry_cyt", "label": "PER/CRY (cyt)", "category": "protein", "compartment": "cytoplasm",
+     "sources": [{"locator": "mat p1", "quote": "cytoplasmic PER/CRY"}]},
+    {"id": "kinase", "label": "Kinase", "category": "protein", "compartment": "cytoplasm",
+     "sources": [{"locator": "mat p1", "quote": "kinase phosphorylates"}]}
+  ],
+  "relations": [
+    {"source": "clock_bmal1", "target": "target_gene", "type": "activates", "sources": [{"locator":"mat p1","quote":"activates Per/Cry transcription"}]},
+    {"source": "per_cry_cyt", "target": "per_cry", "type": "precedes", "sources": [{"locator":"mat p1","quote":"translocates into nucleus"}]},
+    {"source": "per_cry", "target": "clock_bmal1", "type": "inhibits", "sources": [{"locator":"mat p1","quote":"inhibits CLOCK/BMAL1"}]},
+    {"source": "kinase", "target": "per_cry_cyt", "type": "activates", "sources": [{"locator":"mat p1","quote":"kinase activates PER/CRY"}]}
+  ]
+}

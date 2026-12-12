@@ -251,11 +251,78 @@ def _resolve_overlaps(entities, positions, style, passes=12):
     return positions
 
 
-def layout_diagram(entities, relations, style=None, layout_type=None):
-    """Assign geometry. Returns (entities_with_geometry, canvas, warnings)."""
+def _compartment_layout(entities, relations, compartments, style):
+    """Lay members inside their compartments; compartments side by side.
+
+    This is the containment graphic grammar: a compartment is a visible
+    container, and its members sit inside it (never drawn as edges).
+    """
+    by_id = {e["id"]: e for e in entities}
+    margin = style.get("canvas_margin", 40)
+    pad = style.get("compartment_pad", 28)
+    label_h = 20
+    comp_gap = 26
+    col_w = 0
+    rows = []
+    for c in compartments:
+        members = [m for m in c["members"] if m in by_id]
+        # stack members vertically inside the compartment
+        y = margin + label_h + pad
+        col = 0
+        for eid in members:
+            w, h = _node_size(by_id[eid], style)
+            rows.append((eid, w, h))
+            col = max(col, w)
+            y += h + style.get("node_v_gap", 26)
+        c["_col_w"] = col
+        c["_h"] = y
+    positions = {}
+    cx = margin
+    cy = margin
+    for c in compartments:
+        cw = c.get("_col_w", 120) + pad * 2
+        # place members
+        my = cy + label_h + pad
+        for eid in c["members"]:
+            if eid not in by_id:
+                continue
+            w, h = _node_size(by_id[eid], style)
+            positions[eid] = (cx + pad + (cw - pad * 2 - w) / 2, my, w, h)
+            my += h + style.get("node_v_gap", 26)
+        # compartment bbox
+        c["_bbox"] = (cx, cy, cw, max(c.get("_h", my) - cy + pad, 80))
+        cx += cw + comp_gap
+    # free entities (no compartment) appended below
+    free = [e for e in entities if e["id"] not in positions]
+    if free:
+        fx = margin; fy = cy + max([c.get("_h", 0) for c in compartments] or [100]) + 40
+        for eid in free:
+            w, h = _node_size(by_id[eid], style)
+            positions[eid] = (fx, fy, w, h)
+            fx += w + 24
+    # recompute width/height from bboxes
+    max_r = 0; max_b = 0
+    for p in positions.values():
+        max_r = max(max_r, p[0] + p[2]); max_b = max(max_b, p[1] + p[3])
+    for c in compartments:
+        if c.get("_bbox"):
+            max_r = max(max_r, c["_bbox"][0] + c["_bbox"][2])
+            max_b = max(max_b, c["_bbox"][1] + c["_bbox"][3])
+    return positions, max_r + margin, max_b + margin, []
+
+
+def layout_diagram(entities, relations, style=None, layout_type=None, compartments=None):
+    """Assign geometry. Returns (entities_with_geometry, canvas, warnings).
+
+    ``compartments`` is an optional list of container dicts; when present it
+    drives a compartment-aware layout (containment as containers, not edges).
+    """
     style = style or {}
     s = dict(STYLE_DEFAULT); s.update(style)
-    if layout_type is None:
+    if compartments:
+        positions, width, height, warns = _compartment_layout(entities, relations, compartments, s)
+        layout_type = "compartments"
+    elif layout_type is None:
         types = {r["type"] for r in relations}
         if types & {"contains", "part_of"} and len(types) <= 3:
             layout_type = "hierarchy"
@@ -263,18 +330,34 @@ def layout_diagram(entities, relations, style=None, layout_type=None):
             layout_type = "flow"
         else:
             layout_type = "concept"
-    if layout_type == "flow":
-        positions, width, height, warns = _flow_layout(entities, relations, s)
-    elif layout_type == "hierarchy":
-        positions, width, height, warns = _hierarchy_layout(entities, relations, s)
-    elif layout_type == "grid":
-        positions, width, height, warns = _concept_layout(entities, relations, {**s, "grid_x": s.get("grid_x", 150), "grid_y": s.get("grid_y", 90)})
-    else:
-        positions, width, height, warns = _concept_layout(entities, relations, s)
+    if not compartments:
+        if layout_type == "flow":
+            positions, width, height, warns = _flow_layout(entities, relations, s)
+        elif layout_type == "hierarchy":
+            positions, width, height, warns = _hierarchy_layout(entities, relations, s)
+        elif layout_type == "grid":
+            positions, width, height, warns = _concept_layout(entities, relations, {**s, "grid_x": s.get("grid_x", 150), "grid_y": s.get("grid_y", 90)})
+        else:
+            positions, width, height, warns = _concept_layout(entities, relations, s)
     positions = _resolve_overlaps(entities, positions, s)
+    _mark_feedback(relations, positions)
     canvas = {
         "width": max(220, int(width) + 40),
         "height": max(140, int(height) + 40),
         "layout_type": layout_type,
     }
     return positions, canvas, warns
+
+
+def _mark_feedback(relations, positions):
+    """Flag a directed edge whose source is visually to the right of (or below)
+    its target as a feedback edge -> dashed curved loop when drawn."""
+    for r in relations:
+        r["feedback"] = False
+        if r["type"] in ("causes", "precedes", "activates", "inhibits", "regulates", "follows"):
+            s, t = positions.get(r["source"]), positions.get(r["target"])
+            if s and t:
+                sx, sy = s[0] + s[2] / 2, s[1] + s[3] / 2
+                tx, ty = t[0] + t[2] / 2, t[1] + t[3] / 2
+                if (sx - tx) > 8:   # source clearly to the right of target
+                    r["feedback"] = True

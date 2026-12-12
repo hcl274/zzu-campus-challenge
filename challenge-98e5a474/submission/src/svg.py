@@ -84,17 +84,27 @@ def _marker_defs():
     )
 
 
-def _edge_path(src_pos, dst_pos, arrow):
+def _edge_path(src_pos, dst_pos, arrow, feedback=False):
     x1, y1 = _node_center(src_pos)
     x2, y2 = _node_center(dst_pos)
     ax, ay, bx, by = _trim_to_border(x1, y1, x2, y2, src_pos, dst_pos)
     marker = {"arrow": "url(#arrowhead)", "tee": "url(#teehead)",
               "circle": "url(#circlehead)", "diamond": "url(#arrowhead)", "none": ""}[arrow]
-    return (f'M {ax:.1f} {ay:.1f} L {bx:.1f} {by:.1f}', marker)
+    if feedback:
+        # dashed curved loop routed around the nodes
+        mx = (ax + bx) / 2
+        my = (ay + by) / 2
+        k = 40 if abs(by - ay) < 20 else abs(by - ay) * 0.5
+        d = (f'M {ax:.1f} {ay:.1f} C {mx:.1f} {ay - k:.1f}, '
+             f'{mx:.1f} {by + k:.1f}, {bx:.1f} {by:.1f}')
+    else:
+        d = f'M {ax:.1f} {ay:.1f} L {bx:.1f} {by:.1f}'
+    return d, marker
 
 
-def generate_svg(entities, relations, positions, canvas, style=None, legend=True):
+def generate_svg(entities, relations, positions, canvas, style=None, legend=True, compartments=None):
     style = style or {}
+    compartments = compartments or []
     fs = float(style.get("font_size", 12))
     font = style.get("font_family", 'Arial, "Noto Sans", "Noto Sans CJK SC", sans-serif')
     bg = style.get("background", "#ffffff")
@@ -108,16 +118,35 @@ def generate_svg(entities, relations, positions, canvas, style=None, legend=True
     )
     parts.append(_marker_defs())
     parts.append(f'<rect x="0" y="0" width="{canvas["width"]}" height="{canvas["height"]}" fill="{bg}"/>')
+    # containment containers (drawn behind everything)
+    if compartments:
+        parts.append('<g id="layer-containers">')
+        for c in compartments:
+            bb = c.get("_bbox")
+            if not bb:
+                continue
+            x, y, w, h = bb
+            parts.append(
+                f'<g id="compartment-{_esc(c["id"])}" data-compartment-id="{_esc(c["id"])}" '
+                f'data-sources="{_esc(json.dumps(c.get("sources", []), ensure_ascii=False))}">'
+                f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="12" '
+                f'fill="#f5f8fb" fill-opacity="0.55" stroke="#9aa8b8" stroke-width="1.2" stroke-dasharray="4 3"/>'
+                f'<text x="{x+10:.1f}" y="{y+16:.1f}" font-family="{_esc(font)}" font-size="11" '
+                f'font-weight="bold" fill="#44566c">{_esc(c["label"])}</text>'
+                f'</g>'
+            )
+        parts.append('</g>')
     parts.append('<g id="layer-edges">')
     for r in relations:
         src = positions.get(r["source"]); dst = positions.get(r["target"])
         if not src or not dst:
             continue
-        d, marker = _edge_path(src, dst, r["arrow"])
-        dash = ' stroke-dasharray="6 4"' if r.get("line") == "dashed" else (' stroke-dasharray="2 3"' if r.get("line") == "dotted" else "")
+        d, marker = _edge_path(src, dst, r["arrow"], feedback=r.get("feedback"))
+        dash = ' stroke-dasharray="6 4"' if (r.get("line") == "dashed" or r.get("feedback")) else (' stroke-dasharray="2 3"' if r.get("line") == "dotted" else "")
         parts.append(
             f'<g id="edge-{_esc(r["id"])}" data-relation-id="{_esc(r["id"])}" '
-            f'data-type="{_esc(r["type"])}" data-sources="{_esc(json.dumps(r.get("sources", []), ensure_ascii=False))}">'
+            f'data-type="{_esc(r["type"])}" data-feedback="{str(bool(r.get("feedback"))).lower()}" '
+            f'data-sources="{_esc(json.dumps(r.get("sources", []), ensure_ascii=False))}">'
             f'<path d="{d}" fill="none" stroke="{estroke}" stroke-width="{ewidth}"{dash} marker-end="{marker}"/>'
             f'</g>'
         )

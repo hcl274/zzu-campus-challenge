@@ -90,6 +90,21 @@ def new_source(locator, quote, kind="text_span"):
     return {"id": "src", "locator": str(locator), "quote": str(quote)[:400], "kind": kind}
 
 
+def new_compartment(cid, label, members=None, style=None, sources=None):
+    """A nested container: groups entities into a visual compartment.
+
+    Compartments are drawn as light rounded containers (NOT as edges), which
+    is the required graphic grammar for containment / part_of relations.
+    """
+    return {
+        "id": str(cid),
+        "label": str(label).strip(),
+        "members": list(members or []),   # entity ids
+        "style": style or {},
+        "sources": sources or [],
+    }
+
+
 def default_style(overrides=None):
     s = dict(STYLE_DEFAULT)
     if overrides:
