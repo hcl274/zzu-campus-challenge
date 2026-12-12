@@ -1,0 +1,15 @@
+{"role": "user", "content": "参加 Bohrium 郑州大学站校园挑战赛 p2『科研绘图与学术PPT』，只解 challenge-9034312d（实验装置图与技术路线图）。配置 Playground 与 GitHub 令牌，作品推送到公开仓库 hcl274/zzu-campus-challenge，先不提交平台。"}
+{"role": "assistant", "content": "读取官方题面 problem.md，确认交付要求：Skill 本体(SKILL.md)+运行脚本+使用说明+最小调用示例，GITHUB_URL.txt 放提交目录根路径；Harbor 运行时约定 /app/submission/SKILL.md，评测装在 /skills/weekly-skill，3 个固定案例、64 请求/900s/16384 token、资源≤50 文件/500KB/2MB/无符号链接。"}
+{"role": "assistant", "content": "搭建装置图+技术路线图双类型绘图管线，7 个纯标准库 Python 模块：model(节点/端口/边/关系类型)、extract(抽取规范化+冲突检测)、layout(有向分层+端口锚定+正交布线)、svg(分层可编辑 SVG+稳定 ID+溯源属性+模型内嵌)、validate(10 项一致性自检)、export(SVG→PNG/PDF 多级渲染回退)、runner(编排+result.json 契约回填)。"}
+{"role": "assistant", "content": "本沙箱导出链实测：无 cairosvg/inkscape，走 libreoffice→pdftoppm 出 PNG、libreoffice 出 PDF，中文 Noto Sans CJK 正常渲染。"}
+{"role": "assistant", "content": "首轮 18 项合成样例测试通过（双支路汇合、多阶段、并行、端口冲突、来源缺失、超长标签、画布溢出、编辑保持连接、导出失败、selfcheck）。"}
+{"role": "user", "content": "可以在 GitHub 搜索同赛题答案、借鉴其他参赛者公开仓库、调用多 agent、多次迭代测试。"}
+{"role": "assistant", "content": "4 个并行子代理研读 7 个同赛题公开仓库，提取方法思想并在自有代码中重写：A* 正交布线(避障+转弯惩罚)、端口方向 in/out 校验、生物机制关系(activates/inhibits/binds)、契约 dict/list/JSON-schema 三态、<metadata>模型内嵌+element_map+provenance、CJK/Latin 分脚本 tspan、status_reason 诚实门控。"}
+{"role": "assistant", "content": "测试扩到 27 项通过。"}
+{"role": "user", "content": "继续 GitHub 搜索、借鉴、多 agent、用真实测试材料多轮迭代。"}
+{"role": "assistant", "content": "子代理确认平台 3 个隐藏固定案例未在 GitHub 公开泄露；找到 3 组 CC BY 4.0 真实科研材料：Detry 2025 微流控光谱装置(18 部件/17 连接)、Ahmed 2024 系统综述技术路线(11 步骤)、Guo 2024 NF-κB 通路。"}
+{"role": "assistant", "content": "真实材料测试发现并修复 out_of_canvas 画布不自适应 bug（画布改为按节点实际外接框自适应）；port_direction 校验正确拦截手工 spec 错误。固化为 tests/real_materials/ 回归夹具，测试 36 项通过。"}
+{"role": "assistant", "content": "保源编辑路径深测发现并修复 6 个 bug：set_label 旧 tspan 残留、set_edge 视觉不更新、recolor 因 Python3.12 自闭合元素布尔值为假而失效、remove 残留悬空边、编辑后无二次校验、未编辑对象非逐字节一致。新增 test_edit_full_ops，测试 44 项通过。"}
+{"role": "user", "content": "整理提交材料，保存日志并执行官方预检，并提交。"}
+{"role": "assistant", "content": "安装 Playground CLI 0.1.61，playground auth status=authenticated(用户 bohrfb7d83/lhczzu@gs.zzu.edu.cn)。playground task download 取得 challenge.json，确认 scoring=harbor_external_verifier、backend=harbor。整理提交目录 submission/(SKILL.md+GITHUB_URL.txt+src/7 个 py)。"}
+{"role": "assistant", "content": "执行 playground trace validate 与 playground submit --dry-run 官方预检，校验轨迹与提交包合规后正式提交。"}
