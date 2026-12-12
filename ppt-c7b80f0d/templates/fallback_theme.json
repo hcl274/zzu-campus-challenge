@@ -1,0 +1,33 @@
+{
+  "slide_size": {"width_in": 13.333, "height_in": 7.5},
+  "fonts": {"latin": "Arial", "east_asian": "Noto Sans CJK SC"},
+  "colors": {
+    "title": "1A1A1A",
+    "body": "262626",
+    "accent": "2F5597",
+    "footer": "808080",
+    "caption": "595959",
+    "table_header": "2F5597"
+  },
+  "sizes": {
+    "title": 28,
+    "subtitle": 18,
+    "body": 18,
+    "bullet_min": 13,
+    "caption": 11,
+    "footer": 9,
+    "table": 11,
+    "table_header": 11
+  },
+  "layout_map": {
+    "title": ["Title Slide"],
+    "section": ["Section Header"],
+    "content": ["Title and Content"],
+    "two_column": ["Two Content"],
+    "figure": ["Title and Content", "Picture with Caption"],
+    "table": ["Title and Content"],
+    "closing": ["Title and Content"],
+    "blank": ["Blank"]
+  },
+  "max_title_chars": {"title": 60, "section": 70, "default": 95}
+}

@@ -1,0 +1,24 @@
+{
+  "schema_version": "evidence-map/v1",
+  "case_id": "example",
+  "paper": {"file": "paper.pdf", "title": "", "pages": 0},
+  "slides": [
+    {
+      "slide": 1,
+      "role": "content",
+      "title": "示例页标题",
+      "claim": "示例主张",
+      "assets_used": ["Fig. 1"],
+      "claims": [
+        {
+          "text": "示例主张",
+          "evidence_id": "ev_1",
+          "strength": "stated",
+          "confidence": "high",
+          "source": {"page": 3, "section": "Results", "figure": "Fig. 1", "table": null, "equation": null, "quote": ""}
+        }
+      ]
+    }
+  ],
+  "coverage": {"figures_used": ["Fig. 1"], "figures_unused": [], "tables_used": [], "tables_unused": [], "unmapped_slides": []}
+}

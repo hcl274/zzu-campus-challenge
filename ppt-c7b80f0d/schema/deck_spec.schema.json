@@ -1,0 +1,106 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "deck_spec",
+  "description": "页级演示规划：由叙事规划（agent 推理）产出，供 build_pptx.py 确定性生成可编辑 PPTX。",
+  "type": "object",
+  "required": ["meta", "slides"],
+  "properties": {
+    "meta": {
+      "type": "object",
+      "properties": {
+        "paper_title": {"type": "string"},
+        "audience": {"type": "string"},
+        "duration_min": {"type": "number"},
+        "max_slides": {"type": "integer"},
+        "template": {"type": "string"},
+        "mode": {"enum": ["replace", "append"]},
+        "change_log": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "narrative": {
+      "type": "object",
+      "properties": {
+        "arc": {"type": "string", "description": "问题-方法-证据-贡献-限制 等论证弧线"},
+        "outline": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "slides": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["role", "title"],
+        "properties": {
+          "n": {"type": "integer"},
+          "role": {"enum": ["title", "section", "content", "two_column", "figure", "table", "closing", "blank"]},
+          "title": {"type": "string", "description": "结论式标题，强度不超过原文证据"},
+          "claim": {"type": "string", "description": "本页唯一主主张"},
+          "subtitle": {"type": "string"},
+          "bullets": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {"type": "string"},
+                {"type": "object", "properties": {"text": {"type": "string"}, "level": {"type": "integer"}, "bold": {"type": "boolean"}}}
+              ]
+            }
+          },
+          "assets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ref": {"type": "string", "description": "论文图/表编号，如 Fig. 3"},
+                "label": {"type": "string"},
+                "file": {"type": "string", "description": "assets 目录中的图片路径"},
+                "caption": {"type": "string"}
+              }
+            }
+          },
+          "table": {
+            "type": "object",
+            "properties": {
+              "headers": {"type": "array", "items": {"type": "string"}},
+              "rows": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
+              "source": {"type": "string"}
+            }
+          },
+          "layout": {"type": "string", "description": "期望模板版式名；未命中则按 role 回退"},
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "claim": {"type": "string"},
+                "strength": {"type": "string", "description": "stated / correlational / causal / review / hypothetical"},
+                "confidence": {"enum": ["high", "medium", "low"]},
+                "source": {
+                  "type": "object",
+                  "properties": {
+                    "page": {"type": ["integer", "null"]},
+                    "section": {"type": ["string", "null"]},
+                    "figure": {"type": ["string", "null"]},
+                    "table": {"type": ["string", "null"]},
+                    "equation": {"type": ["string", "null"]},
+                    "quote": {"type": "string"}
+                  }
+                }
+              }
+            }
+          },
+          "notes": {
+            "type": "object",
+            "properties": {
+              "spoken": {"type": "string"},
+              "transition": {"type": "string"},
+              "qna": {"type": "array", "items": {"type": "string"}},
+              "backup_evidence": {"type": "array", "items": {"type": "string"}}
+            }
+          },
+          "duration_sec": {"type": "number"},
+          "uncertainty": {"type": "string"}
+        }
+      }
+    }
+  }
+}
