@@ -1,0 +1,5 @@
+{"kind":"chart","chart":{"type":"bar","title":"Signal by Group","x_label":"Group","y_label":"Signal (a.u.)",
+ "series":[{"name":"Synthetic signal","rows":[
+   {"x":"A","y":1.2,"err":0.1,"n":3,"source":{"locator":"data.csv r2","quote":"A,1.2,0.1,3"}},
+   {"x":"B","y":2.3,"err":0.2,"n":3,"source":{"locator":"data.csv r3","quote":"B,2.3,0.2,3"}},
+   {"x":"C","y":1.8,"err":0.15,"n":3,"source":{"locator":"data.csv r4","quote":"C,1.8,0.15,3"}}]}]}}

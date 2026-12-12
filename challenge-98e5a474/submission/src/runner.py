@@ -12,9 +12,13 @@ Usage:
 """
 
 import argparse
+import hashlib
 import json
 import os
+import platform
 import re
+import shutil
+import subprocess
 import sys
 import traceback
 
@@ -27,6 +31,7 @@ import svg
 import validate
 import export as export_mod
 import figeye
+import chart as chart_mod
 
 
 def read_json(path):
@@ -41,6 +46,60 @@ def write_json(obj, path):
     return path
 
 
+def _run_cmd(args, timeout=90):
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, p.stdout, p.stderr
+    except Exception as e:
+        return -1, "", str(e)
+
+
+def _sha256_file(path):
+    h = hashlib.sha256()
+    try:
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(65536), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return ""
+
+
+def render_pdf_pages(pdf_path, work_dir, max_pages=8, dpi=150):
+    """Rasterize PDF pages to PNG so the agent can actually view source figures."""
+    if not shutil.which("pdftoppm"):
+        return []
+    pages = []
+    for n in range(1, max_pages + 1):
+        prefix = os.path.join(work_dir, f"source-page-{n}")
+        rc, _, _ = _run_cmd(["pdftoppm", "-png", "-r", str(dpi), "-f", str(n), "-l", str(n),
+                             "-singlefile", pdf_path, prefix], timeout=90)
+        png = prefix + ".png"
+        if rc == 0 and os.path.exists(png):
+            pages.append({"page": n, "path": png, "sha256": _sha256_file(png)})
+        else:
+            break
+    return pages
+
+
+def build_probe(src_dir):
+    h = hashlib.sha256()
+    try:
+        for f in sorted(os.listdir(src_dir)):
+            if f.endswith(".py"):
+                with open(os.path.join(src_dir, f), "rb") as fh:
+                    h.update(fh.read())
+    except OSError:
+        pass
+    return {
+        "python": sys.version.split()[0],
+        "platform": platform.platform(),
+        "code_sha256": h.hexdigest(),
+        "tools": {c: bool(shutil.which(c)) for c in
+                  ("pdftotext", "pdftoppm", "soffice", "rsvg-convert", "inkscape", "gs")},
+    }
+
+
 def load_case(case_path, task_path):
     case = read_json(case_path) if case_path and os.path.exists(case_path) else {}
     task = ""
@@ -51,6 +110,25 @@ def load_case(case_path, task_path):
     output_contract = case.get("output_contract") or {}
     materials = case.get("materials") or case.get("inputs") or case.get("files") or []
     return case, task, str(case_id), output_contract, materials
+
+
+def _material_paths(materials, input_dir):
+    """Yield (original_path, absolute_path) for each material."""
+    if isinstance(materials, dict):
+        materials = [materials]
+    if isinstance(materials, str):
+        materials = [materials]
+    for m in materials or []:
+        if isinstance(m, str):
+            path = m
+        elif isinstance(m, dict):
+            path = m.get("path")
+        else:
+            continue
+        if not path:
+            continue
+        full = path if os.path.isabs(path) else os.path.join(input_dir, path)
+        yield path, full
 
 
 def read_materials(materials, input_dir):
@@ -152,14 +230,124 @@ def build_provenance(entities, relations, compartments):
             "compartments": rows(compartments, "compartment")}
 
 
+def build_evidence(entities, relations, compartments):
+    """Baseline evidence rows: claim + source + quote + element_id."""
+    rows = []
+    for e in entities:
+        for s in e.get("sources", []):
+            rows.append({"claim": e.get("label", ""), "source": s.get("locator", ""),
+                         "quote": s.get("quote", ""), "element_type": "entity",
+                         "element_id": e["id"]})
+    for r in relations:
+        for s in r.get("sources", []):
+            rows.append({"claim": f"{r['source']} --{r['type']}--> {r['target']}",
+                         "source": s.get("locator", ""), "quote": s.get("quote", ""),
+                         "element_type": "relation", "element_id": r["id"]})
+    for c in compartments:
+        for s in c.get("sources", []):
+            rows.append({"claim": f"compartment {c.get('label', '')}",
+                         "source": s.get("locator", ""), "quote": s.get("quote", ""),
+                         "element_type": "compartment", "element_id": c["id"]})
+    return rows
+
+
+def build_verification(all_issues, export_checks, eye):
+    ver = []
+    for i in all_issues:
+        res = "fail" if i["level"] == "error" else ("warning" if i["level"] == "warning" else "pass")
+        ver.append({"check": i.get("code", "issue"), "result": res, "detail": i.get("msg", "")})
+    for k, v in (export_checks or {}).items():
+        if k in ("svg", "png", "pdf") and isinstance(v, dict):
+            ok = v.get("valid", v.get("exists", False))
+            ver.append({"check": f"export_{k}", "result": "pass" if ok else "fail",
+                        "detail": str(v.get("note") or v)})
+    if eye.get("summary"):
+        ver.append({"check": "render_figeye", "result": "pass" if eye["summary"].get("errors", 0) == 0 else "fail",
+                    "detail": str(eye["summary"])})
+    return ver
+
+
+def map_case_status(status, entities):
+    if status == "failed":
+        return "blocked" if not entities else "failed"
+    if status == "success":
+        return "complete"
+    return "incomplete"
+
+
+def _run_chart(spec, case_id, output_contract, work_dir, out_dir):
+    """Data-driven chart case: bar/line/scatter from series[].rows[]. """
+    chart_spec = spec.get("chart") or {}
+    svg_text = chart_mod.render_chart_svg(chart_spec)
+    svg_path = os.path.join(out_dir, "figure.svg")
+    svg.save_svg(svg_path, svg_text)
+    png_path = os.path.join(out_dir, "figure.png")
+    pdf_path = os.path.join(out_dir, "figure.pdf")
+    png_ok, png_renderer, png_note = export_mod.render_png(svg_path, png_path, None, dpi=300)
+    pdf_ok, pdf_renderer, pdf_note = export_mod.render_pdf(svg_path, pdf_path, None)
+    export_checks = {
+        "svg": export_mod.verify_svg(svg_path),
+        "png": export_mod.verify_png(png_path) if png_ok else {"exists": False, "note": png_note},
+        "pdf": export_mod.verify_pdf(pdf_path) if pdf_ok else {"exists": False, "note": pdf_note},
+        "png_renderer": png_renderer, "pdf_renderer": pdf_renderer,
+    }
+    eye = figeye.run_checks(png_path, pdf_path, dpi_min=300) if png_ok and pdf_ok else {
+        "issues": [{"level": "unverified", "code": "figeye_skipped", "msg": "render failed; fig-eye skipped"}],
+        "summary": {"total": 0, "errors": 0, "warnings": 0, "unverified": 1}}
+    data_map = chart_mod.build_data_map(chart_spec)
+    evidence = []
+    for m in data_map:
+        src = m["source"]
+        if src:
+            evidence.append({"claim": f"{m['series']}: x={m['x']} y={m['y']}",
+                             "source": src.get("locator", ""), "quote": src.get("quote", ""),
+                             "element_type": "data_mark", "element_id": m["element_id"]})
+    issues = [i for i in eye["issues"] if i["level"] in ("error", "warning")]
+    status = "success" if (png_ok and pdf_ok and not [i for i in issues if i["level"] == "error"]) else "partial"
+    verification = build_verification(issues, export_checks, eye)
+    result = {
+        "case_id": case_id, "status": status, "kind": "chart",
+        "parse": {"status": "ok", "notes": []},
+        "case_status": "complete" if status == "success" else "incomplete",
+        "artifact": {"editable_source": "figure.svg",
+                     "exports": [x for x in ("figure.png", "figure.pdf") if
+                                 (x == "figure.png" and png_ok) or (x == "figure.pdf" and pdf_ok)],
+                     "preview": "figure.png" if png_ok else None},
+        "chart": chart_spec, "data_map": data_map, "evidence": evidence,
+        "verification": verification, "change_log": [], "missing_information": [],
+        "uncertainty": [], "files": {"svg": "figure.svg",
+                                     "png": "figure.png" if png_ok else None,
+                                     "pdf": "figure.pdf" if pdf_ok else None,
+                                     "data_map": "data_map.json"},
+        "checks": {"issues": issues, "summary": validate.summarize(issues), "figeye": eye},
+        "exports": export_checks,
+    }
+    filled, unfilled = fill_output_contract(output_contract, result)
+    result["output_contract"] = filled
+    result["unfilled_output_contract"] = unfilled
+    result["contract_compliance"] = {"filled": filled, "unfilled": unfilled}
+    write_json(data_map, os.path.join(out_dir, "data_map.json"))
+    write_json(result, os.path.join(out_dir, "result.json"))
+    write_json(spec, os.path.join(work_dir, "spec.json"))
+    return result
+
+
 def _contract_value(key, original, result):
     kl = str(key).lower()
     f = result.get("files", {})
+    # schema descriptor form ({"type": "string"|"array"}) → fill by key semantics
+    if isinstance(original, dict) and "type" in original and not any(
+            isinstance(v, (dict, list)) for v in original.values() if v != "type"):
+        original = original["type"]
     # object-valued contracts for file collections are filled key-by-key
     if kl in ("files", "exports", "artifacts", "outputs") and isinstance(original, dict):
         return {k: _contract_value(k, v, result) for k, v in original.items()}
     if kl == "status":
         return result.get("status")
+    if kl == "case_status":
+        return result.get("case_status")
+    if kl == "parse":
+        return result.get("parse")
     if kl in ("kind", "task", "workorder"):
         return original if isinstance(original, str) else "figure"
     if kl in ("files", "artifacts", "outputs"):
@@ -172,14 +360,26 @@ def _contract_value(key, original, result):
         return f.get("png")
     if kl == "pdf":
         return f.get("pdf")
-    if "manifest" in kl or "provenance" in kl:
+    if kl in ("evidence",):
+        return result.get("evidence")
+    if kl in ("verification",):
+        return result.get("verification")
+    if kl in ("change_log", "modification_log"):
+        return result.get("change_log")
+    if kl in ("missing_information", "null_reasons"):
+        return result.get("missing_information")
+    if kl in ("data_map",):
+        return result.get("data_map")
+    if kl in ("contract_compliance", "compliance_checks"):
+        return result.get("contract_compliance")
+    if "manifest" in kl or "provenance" in kl or "source_register" in kl:
         return f.get("provenance")
-    if "verification" in kl or "preflight" in kl or kl == "checks":
+    if "preflight" in kl:
         return f.get("preflight")
-    if "change" in kl or "edit" in kl:
-        return result.get("changelog")
     if "uncertain" in kl:
         return result.get("uncertainty")
+    if "change" in kl or "edit" in kl:
+        return result.get("change_log") or result.get("changelog")
     if kl in result and kl not in ("exports", "checks", "sources", "entities", "relations", "files"):
         return result[kl]
     return None
@@ -222,6 +422,8 @@ def run(spec, case_id, output_contract, work_dir, out_dir, input_dir="/input",
 def _run_pipeline(spec, case_id, output_contract, work_dir, out_dir, input_dir,
                   style_extra=None, layout_type=None):
     raw_entities = spec.get("entities", [])
+    if spec.get("kind") == "chart" or (spec.get("chart") and not raw_entities):
+        return _run_chart(spec, case_id, output_contract, work_dir, out_dir)
     raw_relations = spec.get("relations", [])
     raw_compartments = spec.get("compartments", [])
     entities, e_issues = extract.normalize_entities(raw_entities)
@@ -285,6 +487,17 @@ def _run_pipeline(spec, case_id, output_contract, work_dir, out_dir, input_dir,
     provenance["source_check_summary"] = src_check_summary
     provenance["material_files"] = material_meta
 
+    # render PDF source pages for visual review (the agent must actually view
+    # source figures, not only extract text)
+    rendered_pages = {}
+    for opath, fpath in _material_paths(spec.get("materials"), input_dir):
+        if str(fpath).lower().endswith(".pdf"):
+            pages = render_pdf_pages(fpath, work_dir)
+            if pages:
+                rendered_pages[opath] = pages
+    probe = build_probe(os.path.dirname(os.path.abspath(__file__)))
+    visual_review = spec.get("visual_review") or []
+
     uncertainty = [{"entity": e["id"], "note": e["uncertainty"]}
                    for e in entities if e.get("uncertainty")]
     uncertainty += [{"relation": r["id"], "note": r["uncertainty"]}
@@ -324,9 +537,22 @@ def _run_pipeline(spec, case_id, output_contract, work_dir, out_dir, input_dir,
         "source_check": "source_check.json",
         "spec": "spec.json",
     }
+    # baseline result envelope (parse / case_status / artifact / evidence /
+    # verification / change_log / missing_information / uncertainty)
+    evidence_rows = build_evidence(entities, relations, compartments)
+    verification_rows = build_verification(all_issues, export_checks, eye)
+    missing_info = [{"field": i.get("code", ""), "reason": i.get("msg", "")}
+                    for i in all_issues if i["level"] == "error"]
+    parse_ok = not any(i["level"] == "error" for i in e_issues)
     result = {
         "case_id": case_id,
         "status": status,
+        "parse": {"status": "ok" if parse_ok else "partial",
+                  "notes": [i["msg"] for i in e_issues]},
+        "case_status": map_case_status(status, entities),
+        "artifact": {"editable_source": files.get("svg"),
+                     "exports": [x for x in (files.get("png"), files.get("pdf")) if x],
+                     "preview": files.get("png")},
         "layout_type": canvas.get("layout_type"),
         "canvas": canvas,
         "entities": entities,
@@ -334,6 +560,14 @@ def _run_pipeline(spec, case_id, output_contract, work_dir, out_dir, input_dir,
         "compartments": compartments,
         "sources": sources,
         "files": files,
+        "evidence": evidence_rows,
+        "verification": verification_rows,
+        "change_log": changelog,
+        "missing_information": missing_info,
+        "data_map": [],
+        "visual_review": visual_review,
+        "probe": probe,
+        "rendered_source_pages": rendered_pages,
         "checks": {"issues": all_issues, "summary": validate.summarize(all_issues),
                    "contradictions": contradictions, "layout_warnings": layout_warns,
                    "figeye": eye},
@@ -351,6 +585,7 @@ def _run_pipeline(spec, case_id, output_contract, work_dir, out_dir, input_dir,
     filled, unfilled = fill_output_contract(output_contract, result)
     result["output_contract"] = filled
     result["unfilled_output_contract"] = unfilled
+    result["contract_compliance"] = {"filled": filled, "unfilled": unfilled}
 
     # write the supporting JSON files
     write_json(provenance, os.path.join(out_dir, "provenance.json"))
@@ -360,6 +595,9 @@ def _run_pipeline(spec, case_id, output_contract, work_dir, out_dir, input_dir,
                os.path.join(out_dir, "preflight.json"))
     write_json({"case_id": case_id, "rows": src_check_rows, "summary": src_check_summary},
                os.path.join(out_dir, "source_check.json"))
+    write_json({"case_id": case_id, "files": material_meta, "rendered_pages": rendered_pages},
+               os.path.join(out_dir, "materials.json"))
+    write_json(probe, os.path.join(out_dir, "probe.json"))
     write_json(result, os.path.join(out_dir, "result.json"))
     write_json(spec, os.path.join(work_dir, "spec.json"))
     return result

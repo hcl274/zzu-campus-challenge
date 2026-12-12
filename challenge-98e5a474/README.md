@@ -15,10 +15,11 @@ challenge-98e5a474/
 │       ├── extract.py   # 抽取归一化 + 区室 + 矛盾/缺证检测
 │       ├── layout.py    # 自动布局（flow/hierarchy/concept/grid/区室）+ 反馈环
 │       ├── svg.py       # 可编辑 SVG（嵌套容器/反馈曲线）+ 局部编辑 + diff
+│       ├── chart.py     # 数据驱动图表（bar/line/scatter + data_map）
 │       ├── validate.py  # 科学一致性 / 图面质量检查
 │       ├── export.py    # SVG→PNG/PDF 渲染（回退链 + 校验，300 DPI）
 │       ├── figeye.py    # 渲染级几何质检（PNG 空白/裁边、PDF 文本层/边界）
-│       └── runner.py    # 编排入口（figure.* + provenance/preflight/source_check + 安全草稿）
+│       └── runner.py    # 编排入口（基线 result 骨架 + 安全草稿 + PDF 源页渲染）
 ├── ANALYSIS.md          # 7 个参考仓库竞品分析（架构/算法/缺陷/改进方向）
 ├── RESEARCH.md          # GitHub 检索结论与设计说明
 ├── log/session-log.md   # 开发会话记录（提交包之外）
@@ -36,8 +37,9 @@ python3 /skills/weekly-skill/src/runner.py \
   --spec /app/work/spec.json --work /app/work --out /app/output
 ```
 
-产出 `figure.svg`（可编辑源文件）、`figure.png`（300 DPI）、`figure.pdf`、
-`result.json`、`provenance.json`、`preflight.json`、`source_check.json`。
+产出 `figure.svg`（可编辑源文件）、`figure.png`（300 DPI）、`figure.pdf`、`result.json`、
+`provenance.json`、`preflight.json`、`source_check.json`、`materials.json`、`probe.json`；
+chart 案例另产出 `data_map.json`。
 
 ## 本地自检
 
@@ -55,4 +57,4 @@ playground submit --challenge-id challenge-98e5a474 \
 ```
 
 > 约束：提交包 ≤ 50 个 UTF-8 文本文件、单文件 ≤ 500 KB、总计 ≤ 2 MB、无符号链接。
-> 当前提交包 10 个文件、约 94 KB，满足要求。
+> 当前提交包 11 个文件、约 122 KB，满足要求。

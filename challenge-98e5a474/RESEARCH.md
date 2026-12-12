@@ -79,3 +79,19 @@
 3. **契约兼容与可核验**：输出改为 `figure.svg/png/pdf` + `provenance.json`（元素→来源映射）+ `preflight.json`（检查汇总）+ `source_check.json`（quote 在材料中的逐字重锚定）；渲染前先写 partial 安全草稿 `result.json`。
 
 许可证结论：仅 `Alita-xky/bohrium-efficiency-skills` 为真实 MIT（可合法复用），其余公开仓库多数无 LICENSE；我方仅借鉴思想、独立实现，详见 `SKILL.md` §11 与 `ANALYSIS.md` §6。
+
+## 7. 第三轮：扩大检索 + 结果契约对齐 + chart/视觉复核
+
+再次经 GitHub 仓库/代码检索，新增克隆 12 个同题仓库（含 `asdggjskd/source-bound-schematic-v8`、`Spaceburial/sourcebound-schematic`、`bohrium-manager/zzu-bohrium-relationship-schematic`、`hehekevin/boerproduct`（含真实 trace.jsonl）等），并派 3 个并行子代理深度比对。
+
+**关键结论**：多个「审计版」方案的结果骨架收敛为同一基线字段集——
+`case_id` / `parse.status`(ok|partial|failed) / `case_status`(complete|incomplete|blocked|failed) /
+`artifact{editable_source,exports,preview}` / `evidence[{claim,source,quote,element_id}]` /
+`verification[{check,result,detail}]` / `change_log[]` / `missing_information[]` / `uncertainty[]`，
+可选 `visual_review[]`/`data_map[]`/`export_attempts[]`/`contract_compliance[]`；
+且确认正式案例含 **chart（数据表→图）** 与 **edit（改已有 SVG）** 两类，并存在「PDF 源图必须实际查看后记录 visual_review」的硬性要求。
+
+据此在**不复制代码**的前提下独立实现：
+1. `result.json` 对齐基线骨架（parse/case_status/artifact/evidence/verification/change_log/missing_information/uncertainty/data_map/contract_compliance），并逐键镜像 `output_contract`（含 `{"type":"string|array"}` 描述符形式）。
+2. 新增 `src/chart.py`：bar/line/scatter，series→rows→marks→axes→legend 同源，逐点 `data_map.json` 回读。
+3. PDF 源图视觉复核脚手架：`pdftoppm` 渲染源页→`materials.json` 登记 `rendered_pages`（含 sha256）→ `probe.json`（环境/代码哈希）→ `visual_review[]` 字段，SKILL.md 要求 Agent 实际查看并记录。

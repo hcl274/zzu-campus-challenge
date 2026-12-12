@@ -158,11 +158,21 @@ python3 /skills/weekly-skill/src/runner.py \
 
 This writes, under `/app/output`: `figure.svg`, `figure.png` (300 DPI),
 `figure.pdf`, `result.json`, plus `provenance.json` (element→source map),
-`preflight.json` (check summary), and `source_check.json` (verbatim-quote
-re-anchoring against the material). It also writes an early **safety draft**
-`result.json` (status `partial`) before rendering, so an interrupted run still
-delivers a real, honest artifact. Read `result.json`; if `status` is `partial`
-or `failed`, fix the issues listed in `checks.issues` and re-run (idempotent).
+`preflight.json` (check summary), `source_check.json` (verbatim-quote
+re-anchoring), `materials.json` (source index + rendered figure pages),
+`probe.json` (environment + executed-code hash), and for chart cases
+`data_map.json`. It also writes an early **safety draft** `result.json`
+(status `partial`) before rendering, so an interrupted run still delivers a
+real, honest artifact.
+
+`result.json` uses the baseline envelope: `parse.status` (`ok/partial/failed`)
+describes input parsing; `case_status` (`complete/incomplete/blocked/failed`)
+describes task completion; `artifact{editable_source,exports,preview}`,
+`evidence[]`, `verification[]`, `change_log[]`, `missing_information[]`,
+`uncertainty[]`, `data_map[]`, `visual_review[]`, and `contract_compliance`.
+Every original `output_contract` key is mirrored at the root with its actual
+value. Read `result.json`; if `status` is `partial` or `failed`, fix the
+issues in `checks.issues` and re-run (idempotent).
 
 ### Step E — Verify the result (always)
 
@@ -174,6 +184,42 @@ confirm: `files.svg/png/pdf` exist, `exports.*.valid == true`,
 source quotes re-anchored verbatim into the material — any quote that does not
 appear must be replaced with a verbatim copy or the element must be dropped.
 If any check fires, fix it or justify it in the result.
+
+### Step E2 — Data chart cases (`kind: "chart"`)
+
+When the material is source data (a table / CSV / plotted values) rather than a
+relationship, write a chart spec instead of entities/relations:
+
+```json
+{"kind": "chart",
+ "chart": {"type": "bar",                       // bar | line | scatter
+           "title": "Signal by Group", "x_label": "Group", "y_label": "Signal (a.u.)",
+           "series": [{"name": "Synthetic signal", "rows": [
+             {"x": "A", "y": 1.2, "err": 0.1, "n": 3,
+              "source": {"locator": "data.csv r2", "quote": "A,1.2,0.1,3"}}]}]}}
+```
+
+Rules: copy values verbatim, keep `err`/`n` when the source states them, never
+turn a missing value into zero, never interpolate or invent statistics. The same
+`series[].rows[]` drives marks, axes, legend and `data_map.json`; every mark gets
+`data-x/data-y/data-source` so it traces to its source row.
+
+### Step E3 — Visual review of source figures (required for `complete`)
+
+Text extraction cannot recover arrows, compartments, branches or feedback that
+exist only in a source figure. The runner rasterizes PDF pages to
+`/app/work/source-page-N.png` and lists them in `materials.json` →
+`files[].rendered_pages`. **Open those images (and any supplied image) and
+actually look at them**, then record what you saw in `spec.visual_review`:
+
+```json
+{"visual_review": [{"source": "figure03.pdf", "page": 3, "sha256": "<hash>",
+                    "regions": "panel B", "findings": "arrow A->B, T-bar at B"}]}
+```
+
+If a figure is unavailable, record the limitation instead of inferring the
+unseen drawing. A caption only locates a figure; it cannot establish arrow
+direction or containment by itself.
 
 ## 3. Editable SVG rules (enforced by the toolkit)
 
