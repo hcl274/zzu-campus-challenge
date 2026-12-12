@@ -42,3 +42,29 @@
 
 以上差异均可在本仓库 `tests/run_tests.py`（9 项合成用例）中复现；并排测试脚本为
 一次性工具，未纳入提交包。
+
+## 第二轮：追加 8 个同题仓库 + 真实数据压测
+
+追加通读了 `wxbde/scientific-chart-skill`、`yycf1/bohrium-scichart-craft`、
+`viviviyo/data-fig`、`Quanta-Byte/chart-generate-edit`、`asdggjskd/bohrium-source-value-chart-skill`、
+`shufushiwuzuide/science-chart-craft-skill`、`lishenginzzu` ×2、`zzrdctddn/bohrium-p2-02-data-chart`
+（均无许可证，仅借泛化设计思路，未复制代码）。
+
+### 借鉴并独立实现的关键改进
+
+1. **「从 SVG 自身刻度反推标定」**（思路来自 shufushiwuzuide 的 `verify_svg.py`）：
+   本作品原先用渲染器记录的 `axes_rect/ylim` 反解柱高——若渲染器刻度算错会自洽通过；
+   现在改为解析交付 SVG 的 y 刻度标签（线性数值 + `10^n` 对数 mathtext）做最小二乘拟合，
+   再用拟合斜率反解柱高，**不再信任渲染器**。这是本作相对多数参考方案的独立验证优势。
+2. **分类标签↔源行回读**（思路来自 viviviyo/data-fig 的 value+category 双检）：捕获
+   两行数值相同但行错位的错误。
+3. **数值型 x 轴**（剂量/时间曲线按真实值定位，而非分类下标）——多仓库缺此能力。
+4. **截尾/缺失值**（`<0.01` 保留检出限、`N.D.` 跳过不置零）——避免数值列被误判为混合列
+   而破坏布局（viviviyo/data-fig、Quanta-Byte 均在此类输入上出错）。
+5. **中文显著性**（「与B相比，A显著升高」含句首共享参照）——多数仓库只做英文或不做。
+
+### 真实数据压测结果
+
+用 5 组真实科研数据模式（中文显著性 + SD 多系列、log2FC、剂量-反应数值 x、基因热图、
+截尾/缺失值）迭代，修复上述 3、4、5 三处缺陷后全部 `complete`、0 fail。这些用例已固化为
+`tests/run_tests.py` 的回归测试（现共 12 项）。

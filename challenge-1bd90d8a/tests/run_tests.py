@@ -206,12 +206,81 @@ def test_vector_heatmap():
     return s
 
 
+def test_numeric_x_line():
+    case = {
+        "case_id": "SYN-dose-010", "synthetic_data": True,
+        "task_instruction": "Dose-response inhibition curve; numeric x, SEM.",
+        "materials": [
+            {"filename": "d.csv",
+             "text": "Concentration (uM),Inhibition (%),Inhibition SEM\n"
+                     "0.1,8.2,1.1\n0.3,15.6,1.4\n1,32.1,2.0\n3,58.7,2.8\n"
+                     "10,81.4,3.1\n30,94.2,2.6\n"},
+        ],
+        "chart_type": "line", "output_contract": _contract(),
+    }
+    s = _run("numeric_x_line", case)
+    assert s["checks_fail"] == 0, s["checks"]
+    # the x axis must be numeric (points at true values), not categorical index
+    assert s["checks"]["category_matches_source"] == "pass"
+    # category values must be the actual concentrations, not 0..5
+    rows = (OUT / "numeric_x_line" / "out" / "mapping.csv").read_text().splitlines()
+    cats = [r.split(",")[3] for r in rows[1:]]
+    assert set(cats) == {"0.1", "0.3", "1.0", "3.0", "10.0", "30.0"}, cats
+    return s
+
+
+def test_censored_and_missing():
+    case = {
+        "case_id": "SYN-censor-011", "synthetic_data": True,
+        "task_instruction": "Concentration bar chart with below-detection and N.D.",
+        "materials": [
+            {"filename": "m.csv",
+             "text": "Group,Conc (ng/mL),Conc SD,n\n"
+                     "Ctrl,<0.01,0,6\nA,12.4,1.1,6\nB,N.D.,0,6\nC,25.7,2.3,6\n"},
+        ],
+        "chart_type": "bar", "output_contract": _contract(),
+    }
+    s = _run("censored_and_missing", case)
+    assert s["checks_fail"] == 0, s["checks"]
+    assert s["checks"]["value_matches_source"] == "pass"
+    assert s["checks"]["category_matches_source"] == "pass"
+    # N.D. row must be dropped (not drawn as 0); <0.01 kept as its bound
+    rows = (OUT / "censored_and_missing" / "out" / "mapping.csv").read_text().splitlines()
+    vals = [r.split(",")[4] for r in rows[1:]]
+    assert "0.0" not in vals, "N.D. must not become 0"
+    assert "0.01" in vals, "<0.01 bound should be plotted"
+    return s
+
+
+def test_chinese_significance():
+    case = {
+        "case_id": "SYN-cjk-sig-012", "synthetic_data": True,
+        "task_instruction": "炎症因子柱状图，含中文显著性。",
+        "materials": [
+            {"filename": "d.csv",
+             "text": "分组,TNF-α (pg/mL),TNF-α SD,n\n"
+                     "对照组,32.5,4.1,8\n低剂量组,58.3,6.2,8\n高剂量组,112.8,9.7,8\n"},
+            {"filename": "n.md",
+             "text": "与对照组相比，低剂量组 TNF-α 显著升高（p < 0.05）；"
+                     "高剂量组 TNF-α 显著升高（p < 0.01）。\n"},
+        ],
+        "chart_type": "bar", "output_contract": _contract(),
+    }
+    s = _run("chinese_significance", case)
+    assert s["checks_fail"] == 0, s["checks"]
+    assert s["checks"]["significance_source_valid"] == "pass"
+    svg = (OUT / "chinese_significance" / "out" / "figure.svg").read_text()
+    assert "*" in svg and "**" in svg, "both * and ** markers must render"
+    return s
+
+
 def main() -> int:
     shutil.rmtree(OUT, ignore_errors=True)
     tests = [
         test_basic_bar, test_zeros_and_nulls, test_negatives, test_magnitude_log,
         test_multi_series, test_long_labels_cjk, test_ci_error_and_missing_significance,
-        test_restyle_preserves_data, test_vector_heatmap,
+        test_restyle_preserves_data, test_vector_heatmap, test_numeric_x_line,
+        test_censored_and_missing, test_chinese_significance,
     ]
     results = []
     for t in tests:

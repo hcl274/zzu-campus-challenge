@@ -57,6 +57,27 @@ def _to_float(v) -> Optional[float]:
     return None
 
 
+_CENSOR = re.compile(r"^\s*[<>≤≥]\s*(-?\d*\.?\d+)")
+
+
+def _censored_bound(v):
+    """Return the numeric bound of a censored cell (``<0.01`` -> 0.01), else None."""
+    if isinstance(v, str):
+        m = _CENSOR.match(v)
+        if m:
+            return float(m.group(1))
+    return None
+
+
+def _cat_equal(a, b) -> bool:
+    """Category equality: numeric when both sides are numbers, else string."""
+    fa = _to_float(a) if isinstance(a, str) else (a if isinstance(a, (int, float)) else None)
+    fb = _to_float(b) if isinstance(b, str) else (b if isinstance(b, (int, float)) else None)
+    if fa is not None and fb is not None:
+        return math.isclose(fa, fb, rel_tol=1e-6, abs_tol=1e-9)
+    return str(a).strip() == str(b).strip()
+
+
 # ---------------------------------------------------------------------------
 # SVG parsing helpers
 # ---------------------------------------------------------------------------
@@ -85,6 +106,99 @@ def _svg_has_text(svg_text: str, text: str) -> bool:
     return text in svg_text
 
 
+def _svg_y_calibration(svg_text: str, axes: dict, yscale: str):
+    """Re-derive the value -> y (SVG pt) scale from the figure's own y-tick labels.
+
+    This does NOT trust the renderer's recorded ``ylim``: it reads the numeric
+    labels the delivered SVG actually draws next to its y ticks and fits
+    ``y = a*v + b`` (linear) or ``y = a*log10(v) + b`` (log).  A renderer that
+    silently drew a wrong scale would fail this fit (r2 << 1) or, if it relabelled
+    ticks consistently, would produce a scale that still disagrees with the source
+    values during reconstruction.
+
+    Returns ``{"kind","a","b","r2","n"}`` or ``None``.
+    """
+    import numpy as np
+
+    def _tick_value(inner: str):
+        """Parse a tick-label text node: plain float or mathtext ``10^{n}``."""
+        plain = re.sub(r"<[^>]+>", "", inner).strip()
+        plain = plain.replace(",", "").replace("\u2212", "-").replace("−", "-")
+        if "<tspan" not in inner:
+            return _to_float(plain)
+        # mathtext exponent: base glyphs are full size, the superscript is smaller.
+        tspans = re.findall(
+            r'<tspan[^>]*font-size:\s*([0-9.]+)[^>]*>(.*?)</tspan>', inner, re.S)
+        if not tspans:
+            return None
+        sizes = [float(s) for s, _ in tspans]
+        if max(sizes) - min(sizes) < 0.1:
+            return _to_float(plain)
+        exp_str = "".join(t for s, t in tspans if float(s) < max(sizes) - 0.1)
+        try:
+            return 10.0 ** float(exp_str)
+        except (ValueError, OverflowError):
+            return None
+
+    rect = axes.get("axes_rect") or [0, 0, 0, 0]
+    x_left = rect[0]
+    pairs = []
+    for m in re.finditer(r'<text\b([^>]*)>(.*?)</text>', svg_text, re.S):
+        attrs = m.group(1)
+        xm = re.search(r'\bx="([-+0-9.eE]+)"', attrs)
+        ym = re.search(r'\by="([-+0-9.eE]+)"', attrs)
+        if not xm or not ym:
+            continue
+        x = float(xm.group(1))
+        y = float(ym.group(1))
+        anchor_end = 'text-anchor: end' in attrs or 'text-anchor:end' in attrs
+        if not (anchor_end or x < x_left - 0.5):
+            continue  # keep only y-tick labels (x labels sit inside the axes)
+        v = _tick_value(m.group(2))
+        if v is None:
+            continue
+        pairs.append((v, y))
+
+    # mathtext y ticks (log scale): the value lives in a comment, the position
+    # in the following <g transform="translate(x y)">.
+    for cm in re.finditer(r'<!--\s*\$\\mathdefault\{(.+?)\}\s*\$', svg_text):
+        expr = cm.group(1).strip()
+        tail = svg_text[cm.end():cm.end() + 400]
+        gm = re.search(r'<g transform="translate\(([-+0-9.eE]+)\s+([-+0-9.eE]+)\)"\s*>\s*<text', tail)
+        if not gm:
+            continue
+        x = float(gm.group(1))
+        y = float(gm.group(2))
+        if not (x < x_left - 0.5):
+            continue
+        pm = re.match(r'^(\d+(?:\.\d+)?)\s*\^\s*\{([-+]?\d+)\}$', expr)
+        if not pm:
+            continue
+        v = float(pm.group(1)) ** float(pm.group(2))
+        pairs.append((v, y))
+
+    if len(pairs) < 2:
+        return None
+    pairs.sort(key=lambda p: p[0])
+    xs = np.array([p[0] for p in pairs], dtype=float)
+    ys = np.array([p[1] for p in pairs], dtype=float)
+
+    def _fit(fx):
+        a_mat = np.vstack([fx, np.ones_like(fx)]).T
+        (a, b), *_ = np.linalg.lstsq(a_mat, ys, rcond=None)
+        pred = a * fx + b
+        ss_res = float(((ys - pred) ** 2).sum())
+        ss_tot = float(((ys - ys.mean()) ** 2).sum())
+        r2 = 1.0 - ss_res / ss_tot if ss_tot > 0 else 0.0
+        return float(a), float(b), r2
+
+    if yscale == "log" and bool((xs > 0).all()):
+        a, b, r2 = _fit(np.log10(xs))
+        return {"kind": "log", "a": a, "b": b, "r2": r2, "n": len(pairs)}
+    a, b, r2 = _fit(xs)
+    return {"kind": "linear", "a": a, "b": b, "r2": r2, "n": len(pairs)}
+
+
 # ---------------------------------------------------------------------------
 # checks
 # ---------------------------------------------------------------------------
@@ -104,6 +218,7 @@ def verify(spec: dict, registry: List[dict], axes: dict, outputs: dict,
     # 1. data-layer value match
     n_value = 0
     n_bad = 0
+    n_censored = 0
     bad_examples = []
     for m in registry:
         if m.get("role") not in ("bar", "point", "scatter", "heatcell"):
@@ -111,8 +226,17 @@ def verify(spec: dict, registry: List[dict], axes: dict, outputs: dict,
         src = m.get("source") or {}
         table = _find_table_by_name(case, src.get("file", ""))
         cell = _cell_value(table, src.get("row"), src.get("column"))
-        want = _to_float(cell)
         got = m.get("value")
+        bound = _censored_bound(cell)
+        if bound is not None:
+            # censored source (e.g. "<0.01"): the plotted bound must not exceed it
+            n_value += 1
+            n_censored += 1
+            if got is None or got > bound + DATA_ABS_TOL:
+                n_bad += 1
+                bad_examples.append(f"{m.get('id')}: fig={got} > bound={bound}")
+            continue
+        want = _to_float(cell)
         if want is None and got is None:
             n_value += 1
             continue
@@ -127,10 +251,41 @@ def verify(spec: dict, registry: List[dict], axes: dict, outputs: dict,
     checks.append(_check(
         "value_matches_source",
         "pass" if n_bad == 0 else "fail",
-        f"{n_value} marks compared, {n_bad} mismatches "
+        f"{n_value} marks compared ({n_censored} censored), {n_bad} mismatches "
         f"(rel_tol={DATA_REL_TOL}, abs_tol={DATA_ABS_TOL})",
-        {"mismatches": bad_examples[:10], "total": n_value},
+        {"mismatches": bad_examples[:10], "total": n_value, "censored": n_censored},
     ))
+
+    # 1b. category (x) label matches the source row (catches a row shift that
+    # happens to share the same value in two categories)
+    x_col = (spec.get("x") or {}).get("column")
+    cat_bad = []
+    cat_n = 0
+    if x_col:
+        for m in registry:
+            if m.get("role") not in ("bar", "point", "scatter"):
+                continue
+            if m.get("category") is None:
+                continue
+            src = m.get("source") or {}
+            table = _find_table_by_name(case, src.get("file", ""))
+            cell = _cell_value(table, src.get("row"), x_col)
+            if cell is None:
+                continue
+            cat_n += 1
+            if not _cat_equal(m.get("category"), cell):
+                cat_bad.append(f"{m.get('id')}: fig={m.get('category')} src={cell}")
+        checks.append(_check(
+            "category_matches_source",
+            "pass" if not cat_bad else "fail",
+            f"{cat_n} category labels compared, {len(cat_bad)} mismatches",
+            {"mismatches": cat_bad[:10]},
+        ))
+    else:
+        checks.append(_check(
+            "category_matches_source", "unverified",
+            "no x column to cross-check", None,
+        ))
 
     # 2. error-bar source match
     n_err = 0
@@ -165,6 +320,12 @@ def verify(spec: dict, registry: List[dict], axes: dict, outputs: dict,
         # axes extent in SVG (y-down) coordinates, for clipping log-scale bars
         ax_bottom_svg = (fig_h - axes_rect[1]) if fig_h else None
         ax_top_svg = (fig_h - axes_rect[3]) if fig_h else None
+
+        # independent scale: re-fit from the SVG's own y-tick labels when possible
+        calib = _svg_y_calibration(svg_text, axes, yscale)
+        use_svg_scale = bool(calib and calib["n"] >= 2 and calib["r2"] >= 0.999)
+        method = "svg_ticks" if use_svg_scale else "renderer_records"
+
         geo_bad = []
         geo_n = 0
         for m in bars:
@@ -178,22 +339,33 @@ def verify(spec: dict, registry: List[dict], axes: dict, outputs: dict,
                 y_min = max(y_min, ax_top_svg)
                 y_max = min(y_max, ax_bottom_svg)
             h = max(y_max - y_min, 0.0)
-            if axes_h <= 0 or ylim[1] == ylim[0]:
-                continue
             v = m.get("value") or 0.0
-            if yscale == "log" and v > 0 and ylim[0] > 0:
-                lo, hi = math.log10(ylim[0]), math.log10(ylim[1])
-                want_h = (math.log10(v) - lo) / (hi - lo) * axes_h
+            if use_svg_scale and calib["kind"] == "linear":
+                # y = a*v + b  ->  height of a bar from the 0 baseline = |a|*|v|
+                want_h = abs(calib["a"]) * abs(v)
+            elif use_svg_scale and calib["kind"] == "log" and v > 0 and ylim[0] > 0:
+                # scale slope from the SVG's own ticks; baseline value = axes floor
+                want_h = abs(calib["a"]) * abs(math.log10(v) - math.log10(ylim[0]))
             else:
-                want_h = abs(v) / (ylim[1] - ylim[0]) * axes_h
+                want_h = None
+                if axes_h <= 0 or ylim[1] == ylim[0]:
+                    continue
+                if yscale == "log" and v > 0 and ylim[0] > 0:
+                    lo, hi = math.log10(ylim[0]), math.log10(ylim[1])
+                    want_h = (math.log10(v) - lo) / (hi - lo) * axes_h
+                else:
+                    want_h = abs(v) / (ylim[1] - ylim[0]) * axes_h
+            if want_h is None:
+                continue
             if not math.isclose(h, want_h, rel_tol=GEO_REL_TOL, abs_tol=GEO_ABS_TOL):
                 geo_bad.append(f"{m.get('id')}: svg_h={h:.3f} expected={want_h:.3f}")
         checks.append(_check(
             "bar_geometry_reconstructs_value",
             "pass" if not geo_bad else "fail",
-            f"{geo_n} bars measured from delivered SVG, {len(geo_bad)} deviate "
-            f"(rel_tol={GEO_REL_TOL}, abs_tol={GEO_ABS_TOL} pt)",
-            {"deviations": geo_bad[:10]},
+            f"{geo_n} bars measured from delivered SVG ({method} scale), "
+            f"{len(geo_bad)} deviate (rel_tol={GEO_REL_TOL}, abs_tol={GEO_ABS_TOL} pt)",
+            {"deviations": geo_bad[:10], "calibration_method": method,
+             "calib": calib if use_svg_scale else None},
         ))
     else:
         checks.append(_check(

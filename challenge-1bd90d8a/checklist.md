@@ -10,11 +10,15 @@ before delivery.
 - [ ] Source file is read, never overwritten; original filename/sheet/sha256 recorded.
 - [ ] Every numeric mark maps to a source row and column (no orphan marks).
 - [ ] Empty cells and non-numeric values are reported, not silently coerced.
+- [ ] Censored cells (`<0.01`) keep their bound; missing cells (`N.D.`) are skipped, never zero.
+- [ ] Category label of each mark equals the source row's x-column cell (row-shift check).
 - [ ] Reported outliers (>5 SD) are flagged as advisory, never removed.
 
 ## 2. Value-to-mark correctness
 
 - [ ] Bar heights, point positions, line vertices and error bars match source values.
+- [ ] Geometry is re-derived from the delivered SVG's own tick labels, not from renderer records.
+- [ ] Numeric x-axes (dose / time) plot points at their true values, not category indices.
 - [ ] Error bars state their semantics: SD, SEM or CI; if the source does not say, say so.
 - [ ] Units and magnitudes are carried from the source column to the axis label.
 - [ ] Category order in the figure equals the source order.

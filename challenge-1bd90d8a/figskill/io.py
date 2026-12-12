@@ -29,7 +29,20 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+_CENSOR_RE = re.compile(r"^\s*[<>≤≥]\s*(-?\d*\.?\d+)")
+_MISSING_TOKENS = {
+    "n.d.", "n.d", "nd", "nd.", "n/a", "na", "—", "–", "-", "not detected",
+    "not_detected", "bdl", "b.d.l.", "below detection", "not measurable",
+}
+
+
 def _is_number(text: str) -> bool:
+    """True for a plain float, a censored bound (``<0.01``), or a missing token.
+
+    Censored/missing cells are still *measurement* cells, so they must not drag
+    a numeric column down to ``mixed`` (which would then be misread as a
+    categorical group column).
+    """
     t = text.strip()
     if not t:
         return False
@@ -37,7 +50,10 @@ def _is_number(text: str) -> bool:
         float(t)
         return True
     except ValueError:
-        return False
+        pass
+    if _CENSOR_RE.match(t):
+        return True
+    return t.lower() in _MISSING_TOKENS
 
 
 def _to_number(text: str):
@@ -47,7 +63,11 @@ def _to_number(text: str):
     try:
         f = float(t)
     except ValueError:
-        return None
+        m = _CENSOR_RE.match(t)
+        if m:
+            f = float(m.group(1))  # censored: keep the bound as the plotted value
+        else:
+            return None
     if math.isinf(f) or math.isnan(f):
         return None
     return f
@@ -280,6 +300,7 @@ def _audit(table: Table) -> None:
                     for i, v in enumerate(vals)
                     if isinstance(v, str)
                     and _is_number(v)
+                    and _to_number(v) is not None
                     and abs(_to_number(v) - mean) > 5 * sd
                 ]
                 if idxs:

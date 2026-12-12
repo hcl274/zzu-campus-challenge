@@ -19,7 +19,7 @@
   "artifacts": {
     "svg": {
       "path": "figure.svg",
-      "sha256": "2f48f0e1f0c85a48f072260014267397fcfb909ceb8461c57d9598a469c927a8",
+      "sha256": "de22df153ad912a8d108903f400e4f906a02e0bc2e55b87b927fe8486d33ef60",
       "bytes": 16641
     },
     "png": {
@@ -29,7 +29,7 @@
     },
     "pdf": {
       "path": "figure.pdf",
-      "sha256": "9fc43b63384f3661cab8c5c4972248aed41a8077b258149d2a4ab1ae43035061",
+      "sha256": "a76088b87fe0637e71b7b054ad57e07cf5d7bbbee54c0e176d59a4ac2f441337",
       "bytes": 11673
     }
   }

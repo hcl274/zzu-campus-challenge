@@ -7,13 +7,14 @@
 
 ## Caption
 
-bar of Expression in a.u.. Expression (n=5; error bars show SD). Verification: 16 pass, 0 warn, 0 fail.
+bar of Expression in a.u.. Expression (n=5; error bars show SD). Verification: 17 pass, 0 warn, 0 fail.
 
 ## Verification summary
 
-- [PASS] value_matches_source: 5 marks compared, 0 mismatches (rel_tol=1e-09, abs_tol=1e-12)
+- [PASS] value_matches_source: 5 marks compared (0 censored), 0 mismatches (rel_tol=1e-09, abs_tol=1e-12)
+- [PASS] category_matches_source: 5 category labels compared, 0 mismatches
 - [PASS] error_bars_match_source: 5 error values compared, 0 mismatches
-- [PASS] bar_geometry_reconstructs_value: 5 bars measured from delivered SVG, 0 deviate (rel_tol=0.001, abs_tol=0.5 pt)
+- [PASS] bar_geometry_reconstructs_value: 5 bars measured from delivered SVG (svg_ticks scale), 0 deviate (rel_tol=0.001, abs_tol=0.5 pt)
 - [PASS] axis_unit_present: y-axis label 'Expression (a.u.)' should carry unit 'a.u.'
 - [UNVERIFIED] legend_series_correspond: single series; no legend required
 - [PASS] category_order_preserved: 5 categories, order matches source = True

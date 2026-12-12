@@ -47,7 +47,9 @@ def is_n_column(name: str) -> bool:
 
 
 def _is_categorical(table: Table, col: str) -> bool:
-    return table.column_kind.get(col, "text") in ("text", "mixed")
+    # only pure-text columns are categorical; a "mixed" column is a measurement
+    # column with a few censored/missing cells and must stay on the value side
+    return table.column_kind.get(col, "text") == "text"
 
 
 def _is_numeric(table: Table, col: str) -> bool:
@@ -74,11 +76,19 @@ _MARK = re.compile(r"p\s*[<>=]\s*\d*\.?\d+|\bn\.?s\.?\b|not\s+significant", re.I
 _WINDOW = 110
 
 
+def _cat_patterns(categories: List[str]) -> List[Tuple[str, re.Pattern]]:
+    """(category, regex) pairs with ASCII-only word boundaries, longest first."""
+    out = []
+    for c in sorted(categories, key=len, reverse=True):
+        out.append((c, re.compile(r"(?<![A-Za-z0-9_])" + re.escape(c) + r"(?![A-Za-z0-9_])")))
+    return out
+
+
 def _nearest_two_in_window(window: str, categories: List[str]):
     """Last two category mentions (by position) inside a text window."""
     mentions = []
-    for c in categories:
-        for m in re.finditer(r"\b" + re.escape(c) + r"\b", window):
+    for c, pat in _cat_patterns(categories):
+        for m in pat.finditer(window):
             mentions.append((m.start(), c))
     mentions.sort()
     if len(mentions) < 2:
@@ -86,13 +96,45 @@ def _nearest_two_in_window(window: str, categories: List[str]):
     return mentions[-2][1], mentions[-1][1]
 
 
+def _explicit_reference(window: str, categories: List[str]):
+    """Return the reference of the most recent '与B相比' / '与 B 相比' phrase.
+
+    Chinese significance text often states the reference once
+    ("与对照组相比，低剂量组…；高剂量组…"), so the reference may sit far from a
+    later p-value.  ``None`` if no explicit reference phrase is found.
+    """
+    best = None
+    for c, _ in _cat_patterns(categories):
+        pat = re.compile(r"与\s*" + re.escape(c) + r"\s*相比")
+        for m in pat.finditer(window):
+            if best is None or m.start() > best[0]:
+                best = (m.start(), c)
+    return best[1] if best else None
+
+
+def _nearest_category(window: str, categories: List[str], exclude: Optional[str]):
+    """Category mention closest to the end of *window*, excluding *exclude*."""
+    best = None
+    for c, pat in _cat_patterns(categories):
+        if c == exclude:
+            continue
+        for m in pat.finditer(window):
+            if best is None or m.start() > best[0]:
+                best = (m.start(), c)
+    return best[1] if best else None
+
+
 def parse_significance(notes_text: str, categories: List[str]) -> List[dict]:
     """Extract significance statements and bind them to real category labels.
 
-    The notes are flattened (wrapped lines are joined), then each p-value or
-    explicit "n.s." marker takes the two nearest category mentions in the
-    window immediately before it.  This handles several comparisons in one
-    sentence and is robust to line wrapping.
+    For each p-value / "n.s." marker the pair is resolved as:
+    1. an explicit ``与B相比`` reference phrase (the subject is the category
+       nearest the marker); else
+    2. the two nearest category mentions in the preceding window.
+
+    This handles both "A was significantly higher than B" and the Chinese
+    "与对照组相比，低剂量组显著升高（p<0.05）" forms, including a shared reference
+    stated once at the start of a sentence.
     """
     found: List[dict] = []
     text = re.sub(r"\s*\n+\s*", " ", notes_text or "")
@@ -102,7 +144,12 @@ def parse_significance(notes_text: str, categories: List[str]) -> List[dict]:
     for m in _MARK.finditer(text):
         start = m.start()
         window = text[max(0, start - _WINDOW):start]
-        pair = _nearest_two_in_window(window, categories)
+        ref = _explicit_reference(window, categories)
+        if ref is not None:
+            subject = _nearest_category(window, categories, exclude=ref)
+            pair = (subject, ref) if subject and subject != ref else None
+        else:
+            pair = _nearest_two_in_window(window, categories)
         if pair is None:
             continue
         a, b = pair
@@ -249,6 +296,9 @@ def build_spec(case: Case, table: Optional[Table] = None) -> dict:
         # x = first categorical column (or first column overall)
         x_col = cats[0] if cats else table.header[0]
         categories = [str(v) if v is not None else "" for v in table.column(x_col)]
+        # a numeric first column is a continuous x axis (dose / time), not a category
+        x_is_numeric = _is_numeric(table, x_col) and not _is_categorical(table, x_col)
+        x_values = table.numeric_column(x_col) if x_is_numeric else None
         series_cols = [h for h in nums if h != x_col]
         if not series_cols and len(nums) == 0:
             series_cols = [h for h in table.header if _is_numeric(table, h)][:1]
@@ -256,7 +306,8 @@ def build_spec(case: Case, table: Optional[Table] = None) -> dict:
             "column": x_col,
             "label": x_col,
             "categories": categories,
-            "kind": "categorical",
+            "kind": "numeric" if x_is_numeric else "categorical",
+            "values": x_values,
         }
         # group column for wide layout is the x category itself
         spec["layout"] = "wide"
@@ -269,6 +320,7 @@ def build_spec(case: Case, table: Optional[Table] = None) -> dict:
                 "label": col,
                 "unit": unit,
                 "values": table.numeric_column(col),
+                "x_values": x_values,
                 "error_column": err_col,
                 "error_type": err_type,
                 "errors": table.numeric_column(err_col) if err_col else None,
@@ -322,11 +374,14 @@ def build_spec(case: Case, table: Optional[Table] = None) -> dict:
                     "error_source_column": err_col,
                 })
         else:
+            x_is_numeric = _is_numeric(table, x_col) and not _is_categorical(table, x_col)
+            num_xvals = table.numeric_column(x_col) if x_is_numeric else None
             spec["x"] = {
                 "column": x_col,
                 "label": x_col,
                 "categories": list(dict.fromkeys(xvals)),
-                "kind": "categorical",
+                "kind": "numeric" if x_is_numeric else "categorical",
+                "values": num_xvals,
             }
             spec["series"] = [{
                 "name": label or y_col,
@@ -334,7 +389,7 @@ def build_spec(case: Case, table: Optional[Table] = None) -> dict:
                 "label": y_col,
                 "unit": unit,
                 "values": yvals,
-                "x_values": xvals,
+                "x_values": num_xvals if x_is_numeric else xvals,
                 "error_column": err_col,
                 "error_type": err_type,
                 "errors": errvals,

@@ -1,7 +1,7 @@
 {
   "all_pass": true,
   "counts": {
-    "pass": 16,
+    "pass": 17,
     "fail": 0,
     "warn": 0,
     "unverified": 1
@@ -10,10 +10,19 @@
     {
       "check": "value_matches_source",
       "result": "pass",
-      "note": "5 marks compared, 0 mismatches (rel_tol=1e-09, abs_tol=1e-12)",
+      "note": "5 marks compared (0 censored), 0 mismatches (rel_tol=1e-09, abs_tol=1e-12)",
       "evidence": {
         "mismatches": [],
-        "total": 5
+        "total": 5,
+        "censored": 0
+      }
+    },
+    {
+      "check": "category_matches_source",
+      "result": "pass",
+      "note": "5 category labels compared, 0 mismatches",
+      "evidence": {
+        "mismatches": []
       }
     },
     {
@@ -27,9 +36,17 @@
     {
       "check": "bar_geometry_reconstructs_value",
       "result": "pass",
-      "note": "5 bars measured from delivered SVG, 0 deviate (rel_tol=0.001, abs_tol=0.5 pt)",
+      "note": "5 bars measured from delivered SVG (svg_ticks scale), 0 deviate (rel_tol=0.001, abs_tol=0.5 pt)",
       "evidence": {
-        "deviations": []
+        "deviations": [],
+        "calibration_method": "svg_ticks",
+        "calib": {
+          "kind": "linear",
+          "a": -6.623157251428571,
+          "b": 177.76949214285716,
+          "r2": 1.0,
+          "n": 6
+        }
       }
     },
     {

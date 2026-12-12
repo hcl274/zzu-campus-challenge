@@ -347,7 +347,7 @@ def _render_lines(ax, spec, series, categories, style, registry) -> None:
             gid = f"point-{si}-{pi}"
             registry.append({
                 "id": gid, "role": "point", "series": s.get("name"),
-                "category": str(x), "value": v, "error": e, "error_type": s.get("error_type"),
+                "category": x, "value": v, "error": e, "error_type": s.get("error_type"),
                 "source": {"file": s.get("source_file"), "row": (s.get("source_rows") or [pi])[pi] if s.get("source_rows") and pi < len(s.get("source_rows")) else pi,
                            "column": s.get("source_column")},
                 "geometry": {"x0": _disp(ax, x, v)[0], "y0": _disp(ax, x, v)[1]},
@@ -375,7 +375,7 @@ def _render_scatter(ax, spec, series, categories, style, registry) -> None:
         for pi, (x, v, e) in enumerate(valid):
             gid = f"scatter-{si}-{pi}"
             registry.append({
-                "id": gid, "role": "scatter", "series": s.get("name"), "category": str(x),
+                "id": gid, "role": "scatter", "series": s.get("name"), "category": x,
                 "value": v, "error": e, "error_type": s.get("error_type"),
                 "source": {"file": s.get("source_file"), "row": (s.get("source_rows") or [pi])[pi] if s.get("source_rows") and pi < len(s.get("source_rows")) else pi,
                            "column": s.get("source_column")},
