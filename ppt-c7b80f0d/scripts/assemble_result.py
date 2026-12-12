@@ -122,56 +122,97 @@ def main():
     evidence_map = build_evidence_map(case_id, spec, paper)
     write_json(evidence_map, out_dir / "evidence_map.json")
 
-    # ---- result.json: case_id + original output_contract fields + deliverables ----
-    result = {"case_id": case_id}
-
-    # Preserve the original output_contract shape (dict of field names, or list).
-    contract = case.get("output_contract") or case.get("outputContract") or {}
-    if isinstance(contract, dict):
-        for k in contract:
-            result[k] = None  # filled below when a known artifact matches
-    elif isinstance(contract, list):
-        for k in contract:
-            if isinstance(k, str):
-                result[k] = None
-            elif isinstance(k, dict):
-                name = k.get("name") or k.get("field") or k.get("key")
-                if name:
-                    result[name] = None
-
-    # Known artifact keys: attach produced files wherever names plausibly match.
-    deliverables = {
-        "pptx": args.pptx, "deck": args.pptx, "slides": args.pptx,
-        "deck_pptx": args.pptx, "presentation": args.pptx,
-        "evidence_map": str(out_dir / "evidence_map.json"),
-        "evidence": str(out_dir / "evidence_map.json"),
-        "qa_report": args.qa,
-    }
-    for key in result:
-        if key in deliverables and result[key] is None:
-            result[key] = deliverables[key]
-
+    # ---- result.json: case_id + 逐字回填 output_contract 字段（非 null） ----
     qa = read_json(args.qa) if args.qa and Path(args.qa).exists() else {}
-    result.update({
-        "status": _status(spec, qa),
-        "deck_pptx": args.pptx or None,
-        "evidence_map": str(out_dir / "evidence_map.json"),
-        "qa_report": args.qa or None,
-        "previews": qa.get("previews", []),
-        "paper": paper.get("source", {}),
-        "uncertainty": _collect_uncertainty(spec, paper, qa),
-        "change_log": spec.get("meta", {}).get("change_log", []),
-        "notes": {
-            "slide_count": len(spec.get("slides", [])),
+    status = _status(spec, qa)
+    pdf = qa.get("pdf") or (str(Path(args.pptx).with_suffix(".pdf")) if args.pptx else None)
+
+    artifacts = {
+        "editable_source": args.pptx,
+        "export_artifact": pdf,
+        "slide_outline": args.spec,
+        "page_evidence_map": str(out_dir / "evidence_map.json"),
+        "content_map": str(out_dir / "evidence_map.json"),
+        "render_and_version_log": str(out_dir / "qa_report.json"),
+        "compliance_checks": {
             "rendered": qa.get("rendered", False),
             "issue_count": qa.get("issue_count", 0),
+            "issues": qa.get("issues", []),
+        },
+        "exceptions": _collect_uncertainty(spec, paper, qa),
+    }
+
+    result = _fill_contract(case, case_id, status, artifacts)
+    result.update({
+        "sources": {"paper": paper.get("source", {}),
+                    "template": spec.get("meta", {}).get("template")},
+        "uncertainty": artifacts["exceptions"],
+        "change_log": spec.get("meta", {}).get("change_log", []),
+        "artifacts": {
+            "deck_pptx": args.pptx or None,
+            "deck_pdf": pdf,
+            "evidence_map": str(out_dir / "evidence_map.json"),
+            "qa_report": args.qa or None,
+            "previews": qa.get("previews", []),
         },
     })
 
     write_json(result, out_dir / "result.json")
     print(f"case_id={case_id} slides={len(spec.get('slides', []))} "
-          f"rendered={qa.get('rendered', False)}")
+          f"rendered={qa.get('rendered', False)} contract_fields={len([k for k in result if k not in ('case_id','status','sources','uncertainty','change_log','artifacts')])}")
     print(f"wrote {out_dir/'result.json'} and {out_dir/'evidence_map.json'}")
+
+
+def _fill_contract(case, case_id, status, artifacts):
+    """Echo every output_contract field under its original name, never null."""
+    result = {"case_id": case_id}
+    contract = case.get("output_contract") or case.get("outputContract") or {}
+    names = []
+    if isinstance(contract, dict):
+        names = list(contract.keys())
+    elif isinstance(contract, list):
+        for k in contract:
+            if isinstance(k, str):
+                names.append(k)
+            elif isinstance(k, dict):
+                name = k.get("name") or k.get("field") or k.get("key")
+                if name:
+                    names.append(name)
+    for name in names:
+        result[name] = _contract_value(name, artifacts, case_id, status)
+    return result
+
+
+def _contract_value(name, artifacts, case_id, status):
+    n = str(name).lower()
+    if n == "case_id" or n == "caseid":
+        return case_id
+    if n == "status":
+        return status
+    if "render_and_version_log" in n or n in ("render_log", "version_log", "render_record", "render_version"):
+        return artifacts["render_and_version_log"]
+    if "slide_outline" in n or n in ("outline", "deck_plan", "slide_plan", "deck_outline"):
+        return artifacts["slide_outline"]
+    if "page_evidence_map" in n or "evidence_map" in n or n in ("evidence", "evidence_mapping", "page_evidence"):
+        return artifacts["page_evidence_map"]
+    if "content_map" in n or "content_mapping" in n:
+        return artifacts["content_map"]
+    if "compliance" in n or "check" in n or n == "qa" or "qa_report" in n:
+        return artifacts["compliance_checks"]
+    if "exception" in n or "error" in n or "issue" in n or "uncertain" in n or "warning" in n:
+        return artifacts["exceptions"]
+    if "editable" in n or "source" in n or "pptx" in n or "deck" in n or "presentation" in n or "slides" in n:
+        return artifacts["editable_source"]
+    if "export" in n or "render" in n or "pdf" in n:
+        return artifacts["export_artifact"]
+    if "outline" in n or "plan" in n or "slide" in n:
+        return artifacts["slide_outline"]
+    if "map" in n or "evidence" in n or "source" in n:
+        return artifacts["page_evidence_map"]
+    # unknown field: structured, never null
+    return {"kind": "unknown_field", "item": name,
+            "detail": "output_contract 字段未在已知语义表中匹配",
+            "resolution": "inspect case.json output_contract for the expected value"}
 
 
 def _status(spec, qa):

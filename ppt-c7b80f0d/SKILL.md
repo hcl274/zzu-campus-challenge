@@ -24,13 +24,15 @@ description: >-
 
 ### 阶段 0 — 读题与环境自检
 
-1. 读 `/input/case.json` 与 `/input/task.md`，记下：论文 PDF 路径、模板 PPTX 路径、听众、时长、页数上限、`output_contract` 字段名。
-2. 定位论文与模板（可能以文件名给出，用 `find /input -maxdepth 3` 定位）。
-3. 自检依赖（缺什么如实记入 `run_log.md`，不要假装存在）：
-   - `python3 -c "import pptx, pymupdf"`（pymupdf 缺失时 pdf_extract 会自动退回 `pdftotext`）
-   - `soffice --version`（渲染）
-   - `pdftotext -v` 与 `pdftoppm -v`（PDF 兜底）
-4. 用一句话写下本次汇报的**主线**（问题→方法→证据→贡献→限制）。
+1. 读 `/input/case.json` 与 `/input/task.md`，记下：论文 PDF 路径、模板 PPTX 路径、听众、时长、页数上限、`output_contract` 字段名（可能是 dict 或 list；**status 的合法取值以契约里的 enum 为准**，不要写死）。
+2. 读 `/skills/weekly-skill/environment/resources.yaml`（若存在），确认沙箱实际有哪些解释器/库/工具；这是比臆测更可靠的事实来源。
+3. 定位论文与模板（可能以文件名给出，用 `find /input -maxdepth 3` 定位）。
+4. 自检依赖（缺什么如实记入 `run_log.md`，不要假装存在）：
+   - `python3 -c "import pptx, pymupdf"`（pymupdf 缺失时 pdf_extract 会自动退回 `pdftotext`；**python-pptx 缺失时 build_pptx 自动改用标准库 OOXML 兜底 `pptx_minimal.py`**）
+   - `soffice --version`（渲染）；`pdftotext -v` 与 `pdftoppm -v`（PDF 兜底）
+5. **先落盘 result.json 骨架**（`case_id` + 契约字段名 + `status` 初值），确保中途中断也有可交付的诚实状态；随后逐步回填。
+6. **预算熔断**：把 ≤64 次模型请求、≤900 秒、单次 ≤16384 tokens 写成硬约束；请求计数与耗时记入 `run_log.md`，逼近阈值时优先保「最小可用交付」而不是继续润色。
+7. 用一句话写下本次汇报的**主线**（问题→方法→证据→贡献→限制）。
 
 ### 阶段 1 — 解析论文
 
@@ -83,8 +85,10 @@ python3 scripts/build_pptx.py --spec /app/work/deck_spec.json \
 ```
 
 - 复用模板的页面尺寸、母版、版式、标题/正文/副标题占位符、配色与页脚；无模板时用 16:9 回退主题（`templates/fallback_theme.json`）。
+- **真实继承**：脚本会探测模板主题的 `majorFont/minorFont`（latin+ea）与 `accent1`，优先沿用模板自身字体/强调色，而不是用 Arial/Noto 硬覆盖；仅当主题读不到时才用回退主题。
 - 每个元素都是**原生可编辑对象**（文本框 run、图片、原生表格），**禁止整页图片冒充可编辑页面**。
 - 中文/英文分别设置 `a:latin` 与 `a:ea` 字体，避免字体替换；正文默认 Noto Sans CJK SC。
+- **python-pptx 缺失时**：脚本自动回退到标准库 `pptx_minimal.py`（zipfile+XML 生成最小合法 PPTX），此时表格按文本行呈现、无占位符版式继承；`deck.build.json` 会记录 `stdlib-fallback` 与原因。
 - 脚本会给 `deck.build.json`（逐页 warning）。有 warning 时要处理或说明。
 
 ### 阶段 5 — 渲染与版面复核（循环迭代）
@@ -97,6 +101,20 @@ python3 scripts/render_qa.py --pptx /app/output/deck.pptx --out-dir /app/output 
 标题溢出、文本框截断、字体替换、图表变形、图片裁切、内容遮挡、项目符号异常、模板偏离、图表编号错位、页数不符。
 发现任何一项 → 修改 `deck_spec.json` → 重跑阶段 4–5，直到 `issues` 为空或剩余问题已被记录为已知限制。
 渲染器缺失（无 soffice）时：如实记录 `rendered=false`，绝不在 `result.json` 中谎报「已渲染」。
+`render_qa.py` 还会做**讲稿隔离检查**：`spoken` 备注必须只存在于 notesSlide，不得泄漏到 slide 正文（`notes_leaked`）。
+
+### 阶段 5.5 — 证据核验（引文逐字 + 数字有据）
+
+```bash
+python3 scripts/verify_evidence.py --paper /app/work/paper.json \
+  --spec /app/work/deck_spec.json --out /app/work/verify_report.json
+```
+
+两道硬门，逐页检查：
+- **引文逐字**：每条 `source.quote` 必须（去连字符、去空白后）出现在其所引 page 正文（含相邻页，因分页会切断句子）。不匹配 → `unverified_quote`，要么改引文、要么降低 `confidence` 并写入 `uncertainty`。
+- **数字有据**：页面标题/`claim`/`bullets` 里出现的数字，必须在同页某条 `quote` 中可找到；找不到 → `numeric_unbacked`。年份、图/表/页码引用自动忽略。单位换算（如「600 万」vs「6 million」）会触发人工复核提示，确认等价即可记录说明。
+
+发现 `unverified_quote` / `numeric_unbacked` → 修正 `deck_spec.json`（补证据、改措辞或降强度），重跑本步骤直到可接受，或把残余项如实写入 `uncertainty`。
 
 ### 阶段 6 — 组装最终交付
 
@@ -107,7 +125,7 @@ python3 scripts/assemble_result.py --case /input/case.json \
 ```
 
 产出：
-- `result.json`：**保留 `case_id` 和 `output_contract` 的全部原始字段**，并附 `status`、`deck_pptx`、`evidence_map`、`qa_report`、`previews`、`uncertainty`、`change_log`。
+- `result.json`：**逐字回填 `output_contract` 的全部原始字段（原名、非 null）**——`editable_source`/`export_artifact`/`slide_outline`/`page_evidence_map`/`content_map`/`render_and_version_log` 等按语义映射到实际产物路径，`compliance_checks`/`exceptions` 给结构化值，未知字段给带说明的结构体（不置 null）；并附 `status`、`sources`、`artifacts`、`uncertainty`、`change_log`。
 - `evidence_map.json`：机器可校验的页级证据映射（每页 claim → page/section/figure/table/quote），含 `coverage`（已用/未用图、未映射页）。
 
 ## 三、质量红线（逐条自查）
@@ -132,7 +150,7 @@ python3 scripts/assemble_result.py --case /input/case.json \
 | 字体缺失 | 用 fallback 主题字体；渲染 QA 检查字体替换并记录 |
 | 长标题/宽表格 | 标题自动缩号；表格溢出由渲染 QA 发现后拆分或精简 |
 | 页数超限 | 合并支撑页、只保留主线必需页 |
-| 依赖缺失（python-pptx/pymupdf/soffice） | 记录到 result.json，交付文本级成果（deck_spec/evidence_map），不假装成功 |
+| 依赖缺失（python-pptx/pymupdf/soffice） | pptx 用标准库兜底 `pptx_minimal.py`；pymupdf 退回 pdftotext；无 soffice 则交付文本级成果并如实标注 `rendered=false`，不假装成功 |
 
 ## 五、最小调用示例
 
@@ -145,7 +163,10 @@ python3 scripts/build_pptx.py --spec /app/work/deck_spec.json --template /input/
   --assets-dir /app/work/assets --theme templates/fallback_theme.json --out /app/output/deck.pptx
 # 4) 渲染 + QA
 python3 scripts/render_qa.py --pptx /app/output/deck.pptx --out-dir /app/output --spec /app/work/deck_spec.json
-# 5) 组装
+# 5) 证据核验（引文逐字 + 数字有据）
+python3 scripts/verify_evidence.py --paper /app/work/paper.json \
+  --spec /app/work/deck_spec.json --out /app/work/verify_report.json
+# 6) 组装
 python3 scripts/assemble_result.py --case /input/case.json --spec /app/work/deck_spec.json \
   --paper /app/work/paper.json --pptx /app/output/deck.pptx --qa /app/output/qa_report.json --out-dir /app/output
 ```
@@ -156,5 +177,6 @@ python3 scripts/assemble_result.py --case /input/case.json --spec /app/work/deck
 
 - 图/表裁切依赖「图注所在页/上一页的最大位图」启发式；对多图同页、跨页大图、矢量图（非位图）可能漏配，需 agent 依据 `paper.json` 修正 `deck_spec` 的 `assets`。
 - 表格暂从逐页文本提取，不做单元格级结构化；数值明确的表由 agent 填 `table.rows`。
-- 版面复核以「文本越界 + 重开 PPTX 结构检查 + 逐页 PNG 人工/视觉复核」为主；像素级重叠检测有限。
+- 标准库兜底 `pptx_minimal.py` 只做文本框/图片/备注，原生表格按文本行呈现、无母版占位符继承；只要沙箱有 python-pptx 就自动走完整路径。
+- 版面复核以「文本越界 + 重开 PPTX 结构检查 + 讲稿隔离检查 + 逐页 PNG 人工/视觉复核」为主；像素级重叠检测有限。
 - 需要 LibreOffice 才能渲染 PDF/PNG；没有它时交付文本级成果并如实标注。

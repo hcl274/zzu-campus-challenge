@@ -107,19 +107,38 @@ def _check_pptx_structure(pptx, spec):
             issues.append({"page": 0, "type": "slide_count",
                            "detail": f"{n} slides vs spec {expected}"})
         for i, slide in enumerate(prs.slides):
-            has_title = slide.shapes.title is not None
             if spec:
                 s = spec["slides"][i] if i < expected else None
-                if s and s.get("title") and not has_title:
-                    issues.append({"page": i + 1, "type": "no_title",
-                                   "detail": s["title"][:60]})
+                if s and s.get("title"):
+                    title = s["title"]
+                    found = any(
+                        sh.has_text_frame and title[:30] in sh.text_frame.text
+                        for sh in slide.shapes
+                    )
+                    if not found:
+                        issues.append({"page": i + 1, "type": "no_title",
+                                       "detail": title[:60]})
                 if s and s.get("notes"):
+                    spoken = ""
+                    nd = s.get("notes")
+                    if isinstance(nd, dict):
+                        spoken = nd.get("spoken", "")
+                    elif isinstance(nd, str):
+                        spoken = nd
                     try:
                         nt = slide.notes_slide.notes_text_frame.text
                         if not nt.strip():
                             issues.append({"page": i + 1, "type": "empty_notes"})
                     except Exception:
                         issues.append({"page": i + 1, "type": "no_notes_slide"})
+                    # notes isolation: spoken script must live in notesSlide, never on the slide
+                    if spoken and len(spoken) >= 20:
+                        slide_text = "".join(sh.text_frame.text for sh in slide.shapes
+                                             if sh.has_text_frame)
+                        norm = lambda t: "".join(t.split()).lower()
+                        if norm(spoken[:40]) in norm(slide_text):
+                            issues.append({"page": i + 1, "type": "notes_leaked",
+                                           "detail": spoken[:60]})
     except Exception as e:
         issues.append({"page": 0, "type": "reopen_failed", "detail": str(e)})
     return issues
