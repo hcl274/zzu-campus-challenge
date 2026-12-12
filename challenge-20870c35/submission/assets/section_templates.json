@@ -1,0 +1,25 @@
+{
+  "sections": {
+    "title": {"zh": "标题页", "en": "Title", "required": true, "purpose": "State the talk's one-line takeaway, goal, audience and time budget."},
+    "intro": {"zh": "开场", "en": "Opening", "required": false, "purpose": "Hook and one-sentence promise of what the audience will take away."},
+    "background": {"zh": "背景", "en": "Background", "required": false, "purpose": "Motivate the problem; give only the prior knowledge this audience lacks."},
+    "problem": {"zh": "问题", "en": "Problem / gap", "required": true, "purpose": "State the gap or question the work answers."},
+    "method": {"zh": "方法", "en": "Method", "required": true, "purpose": "How the work answers the question; depth follows the audience profile."},
+    "results": {"zh": "结果", "en": "Results", "required": true, "purpose": "The evidence-backed findings; one claim per slide, tied to a figure/table."},
+    "conclusion": {"zh": "结论", "en": "Conclusion / takeaway", "required": true, "purpose": "Contribution, limitations, and the single message to remember."},
+    "qa_ready": {"zh": "问答备用", "en": "Q&A backup", "required": false, "purpose": "Optional backup slides for anticipated questions; may be hidden or placed at the end."}
+  },
+  "goals": {
+    "convince_committee": {"zh": "让评审认可创新点与证据强度", "en": "Persuade reviewers of novelty and evidence strength", "prefer": ["problem", "method", "results", "conclusion"]},
+    "explain_to_cross_field": {"zh": "让跨学科听众理解问题价值与结果", "en": "Help a cross-field audience grasp the value and findings", "prefer": ["background", "problem", "results", "conclusion"]},
+    "update_group": {"zh": "向组会汇报进展与下一步", "en": "Report progress and next steps to the group", "prefer": ["problem", "method", "results", "conclusion"]},
+    "teach": {"zh": "教学：建立直觉与整体图景", "en": "Teach intuition and the big picture", "prefer": ["intro", "background", "problem", "results"]},
+    "apply": {"zh": "向产业听众说明应用价值与可行性", "en": "Show applied value and feasibility to industry", "prefer": ["problem", "results", "conclusion"]}
+  },
+  "speech_rate": {
+    "cjk_chars_per_minute": 220,
+    "english_words_per_minute": 130,
+    "per_slide_overhead_seconds": 8,
+    "note": "Estimated speaking rates for a rehearsed-but-natural delivery; NOT measured rehearsal. CJK 220 chars/min and English 130 wpm are mid-range presentation rates. Timing is an estimate until a real run-through is recorded."
+  }
+}

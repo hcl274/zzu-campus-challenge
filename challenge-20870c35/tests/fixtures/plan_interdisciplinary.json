@@ -1,0 +1,128 @@
+{
+  "case_id": "local-interdisciplinary",
+  "goal": "explain_to_cross_field",
+  "audience": "interdisciplinary",
+  "language": "zh",
+  "assumptions": [
+    "本地测试：听众为跨学科研究者，按题面设定 15 分钟且含 3 分钟问答。"
+  ],
+  "constraints": {
+    "total_minutes": 15,
+    "qa_included": true,
+    "qa_minutes": 3,
+    "max_slides": 12
+  },
+  "source": {
+    "title": "低温盐模板合成高密度 Fe–N–C 氧还原催化剂",
+    "authors": "本地测试材料",
+    "material_files": ["material.md"],
+    "problem": {"text": "ORR 依赖贵金属铂，传统 Fe–N–C 合成需 900°C 以上且铁易团聚。", "locator": "material.md · 背景与问题", "quote": "传统高温热解需要在 900°C 以上进行"},
+    "motivation": {"text": "寻找低温、高活性位密度的非贵金属 ORR 催化剂。", "locator": "material.md · 背景与问题", "quote": "如何低温合成高密度 Fe–N4 活性位"},
+    "methods": [
+      {"text": "650°C 盐模板辅助合成，氯化锌牺牲模板，氨气活化。", "locator": "material.md · 方法", "quote": "提出一种 650°C 盐模板辅助合成路线"},
+      {"text": "XPS、Mössbauer、XANES 表征；RDE 测活性；锌空电池测器件。", "locator": "material.md · 方法", "quote": "采用 XPS、Mössbauer 谱和 XANES 表征"}
+    ],
+    "results": [
+      {"id": "r1", "claim": "半波电位 E1/2 = 0.91 V，比对照组高 60 mV。", "figure": "Fig. 2", "locator": "material.md · 结果", "quote": "半波电位 E1/2 = 0.91 V（vs RHE），比对照组高 60 mV"},
+      {"id": "r2", "claim": "Fe–N4 活性位密度 2.4×10^19 sites/g。", "figure": "Fig. 3", "locator": "material.md · 结果", "quote": "Fe–N4 活性位密度为 2.4×10^19 sites/g"},
+      {"id": "r3", "claim": "锌空电池峰值功率 210 mW/cm²，500 圈后电压衰减 <5%。", "figure": "Fig. 4, Table 1", "locator": "material.md · 结果", "quote": "峰值功率密度 210 mW/cm²，循环 500 圈后电压衰减 <5%"}
+    ],
+    "contributions": [
+      {"text": "650°C 低温合成路线降低能耗。", "locator": "material.md · 贡献", "quote": "提出 650°C 低温合成路线，降低合成能耗"},
+      {"text": "盐模板抑制铁团聚、提高 Fe–N4 位点密度。", "locator": "material.md · 贡献", "quote": "阐明盐模板抑制铁团聚、提高 Fe–N4 位点密度的机制"}
+    ],
+    "limitations": [
+      {"text": "稳定性只测到 500 圈。", "locator": "material.md · 局限", "quote": "稳定性只测试到 500 圈"},
+      {"text": "未做单电池放大验证。", "locator": "material.md · 局限", "quote": "尚未进行单电池放大验证"},
+      {"text": "长期耐久 >5000 圈未知。", "locator": "material.md · 局限", "quote": "长期耐久（>5000 圈）行为未知"}
+    ]
+  },
+  "audience_analysis": {
+    "profile": "interdisciplinary",
+    "known_concepts": ["催化剂", "电池功率密度"],
+    "unknown_concepts": [
+      {"term": "氧还原反应（ORR）", "gloss": "氧气得电子被还原的反应，是燃料电池阴极的关键反应。", "source_locator": "material.md · 背景与问题"},
+      {"term": "半波电位 E1/2", "gloss": "电流达到极限扩散电流一半时的电位，数值越高催化活性越好。", "source_locator": "material.md · 结果"},
+      {"term": "Fe–N4 活性位", "gloss": "单个铁原子与四个氮原子配位形成的催化活性中心。", "source_locator": "material.md · 结果"}
+    ],
+    "focus_questions": ["为什么这个问题重要？", "结果对实际器件意味着什么？", "结论的适用范围是什么？"]
+  },
+  "slides": [
+    {
+      "id": "s1", "section": "title", "title": "低温盐模板合成高密度 Fe–N–C 氧还原催化剂",
+      "claim": "用 650°C 低温合成路线获得高活性、可工作的非贵金属 ORR 催化剂。",
+      "bullets": ["跨学科汇报 · 15 分钟（含 3 分钟问答）"],
+      "figure_refs": [],
+      "evidence": [{"locator": "material.md · 标题", "quote": "低温盐模板合成高密度 Fe–N–C 氧还原催化剂", "strength": "strong"}],
+      "priority": 1.0, "tradeoff_reason": "标题页必讲",
+      "note": {"core": "今天用 15 分钟讲一个非贵金属催化剂的问题：能不能低温做出高活性、能装进电池的催化剂。", "reminder": "先给一句话结论，再展开。", "transition": "先看问题从哪来。", "compressible": "", "glossary": []}
+    },
+    {
+      "id": "s2", "section": "background", "title": "为什么要在意氧还原反应",
+      "claim": "氧还原反应动力学慢，当前依赖贵金属铂，成本高。",
+      "bullets": ["ORR 是燃料电池阴极关键反应", "铂贵且稀缺"],
+      "figure_refs": [],
+      "evidence": [{"locator": "material.md · 背景与问题", "quote": "氧还原反应（ORR）动力学缓慢，当前依赖贵金属铂基催化剂，成本高", "strength": "strong"}],
+      "priority": 1.0, "tradeoff_reason": "跨学科听众需要背景铺垫",
+      "note": {"core": "氧还原是燃料电池的关键瓶颈：反应慢、要用铂，而铂又贵又少。", "reminder": "先解释 ORR 是什么。", "transition": "那有什么替代？", "compressible": "可略去铂的储量数据。", "glossary": [{"term": "氧还原反应（ORR）", "gloss": "氧气得电子被还原的反应，燃料电池阴极关键反应。"}]}
+    },
+    {
+      "id": "s3", "section": "problem", "title": "Fe–N–C 的替代难题",
+      "claim": "Fe–N–C 可替代铂，但传统合成需 900°C 以上且铁易团聚。",
+      "bullets": ["传统热解 >900°C 能耗高", "高温使铁团聚、活性位密度低"],
+      "figure_refs": [],
+      "evidence": [{"locator": "material.md · 背景与问题", "quote": "传统高温热解需要在 900°C 以上进行，能耗高，且铁原子在高温下易团聚", "strength": "strong"}],
+      "priority": 1.0, "tradeoff_reason": "问题陈述是主线必需",
+      "note": {"core": "替代铂的方向是 Fe–N–C，但老办法要 900°C 以上，铁会团聚，活性位做不密。", "reminder": "指出两个痛点：能耗与团聚。", "transition": "我们的办法是低温加盐模板。", "compressible": "可略去机理细节。", "glossary": [{"term": "Fe–N4 活性位", "gloss": "单铁原子与四个氮配位形成的催化中心。"}]}
+    },
+    {
+      "id": "s4", "section": "method", "title": "650°C 盐模板路线",
+      "claim": "用 650°C 盐模板辅助合成，抑制铁团聚。",
+      "bullets": ["氯化锌牺牲模板", "氨气活化前驱体", "XPS / Mössbauer / XANES 表征"],
+      "figure_refs": [],
+      "evidence": [{"locator": "material.md · 方法", "quote": "提出一种 650°C 盐模板辅助合成路线：以氯化锌为牺牲模板，在氨气气氛下活化前驱体", "strength": "strong"}],
+      "priority": 0.7, "tradeoff_reason": "跨学科听众保留方法主干、少讲表征细节",
+      "note": {"core": "办法是 650°C、用氯化锌当牺牲模板，氨气活化；再用几种谱学手段确认位点结构。", "reminder": "方法讲『做了什么』，不讲推导。", "transition": "来看结果。", "compressible": "表征手段可一句话带过。", "glossary": [{"term": "牺牲模板", "gloss": "合成过程中先占位、之后再去除的模板。"}]}
+    },
+    {
+      "id": "s5", "section": "results", "title": "活性：半波电位 0.91 V",
+      "claim": "半波电位 E1/2 = 0.91 V，比对照组高 60 mV。",
+      "bullets": ["0.91 V（vs RHE）", "较对照组 +60 mV"],
+      "figure_refs": ["Fig. 2"],
+      "evidence": [{"locator": "material.md · 结果", "quote": "半波电位 E1/2 = 0.91 V（vs RHE），比对照组高 60 mV", "strength": "strong"}],
+      "priority": 1.0, "tradeoff_reason": "核心结果必讲",
+      "note": {"core": "核心活性：半波电位 0.91 伏，比对照高 60 毫伏。", "reminder": "解释 E1/2 越高越好。", "transition": "活性位密度为什么高？", "compressible": "可只讲 0.91 V。", "glossary": [{"term": "半波电位 E1/2", "gloss": "电流到极限扩散电流一半时的电位，越高活性越好。"}]}
+    },
+    {
+      "id": "s6", "section": "results", "title": "Fe–N4 位点密度",
+      "claim": "Fe–N4 活性位密度达 2.4×10^19 sites/g。",
+      "bullets": ["盐模板抑制团聚", "位点密度 2.4×10^19 sites/g"],
+      "figure_refs": ["Fig. 3"],
+      "evidence": [{"locator": "material.md · 结果", "quote": "Fe–N4 活性位密度为 2.4×10^19 sites/g", "strength": "strong"}],
+      "priority": 0.7, "tradeoff_reason": "解释『为什么活性高』，对跨学科听众可适度压缩",
+      "note": {"core": "活性来自更密的 Fe–N4 位点：每克 2.4×10 的 19 次方个。", "reminder": "把数量级讲成直觉。", "transition": "器件上能工作吗？", "compressible": "可只留密度数值。", "glossary": []}
+    },
+    {
+      "id": "s7", "section": "results", "title": "锌空电池器件验证",
+      "claim": "锌空电池峰值功率 210 mW/cm²，500 圈后电压衰减 <5%。",
+      "bullets": ["峰值功率 210 mW/cm²", "500 圈衰减 <5%"],
+      "figure_refs": ["Fig. 4", "Table 1"],
+      "evidence": [{"locator": "material.md · 结果", "quote": "峰值功率密度 210 mW/cm²，循环 500 圈后电压衰减 <5%", "strength": "strong"}],
+      "priority": 1.0, "tradeoff_reason": "器件级结果是跨学科听众最关心的一页",
+      "note": {"core": "装进锌空电池：峰值功率 210 毫瓦每平方厘米，跑 500 圈衰减不到 5%。", "reminder": "强调『能工作』。", "transition": "总结一下贡献与边界。", "compressible": "可略去 Table 1 细节。", "glossary": []}
+    },
+    {
+      "id": "s8", "section": "conclusion", "title": "贡献与适用边界",
+      "claim": "低温路线降能耗、提高位点密度，但只验证到 500 圈。",
+      "bullets": ["650°C 低温合成降能耗", "盐模板提高 Fe–N4 位点密度", "局限：500 圈、未放大、长期耐久未知"],
+      "figure_refs": [],
+      "evidence": [{"locator": "material.md · 贡献", "quote": "提出 650°C 低温合成路线，降低合成能耗", "strength": "strong"}, {"locator": "material.md · 局限", "quote": "稳定性只测试到 500 圈", "strength": "strong"}, {"locator": "material.md · 局限", "quote": "长期耐久（>5000 圈）行为未知", "strength": "strong"}],
+      "priority": 1.0, "tradeoff_reason": "结论与局限必须讲，不能掩盖边界",
+      "note": {"core": "一句话结论：低温加盐模板做出了高活性位密度、能工作的催化剂；但只验证到 500 圈，放大和长期耐久还没做。", "reminder": "主动讲局限，建立可信度。", "transition": "下面进入问答。", "compressible": "", "glossary": []}
+    }
+  ],
+  "qa": [
+    {"id": "q1", "question": "为什么 650°C 就能抑制铁团聚？", "answer": "氯化锌牺牲模板在热解时占位并隔离铁原子，氨气气氛辅助活化前驱体。", "evidence": [{"locator": "material.md · 方法", "quote": "以氯化锌为牺牲模板，在氨气气氛下活化前驱体，抑制铁原子团聚"}], "slides": ["s4"], "confidence": "medium"},
+    {"id": "q2", "question": "稳定性只测 500 圈，能不能说明长期可用？", "answer": "不能。材料只报告 500 圈，长期耐久（>5000 圈）未知，需进一步测试。", "evidence": [{"locator": "material.md · 局限", "quote": "长期耐久（>5000 圈）行为未知"}], "slides": ["s8"], "confidence": "high"}
+  ]
+}

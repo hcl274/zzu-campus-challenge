@@ -1,0 +1,186 @@
+"""Write the structured text outputs and result.json."""
+from __future__ import annotations
+
+import csv
+import json
+import os
+
+from . import model
+
+
+def _fmt_min_sec(seconds: float) -> str:
+    m = int(seconds // 60)
+    s = int(round(seconds % 60))
+    return f"{m}分{s:02d}秒"
+
+
+def write_notes(plan, timing, out_dir):
+    lines = ["# 逐页讲稿（时间均为语速估算，非实测试讲）", ""]
+    trow = {t["id"]: t for t in timing["slides"]}
+    for s in plan["slides"]:
+        n = s.get("note", {}) or {}
+        tr = trow[s["id"]]
+        lines.append(f"## {s['id']} · {s['section']} · 预计 {_fmt_min_sec(tr['est_seconds'])}")
+        lines.append(f"标题：{s['title']}")
+        if s.get("claim"):
+            lines.append(f"本页主张：{s['claim']}")
+        for b in s.get("bullets", []) or []:
+            lines.append(f"  - {b}")
+        if n.get("core"):
+            lines.append(f"核心讲解：{n['core']}")
+        if n.get("reminder"):
+            lines.append(f"重点提醒：{n['reminder']}")
+        if n.get("transition"):
+            lines.append(f"页面过渡：{n['transition']}")
+        if n.get("compressible"):
+            lines.append(f"可压缩段落：{n['compressible']}")
+        evs = s.get("evidence", [])
+        for e in evs:
+            lines.append(f"关联证据：{e.get('locator')}「{e.get('quote','')}」({e.get('strength','moderate')})")
+        for g in n.get("glossary", []) or []:
+            if isinstance(g, dict):
+                lines.append(f"需解释术语：{g.get('term','')} — {g.get('gloss','')}")
+            else:
+                lines.append(f"需解释术语：{g}")
+        lines.append("")
+    path = os.path.join(out_dir, "notes.md")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+    return path
+
+
+def write_qa(plan, out_dir):
+    lines = ["# 问答准备（答案要点须回到源材料证据）", ""]
+    for q in plan["qa"]:
+        lines.append(f"## {q['id']} · 置信度 {q.get('confidence','medium')}")
+        lines.append(f"问：{q['question']}")
+        lines.append(f"答：{q['answer']}")
+        for e in q.get("evidence", []):
+            lines.append(f"  - 证据：{e.get('locator')}「{e.get('quote','')}」")
+        if q.get("slides"):
+            lines.append(f"  关联页面：{', '.join(q['slides'])}")
+        lines.append("")
+    path = os.path.join(out_dir, "qa.md")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+    return path
+
+
+def write_evidence(plan, out_dir):
+    payload = {
+        "case_id": plan.get("case_id", ""),
+        "slides": [
+            {
+                "id": s["id"],
+                "title": s["title"],
+                "claim": s["claim"],
+                "figure_refs": s.get("figure_refs", []),
+                "evidence": s.get("evidence", []),
+            }
+            for s in plan["slides"]
+        ],
+        "qa": [
+            {"id": q["id"], "question": q["question"], "evidence": q.get("evidence", [])}
+            for q in plan["qa"]
+        ],
+    }
+    path = os.path.join(out_dir, "evidence.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+    return path
+
+
+def write_timing(plan, timing, out_dir):
+    jpath = os.path.join(out_dir, "timing.json")
+    with open(jpath, "w", encoding="utf-8") as f:
+        json.dump(timing, f, ensure_ascii=False, indent=2)
+
+    cpath = os.path.join(out_dir, "timing.csv")
+    kept = set(timing["overtime_plan"]["kept"])
+    cut = set(timing["overtime_plan"]["cut_to_backup"])
+    drop = set(timing["overtime_plan"]["drop"])
+    with open(cpath, "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["slide", "section", "title", "priority", "est_seconds", "cumulative_seconds", "status"])
+        for t in timing["slides"]:
+            status = "drop" if t["id"] in drop else ("cut_to_backup" if t["id"] in cut else "kept")
+            w.writerow([t["id"], t["section"], t["title"], t["priority"], t["est_seconds"], t["cumulative_seconds"], status])
+    return jpath, cpath
+
+
+def write_tradeoffs(plan, timing, out_dir):
+    lines = ["# 内容取舍记录", ""]
+    lines.append("优先级说明：1.0=必须讲解；0.7=建议讲解；0.4=可压缩；0.0=可删除/放入备用。")
+    lines.append("超时处理：先压缩低优先级且页时较长的页，移至备用附录；不删除证据、不掩盖研究限制。")
+    lines.append("")
+    kept = set(timing["overtime_plan"]["kept"])
+    cut = set(timing["overtime_plan"]["cut_to_backup"])
+    drop = set(timing["overtime_plan"]["drop"])
+    for s in plan["slides"]:
+        status = "drop" if s["id"] in drop else ("cut_to_backup" if s["id"] in cut else "kept")
+        reason = s.get("tradeoff_reason") or ""
+        lines.append(
+            f"- {s['id']} [{s['section']}] 优先级 {s['priority']} · {status} · {s['title']}"
+            + (f" · 理由：{reason}" if reason else "")
+        )
+    path = os.path.join(out_dir, "tradeoffs.md")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+    return path
+
+
+def assemble_result(plan, timing, checks, deck_info, render_info, files, case) -> dict:
+    errors = [c for c in checks if c["level"] == "error"]
+    warnings = [c for c in checks if c["level"] == "warning"]
+    infos = [c for c in checks if c["level"] == "info"]
+
+    status = "failed" if errors else ("partial" if warnings else "success")
+
+    output_contract = {}
+    if isinstance(case, dict):
+        output_contract = case.get("output_contract", {}) or {}
+
+    result = {
+        "case_id": plan.get("case_id", "") or (case or {}).get("case_id", ""),
+        "status": status,
+        "output_contract": output_contract,
+        "audience": plan.get("audience"),
+        "goal": plan.get("goal"),
+        "files": files,
+        "deck": deck_info,
+        "render": render_info,
+        "timing": {
+            "total_minutes": timing["total_minutes"],
+            "qa_included": timing["qa_included"],
+            "qa_minutes": timing["qa_minutes"],
+            "estimated_content_seconds": timing["estimated_content_seconds"],
+            "over_budget": timing["over_budget"],
+            "overtime_plan": timing["overtime_plan"],
+            "is_estimate": True,
+        },
+        "checks": {
+            "summary": {"errors": len(errors), "warnings": len(warnings), "info": len(infos)},
+            "issues": checks,
+        },
+        "sources": sorted(
+            {
+                f"{e.get('locator')}"
+                for s in plan["slides"]
+                for e in s["evidence"]
+                if e.get("locator")
+            }
+        ),
+        "uncertainty": list(plan.get("assumptions", []) or []),
+        "changelog": [
+            "plan.json → timing → deck (editable PPTX + notes) → evidence/QA/tradeoffs → render previews",
+            "timing is an ESTIMATE from documented speech rates, not a measured rehearsal",
+        ],
+    }
+    return result
+
+
+def write_result(result, out_dir):
+    path = os.path.join(out_dir, "result.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(result, f, ensure_ascii=False, indent=2)
+    return path

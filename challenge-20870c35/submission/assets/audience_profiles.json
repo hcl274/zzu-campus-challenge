@@ -1,0 +1,80 @@
+{
+  "peer": {
+    "id": "peer",
+    "name": "Peer researchers (same field)",
+    "name_zh": "专业同行",
+    "prior_knowledge": "Shares the paper's core methods, literature, and conventions.",
+    "familiar_terms": ["core terminology", "standard methods", "field-specific abbreviations"],
+    "likely_gaps": ["newly introduced technique", "dataset-specific details"],
+    "concerns": ["method novelty", "evidence strength", "reproducibility", "comparison to prior work"],
+    "qa_pressure": "high",
+    "jargon_policy": "retain",
+    "evidence_detail": "high",
+    "depth": {"intro": 0.08, "background": 0.10, "problem": 0.12, "method": 0.30, "results": 0.30, "conclusion": 0.10}
+  },
+  "interdisciplinary": {
+    "id": "interdisciplinary",
+    "name": "Interdisciplinary / cross-field researchers",
+    "name_zh": "跨学科研究者",
+    "prior_knowledge": "Scientific literacy but unfamiliar with this subfield's terms and methods.",
+    "familiar_terms": ["general scientific method", "statistical common sense"],
+    "likely_gaps": ["domain terminology", "field-specific assumptions", "why the problem matters"],
+    "concerns": ["why the problem matters", "transferable insights", "limitations and scope"],
+    "qa_pressure": "medium",
+    "jargon_policy": "explain-all",
+    "evidence_detail": "medium",
+    "depth": {"intro": 0.08, "background": 0.25, "problem": 0.15, "method": 0.15, "results": 0.25, "conclusion": 0.12}
+  },
+  "group": {
+    "id": "group",
+    "name": "Lab group meeting",
+    "name_zh": "组会成员",
+    "prior_knowledge": "Knows the lab's project context; wants progress and next steps.",
+    "familiar_terms": ["lab-specific terms", "ongoing project context"],
+    "likely_gaps": ["external background", "unfamiliar datasets"],
+    "concerns": ["progress", "obstacles and risks", "what is done vs. what is next"],
+    "qa_pressure": "medium",
+    "jargon_policy": "moderate",
+    "evidence_detail": "medium",
+    "depth": {"intro": 0.06, "background": 0.10, "problem": 0.10, "method": 0.25, "results": 0.35, "conclusion": 0.14}
+  },
+  "committee": {
+    "id": "committee",
+    "name": "Review committee / defense",
+    "name_zh": "评审/答辩专家",
+    "prior_knowledge": "Expert evaluators; will probe contributions, evidence, and boundaries.",
+    "familiar_terms": ["field terminology", "evaluation criteria"],
+    "likely_gaps": ["implementation minutiae that do not affect the verdict"],
+    "concerns": ["contribution and novelty", "evidence strength", "limitations", "applicability"],
+    "qa_pressure": "very-high",
+    "jargon_policy": "retain",
+    "evidence_detail": "high",
+    "depth": {"intro": 0.06, "background": 0.10, "problem": 0.10, "method": 0.20, "results": 0.28, "conclusion": 0.26}
+  },
+  "student": {
+    "id": "student",
+    "name": "Students / teaching audience",
+    "name_zh": "学生/教学听众",
+    "prior_knowledge": "Introductory level; needs motivation and scaffolding.",
+    "familiar_terms": ["textbook basics"],
+    "likely_gaps": ["advanced methods", "research frontier", "specialized terminology"],
+    "concerns": ["big picture", "intuition", "why the result matters"],
+    "qa_pressure": "low",
+    "jargon_policy": "explain-all",
+    "evidence_detail": "low",
+    "depth": {"intro": 0.10, "background": 0.30, "problem": 0.15, "method": 0.15, "results": 0.20, "conclusion": 0.10}
+  },
+  "industry": {
+    "id": "industry",
+    "name": "Industry / applied stakeholders",
+    "name_zh": "产业/应用听众",
+    "prior_knowledge": "Domain practice, not necessarily the academic literature.",
+    "familiar_terms": ["product/application terms"],
+    "likely_gaps": ["academic theory", "derivation detail"],
+    "concerns": ["practical impact", "cost and feasibility", "robustness at scale"],
+    "qa_pressure": "medium",
+    "jargon_policy": "explain-all",
+    "evidence_detail": "low",
+    "depth": {"intro": 0.08, "background": 0.15, "problem": 0.15, "method": 0.10, "results": 0.32, "conclusion": 0.20}
+  }
+}

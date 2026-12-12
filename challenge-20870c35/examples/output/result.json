@@ -1,0 +1,107 @@
+{
+  "case_id": "local-interdisciplinary",
+  "status": "success",
+  "output_contract": {
+    "pptx": true,
+    "notes": true,
+    "evidence": true
+  },
+  "audience": "interdisciplinary",
+  "goal": "explain_to_cross_field",
+  "files": {
+    "pptx": "talk.pptx",
+    "notes": "notes.md",
+    "qa": "qa.md",
+    "evidence": "evidence.json",
+    "timing_json": "timing.json",
+    "timing_csv": "timing.csv",
+    "tradeoffs": "tradeoffs.md",
+    "plan": "plan.json",
+    "pdf": "talk.pdf",
+    "previews": [
+      "talk_p-1.png",
+      "talk_p-2.png",
+      "talk_p-3.png",
+      "talk_p-4.png",
+      "talk_p-5.png",
+      "talk_p-6.png",
+      "talk_p-7.png",
+      "talk_p-8.png"
+    ]
+  },
+  "deck": {
+    "path": "examples/output/talk.pptx",
+    "slides": 8,
+    "template_used": null,
+    "cjk_font": "Noto Sans CJK SC"
+  },
+  "render": {
+    "pdf": "talk.pdf",
+    "pngs": [
+      "talk_p-1.png",
+      "talk_p-2.png",
+      "talk_p-3.png",
+      "talk_p-4.png",
+      "talk_p-5.png",
+      "talk_p-6.png",
+      "talk_p-7.png",
+      "talk_p-8.png"
+    ],
+    "status": "ok",
+    "error": null
+  },
+  "timing": {
+    "total_minutes": 15.0,
+    "qa_included": true,
+    "qa_minutes": 3.0,
+    "estimated_content_seconds": 307.2,
+    "over_budget": false,
+    "overtime_plan": {
+      "strategy": "keep must slides; cut lowest-priority/longest first; never delete evidence — move cut slides to the backup appendix",
+      "kept": [
+        "s7",
+        "s5",
+        "s2",
+        "s1",
+        "s8",
+        "s3",
+        "s6",
+        "s4"
+      ],
+      "cut_to_backup": [],
+      "drop": [],
+      "remaining_after_cut_seconds": 307.2,
+      "still_over_budget": false
+    },
+    "is_estimate": true
+  },
+  "checks": {
+    "summary": {
+      "errors": 0,
+      "warnings": 0,
+      "info": 1
+    },
+    "issues": [
+      {
+        "level": "info",
+        "code": "talk_under_budget",
+        "message": "written notes fill 307s of the 720s content budget — the estimate is a floor, so expand the notes if this is a full talk"
+      }
+    ]
+  },
+  "sources": [
+    "material.md · 局限",
+    "material.md · 方法",
+    "material.md · 标题",
+    "material.md · 结果",
+    "material.md · 背景与问题",
+    "material.md · 贡献"
+  ],
+  "uncertainty": [
+    "本地测试：听众为跨学科研究者，按题面设定 15 分钟且含 3 分钟问答。"
+  ],
+  "changelog": [
+    "plan.json → timing → deck (editable PPTX + notes) → evidence/QA/tradeoffs → render previews",
+    "timing is an ESTIMATE from documented speech rates, not a measured rehearsal"
+  ]
+}
