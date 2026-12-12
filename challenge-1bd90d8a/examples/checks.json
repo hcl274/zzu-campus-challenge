@@ -1,7 +1,7 @@
 {
   "all_pass": true,
   "counts": {
-    "pass": 11,
+    "pass": 16,
     "fail": 0,
     "warn": 0,
     "unverified": 1
@@ -113,6 +113,52 @@
       "evidence": {
         "nulls": 4,
         "negatives": 0
+      }
+    },
+    {
+      "check": "values_complete",
+      "result": "pass",
+      "note": "5/5 source cells mapped to marks",
+      "evidence": {
+        "plotted": 5,
+        "expected": 5,
+        "missing": 0
+      }
+    },
+    {
+      "check": "svg_no_raster",
+      "result": "pass",
+      "note": "delivered SVG contains no embedded raster <image>",
+      "evidence": {
+        "has_image": false
+      }
+    },
+    {
+      "check": "pdf_font_embedded",
+      "result": "pass",
+      "note": "PDF font embedding: embedded=yes, Type3=no",
+      "evidence": {
+        "embedded": true,
+        "type3": false
+      }
+    },
+    {
+      "check": "png_dpi_and_nonblank",
+      "result": "pass",
+      "note": "PNG dpi=299.9994 (target 300.0), pixel_std=70.89",
+      "evidence": {
+        "dpi": 299.9994,
+        "dpi_ok": true,
+        "pixel_std": 70.893,
+        "nonblank": true
+      }
+    },
+    {
+      "check": "glyph_coverage",
+      "result": "pass",
+      "note": "0 characters not covered by the resolved font",
+      "evidence": {
+        "missing": []
       }
     }
   ]

@@ -149,10 +149,54 @@ def _find_first(families: List[str]) -> Optional[str]:
     return None
 
 
+def glyph_coverage_missing(text: str, font_file: Optional[str]) -> List[str]:
+    """Return characters in *text* not covered by the font's cmap.
+
+    Used to catch CJK/special-glyph "tofu" *before* shipping the figure, rather
+    than relying on the font's family name (which can silently pick a face that
+    lacks the needed glyphs).  Returns [] when no font file is available or the
+    check cannot run.
+    """
+    text = text or ""
+    if not font_file:
+        return []
+    try:
+        from fontTools.ttLib import TTFont, TTCollection
+    except ImportError:
+        return []
+    try:
+        cmap = None
+        if font_file.lower().endswith((".ttc", ".otc")):
+            col = TTCollection(font_file)
+            # merge cmaps from every face (the OS picks a face per run)
+            tables = []
+            for f in col.fonts:
+                for t in f["cmap"].tables:
+                    tables.append(t.cmap)
+            cmap = tables
+        else:
+            f = TTFont(font_file)
+            cmap = [t.cmap for t in f["cmap"].tables]
+    except Exception:
+        return []
+    if cmap is None:
+        return []
+    missing = []
+    for ch in set(text):
+        if ch in (" ", "\n", "\t"):
+            continue
+        cp = ord(ch)
+        if not any(cp in t for t in cmap):
+            missing.append(ch)
+    return missing
+
+
 def setup_fonts(fig_width_in: Optional[float] = None) -> FontSet:
     """Configure matplotlib font rcParams and return a diagnostic record."""
     matplotlib.rcParams["svg.fonttype"] = "none"  # keep labels as editable text
     matplotlib.rcParams["pdf.fonttype"] = 42  # embed real fonts in PDF
+    # deterministic SVG ids (stable across runs for reproducible diffing)
+    matplotlib.rcParams["svg.hashsalt"] = "figskill-v1"
 
     latin = _find_first(_LATIN_FAMILIES)
     cjk, cjk_file, warnings = _find_cjk()

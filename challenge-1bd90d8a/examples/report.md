@@ -7,7 +7,7 @@
 
 ## Caption
 
-bar of Expression in a.u.. Expression (n=5; error bars show SD). Verification: 11 pass, 0 warn, 0 fail.
+bar of Expression in a.u.. Expression (n=5; error bars show SD). Verification: 16 pass, 0 warn, 0 fail.
 
 ## Verification summary
 
@@ -23,6 +23,11 @@ bar of Expression in a.u.. Expression (n=5; error bars show SD). Verification: 1
 - [PASS] label_overlap_heuristic: category count/length within heuristic threshold
 - [PASS] exports_complete: formats svg/png/pdf present = True
 - [PASS] null_and_negative_handled: 4 null marks skipped explicitly, 0 negative values retained
+- [PASS] values_complete: 5/5 source cells mapped to marks
+- [PASS] svg_no_raster: delivered SVG contains no embedded raster <image>
+- [PASS] pdf_font_embedded: PDF font embedding: embedded=yes, Type3=no
+- [PASS] png_dpi_and_nonblank: PNG dpi=299.9994 (target 300.0), pixel_std=70.89
+- [PASS] glyph_coverage: 0 characters not covered by the resolved font
 
 ## Files
 

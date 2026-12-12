@@ -95,7 +95,8 @@ def run_pipeline(case_path: str, work_dir: str, out_dir: str,
     )
 
     checks = verify(spec, render_out["marks"], render_out["axes"],
-                    render_out["outputs"], case, case.warnings)
+                    render_out["outputs"], case, case.warnings,
+                    fontset=render_out.get("fontset"))
 
     change_log = []
     if restyle_from:

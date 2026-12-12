@@ -48,12 +48,30 @@ def _mirror_contract(case, artifacts: dict, checks: List[dict],
     return base
 
 
-def _mapping_rows(registry: List[dict]) -> List[dict]:
+def _mapping_rows(registry: List[dict], case=None) -> List[dict]:
+    def _col_letter(idx: int) -> str:
+        s = ""
+        idx = int(idx) + 1
+        while idx:
+            idx, r = divmod(idx - 1, 26)
+            s = chr(65 + r) + s
+        return s
+
+    table_by_name = {}
+    if case is not None:
+        for t in case.tables:
+            table_by_name[t.name] = t
+
     rows = []
     for m in registry:
         src = m.get("source") or {}
         if isinstance(src, str):
             src = {"file": src}
+        fname = src.get("file")
+        tbl = table_by_name.get(fname)
+        col_idx = None
+        if tbl is not None and src.get("column") in tbl.header:
+            col_idx = tbl.header.index(src.get("column"))
         rows.append({
             "mark_id": m.get("id"),
             "role": m.get("role"),
@@ -62,9 +80,13 @@ def _mapping_rows(registry: List[dict]) -> List[dict]:
             "value": m.get("value"),
             "error": m.get("error"),
             "error_type": m.get("error_type"),
-            "source_file": src.get("file"),
+            "source_file": fname,
+            "source_sha256": (tbl.sha256 if tbl is not None else None),
+            "source_sheet": (tbl.sheet if tbl is not None else None),
             "source_row": src.get("row"),
             "source_column": src.get("column"),
+            "source_column_letter": _col_letter(col_idx) if col_idx is not None else None,
+            "source_quote": src.get("quote") or (m.get("p_text") or ""),
         })
     return rows
 
@@ -103,7 +125,7 @@ def build_result(case, spec: dict, render_out: dict, checks: List[dict],
     n_unv = sum(1 for c in checks if c["result"] == "unverified")
     status = "complete" if n_fail == 0 else "incomplete"
 
-    mapping_rows = _mapping_rows(registry)
+    mapping_rows = _mapping_rows(registry, case)
 
     # write mapping.csv
     mapping_csv = out_dir / "mapping.csv"
@@ -213,10 +235,55 @@ def build_result(case, spec: dict, render_out: dict, checks: List[dict],
     # write result.json
     (out_dir / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
 
+    # reproducibility manifest: exact environment + sha256 of every deliverable
+    _write_reproduce(out_dir, outputs, case, spec)
+
     # write report.md
     _write_report(out_dir, spec, render_out, checks, case, caption)
 
     return result
+
+
+def _lib_versions() -> dict:
+    out = {}
+    try:
+        import importlib.metadata as md
+        for pkg in ("numpy", "pandas", "matplotlib", "scipy", "fonttools",
+                    "pypdf", "Pillow", "lxml", "openpyxl"):
+            try:
+                out[pkg] = md.version(pkg)
+            except Exception:
+                out[pkg] = None
+    except Exception:
+        pass
+    import sys
+    out["python"] = sys.version.split()[0]
+    return out
+
+
+def _write_reproduce(out_dir: Path, outputs: dict, case, spec: dict) -> None:
+    import hashlib
+    artifacts = {}
+    for k, v in outputs.items():
+        p = Path(v)
+        if p.exists():
+            artifacts[k] = {
+                "path": p.name,
+                "sha256": hashlib.sha256(p.read_bytes()).hexdigest(),
+                "bytes": p.stat().st_size,
+            }
+    manifest = {
+        "generator": "figskill 1.0.0",
+        "case_id": case.case_id,
+        "chart_type": spec.get("chart_type"),
+        "style": spec.get("style"),
+        "environment": _lib_versions(),
+        "svg_hashsalt": "figskill-v1",
+        "artifacts": artifacts,
+    }
+    (out_dir / "reproduce.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
 
 
 def _write_report(out_dir: Path, spec, render_out, checks, case, caption) -> None:

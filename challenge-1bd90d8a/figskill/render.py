@@ -136,7 +136,8 @@ def _draw_significance(ax, spec: dict, marks: List[dict], style: dict, registry:
             "id": f"sig-{n}", "role": "significance",
             "group1": a, "group2": b, "marker": marker,
             "p_text": e.get("p_text", ""),
-            "source": {"file": "notes", "row": None, "column": None},
+            "source": {"file": "notes", "row": None, "column": None,
+                       "quote": e.get("quote", "")},
             "geometry": {"x0": _disp(ax, lo, base)[0], "y0": _disp(ax, lo, base)[1],
                          "x1": _disp(ax, hi, base + step * 0.55)[0],
                          "y1": _disp(ax, hi, base + step * 0.55)[1]},
@@ -412,12 +413,30 @@ def _render_box(ax, spec, series, categories, style, registry) -> None:
 
 def _render_heatmap(ax, spec, series, categories, style, registry) -> None:
     import numpy as np
+    from matplotlib import colors as mcolors
     vals = [s.get("values") for s in series]
     mat = np.array([[v if v is not None else np.nan for v in row] for row in vals], dtype=float)
-    im = ax.imshow(mat, aspect="auto", cmap="viridis")
-    im.set_gid("heatmap")
-    ax.set_xticks(range(len(categories)), [str(c) for c in categories], rotation=45, ha="right")
-    ax.set_yticks(range(len(series)), [str(s.get("name", "")) for s in series])
+    nrows, ncols = mat.shape
+    X, Y = np.meshgrid(np.arange(ncols + 1), np.arange(nrows + 1))
+    finite = mat[np.isfinite(mat)]
+    vmin, vmax = (float(finite.min()), float(finite.max())) if finite.size else (0.0, 1.0)
+    if vmax <= vmin:
+        vmax = vmin + 1.0
+    # a listed colormap keeps the colorbar as vector rects (no embedded raster)
+    n_levels = 40
+    cmap = mcolors.ListedColormap(plt.cm.viridis(np.linspace(0, 1, n_levels)))
+    norm = mcolors.BoundaryNorm(np.linspace(vmin, vmax, n_levels + 1), n_levels)
+    mesh = ax.pcolormesh(X, Y, mat, cmap=cmap, norm=norm, shading="flat",
+                         edgecolors="white", linewidth=0.3)
+    mesh.set_gid("heatmap")
+    try:
+        cbar = ax.figure.colorbar(mesh, ax=ax, fraction=0.046, pad=0.04)
+        if cbar is not None:
+            cbar.set_gid("heatmap-colorbar")
+    except Exception:
+        pass
+    ax.set_xticks(np.arange(ncols) + 0.5, [str(c) for c in categories], rotation=45, ha="right")
+    ax.set_yticks(np.arange(nrows) + 0.5, [str(s.get("name", "")) for s in series])
     for si, s in enumerate(series):
         for pi, v in enumerate(s.get("values") or []):
             if v is not None:

@@ -85,12 +85,18 @@ chart, and (3) correct the spec when the automatic inference needs a nudge.
 
 ## What the audit checks
 
-`checks.json` reports pass/fail/warn/unverified for: value-vs-source, error-bar
-source, bar-geometry reconstruction from the delivered SVG, axis unit,
-legend-series correspondence, category order, significance grounding,
-label rendering (CJK-safe), axis baseline, label-overlap heuristic, export
-completeness, and null/negative handling. Tolerances are documented in
-`checklist.md`.
+`checks.json` reports pass/fail/warn/unverified for 17 checks: value-vs-source,
+error-bar source, bar-geometry reconstruction from the delivered SVG, axis unit,
+legend-series correspondence, category order, significance grounding, label
+rendering (CJK-safe), axis baseline, label-overlap heuristic, export
+completeness, null/negative handling, completeness denominator, SVG no-raster
+(vector-only), PDF font embedding, PNG dpi/non-blank, and per-glyph font
+coverage. Tolerances are documented in `checklist.md`.
+
+The delivered SVG keeps text as `<text>` and never embeds raster `<image>`
+(heatmaps use vector `pcolormesh` with a vector colorbar). SVG ids are
+deterministic (`svg.hashsalt` fixed), and `reproduce.json` records the library
+versions plus the sha256 of every export for auditability.
 
 ## Error handling and limits
 
@@ -98,7 +104,8 @@ completeness, and null/negative handling. Tolerances are documented in
   `uncertainty`, mark skipped, pipeline continues.
 - Unknown error-bar semantics (SD/SE/CI not identifiable): treated as reported
   spread and flagged in `uncertainty`.
-- No CJK font found: Latin output still produced; warning recorded.
+- No CJK font found, or characters the resolved font cannot cover: warning
+  recorded (`glyph_coverage`), Latin output still produced.
 - Negative values with a bar chart: bars drawn from zero downward; a log scale
   is refused for non-positive data.
 - Budget: the pipeline is one or two Python invocations (~seconds). Do not

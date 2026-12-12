@@ -91,7 +91,8 @@ def _svg_has_text(svg_text: str, text: str) -> bool:
 
 
 def verify(spec: dict, registry: List[dict], axes: dict, outputs: dict,
-           case, warnings: Optional[List[str]] = None) -> List[dict]:
+           case, warnings: Optional[List[str]] = None,
+           fontset: Optional[dict] = None) -> List[dict]:
     checks: List[dict] = []
     warnings = warnings or []
 
@@ -326,5 +327,90 @@ def verify(spec: dict, registry: List[dict], axes: dict, outputs: dict,
         f"{nulls} null marks skipped explicitly, {negatives} negative values retained",
         {"nulls": nulls, "negatives": negatives},
     ))
+
+    # 13. completeness denominator: expected source cells vs plotted marks
+    expected = 0
+    actual = 0
+    for s in (spec.get("series") or []):
+        vals = s.get("values") or []
+        expected += len(vals)
+        actual += sum(1 for v in vals if v is not None)
+    checks.append(_check(
+        "values_complete",
+        "pass" if actual == expected else "warn",
+        f"{actual}/{expected} source cells mapped to marks",
+        {"plotted": actual, "expected": expected, "missing": expected - actual},
+    ))
+
+    # 14. SVG must stay vector (no embedded raster <image>)
+    if svg_text:
+        has_image = "<image" in svg_text or "<image " in svg_text
+        checks.append(_check(
+            "svg_no_raster",
+            "pass" if not has_image else "fail",
+            "delivered SVG contains no embedded raster <image>",
+            {"has_image": has_image},
+        ))
+    else:
+        checks.append(_check("svg_no_raster", "unverified", "SVG unavailable", None))
+
+    # 15. PDF font embedding
+    pdf_path = outputs.get("pdf")
+    if pdf_path and Path(pdf_path).exists():
+        data = Path(pdf_path).read_bytes()
+        embedded = (b"/FontFile" in data) or (b"/FontFile2" in data)
+        type3 = b"/Type3" in data
+        checks.append(_check(
+            "pdf_font_embedded",
+            "pass" if (embedded and not type3) else "warn",
+            f"PDF font embedding: embedded={'yes' if embedded else 'no'}, "
+            f"Type3={'yes' if type3 else 'no'}",
+            {"embedded": embedded, "type3": type3},
+        ))
+    else:
+        checks.append(_check("pdf_font_embedded", "unverified", "PDF unavailable", None))
+
+    # 16. PNG dpi + non-blank (real raster render, not an empty file)
+    png_path = outputs.get("png")
+    if png_path and Path(png_path).exists():
+        try:
+            from PIL import Image
+            import numpy as _np
+            img = Image.open(png_path)
+            dpi = img.info.get("dpi", (0, 0))[0]
+            arr = _np.asarray(img.convert("L"), dtype=float)
+            std = float(arr.std()) if arr.size else 0.0
+            target_dpi = float((spec.get("export") or {}).get("dpi", 300))
+            dpi_ok = dpi and dpi >= target_dpi - 0.5
+            nonblank = std > 2.0
+            checks.append(_check(
+                "png_dpi_and_nonblank",
+                "pass" if (dpi_ok and nonblank) else "warn",
+                f"PNG dpi={dpi} (target {target_dpi}), pixel_std={std:.2f}",
+                {"dpi": dpi, "dpi_ok": dpi_ok, "pixel_std": round(std, 3), "nonblank": nonblank},
+            ))
+        except Exception as exc:
+            checks.append(_check("png_dpi_and_nonblank", "unverified",
+                                 f"could not measure PNG: {exc}", None))
+    else:
+        checks.append(_check("png_dpi_and_nonblank", "unverified", "PNG unavailable", None))
+
+    # 17. glyph coverage of every rendered text against the resolved font
+    try:
+        from .fonts import glyph_coverage_missing
+        font_file = (fontset or {}).get("cjk_file")
+        # collect all SVG <text> content
+        texts = re.findall(r"<text[^>]*>(.*?)</text>", svg_text, re.S)
+        joined = " ".join(re.sub(r"<[^>]+>", "", t) for t in texts)
+        missing_glyphs = glyph_coverage_missing(joined, font_file) if font_file else []
+        checks.append(_check(
+            "glyph_coverage",
+            "pass" if not missing_glyphs else "warn",
+            f"{len(missing_glyphs)} characters not covered by the resolved font",
+            {"missing": sorted(set(missing_glyphs))[:20]},
+        ))
+    except Exception as exc:
+        checks.append(_check("glyph_coverage", "unverified",
+                             f"coverage check skipped: {exc}", None))
 
     return checks

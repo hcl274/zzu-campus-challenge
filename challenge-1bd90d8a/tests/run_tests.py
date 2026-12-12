@@ -188,12 +188,30 @@ def test_restyle_preserves_data():
     return second
 
 
+def test_vector_heatmap():
+    case = {
+        "case_id": "SYN-heat-009", "synthetic_data": True,
+        "task_instruction": "Heatmap of expression across samples; keep the SVG vector.",
+        "materials": [
+            {"filename": "m.csv",
+             "text": "Sample,G1,G2,G3\nS1,1.0,2.0,0.5\nS2,2.5,1.0,3.0\nS3,0.2,4.0,2.0\n"},
+        ],
+        "chart_type": "heatmap", "output_contract": _contract(),
+    }
+    s = _run("vector_heatmap", case)
+    assert s["checks_fail"] == 0, s["checks"]
+    assert s["checks"]["svg_no_raster"] == "pass"
+    svg = (OUT / "vector_heatmap" / "out" / "figure.svg").read_text()
+    assert "<image" not in svg
+    return s
+
+
 def main() -> int:
     shutil.rmtree(OUT, ignore_errors=True)
     tests = [
         test_basic_bar, test_zeros_and_nulls, test_negatives, test_magnitude_log,
         test_multi_series, test_long_labels_cjk, test_ci_error_and_missing_significance,
-        test_restyle_preserves_data,
+        test_restyle_preserves_data, test_vector_heatmap,
     ]
     results = []
     for t in tests:

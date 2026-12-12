@@ -36,9 +36,13 @@ before delivery.
 ## 5. Editability and export
 
 - [ ] SVG labels are real `<text>`, not outlined paths.
+- [ ] SVG contains no embedded raster `<image>` (heatmaps draw vector cells).
 - [ ] Every mark group carries `data-role/series/category/value/source`.
-- [ ] PNG is rendered at target dpi (default 300); PDF embeds fonts (fonttype 42).
+- [ ] PNG is rendered at target dpi (default 300) and is measurably non-blank.
+- [ ] PDF embeds fonts (`/FontFile*` present, no `/Type3`).
+- [ ] Every rendered character is covered by the resolved font (fontTools cmap).
 - [ ] A style change re-runs the audit and proves mark values did not move.
+- [ ] `reproduce.json` records library versions and per-export sha256.
 
 ## 6. Layout and readability
 
@@ -50,3 +54,4 @@ before delivery.
 
 - Data-layer comparison: `rel_tol=1e-9, abs_tol=1e-12` (far above IEEE-754 double round-off).
 - SVG geometry reconstruction: `rel_tol=1e-3, abs_tol=0.5` pt (matplotlib path rounding is ~1e-6 pt).
+- Completeness denominator: plotted non-null marks must equal source cells (categories × series).

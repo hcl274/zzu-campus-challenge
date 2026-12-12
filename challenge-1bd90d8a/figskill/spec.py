@@ -126,6 +126,7 @@ def parse_significance(notes_text: str, categories: List[str]) -> List[dict]:
         found.append({
             "group1": a, "group2": b, "p": p,
             "p_text": p_text, "marker": marker, "source": "notes",
+            "quote": window.strip(),
         })
     return found
 
