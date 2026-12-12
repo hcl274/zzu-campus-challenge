@@ -1,0 +1,16 @@
+{
+  "layout_type": "concept",
+  "entities": [
+    {"id":"A","label":"A","category":"concept"},
+    {"id":"B","label":"B","category":"concept","sources":[{"locator":"d p1","quote":"B"}]},
+    {"id":"C","label":"C","category":"concept"},
+    {"id":"D","label":"D","category":"concept"}
+  ],
+  "relations": [
+    {"source":"A","target":"B","type":"interacts"},
+    {"source":"A","target":"C","type":"interacts"},
+    {"source":"A","target":"D","type":"interacts"},
+    {"source":"B","target":"C","type":"activates"},
+    {"source":"C","target":"B","type":"inhibits"}
+  ]
+}
