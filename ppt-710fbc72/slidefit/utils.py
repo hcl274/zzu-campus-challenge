@@ -61,11 +61,15 @@ def fit_in_container(w, h, cw, ch):
 
 
 def estimate_lines(text, char_per_line):
-    """Rough line count for overflow estimation (CJK chars count 1, Latin ~0.5)."""
+    """Paragraph-aware line count (CJK chars count 1, Latin ~0.55). Each newline
+    starts a new line, so bullet lists are counted per bullet."""
     if not text:
         return 0
-    units = sum(1 if contains_chinese(ch) else 0.55 for ch in text)
-    return max(1, math.ceil(units / max(1, char_per_line)))
+    total = 0
+    for para in str(text).split("\n"):
+        units = sum(1 if contains_chinese(ch) else 0.55 for ch in para)
+        total += max(1, math.ceil(units / max(1, char_per_line)))
+    return total
 
 
 def find_files(base, patterns, maxdepth=3):
@@ -118,6 +122,28 @@ def write_json(path, obj):
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, indent=2)
+
+
+def canonicalize_pptx(path):
+    """Rewrite a pptx with deterministic member order and fixed timestamps.
+
+    Keeps [Content_Types].xml first (OPC requirement) and copies external
+    attributes, so the same input always yields byte-identical output.
+    """
+    import zipfile
+    tmp = path + ".canonical.tmp"
+    with zipfile.ZipFile(path) as zin:
+        names = sorted(zin.namelist(), key=lambda n: (n != "[Content_Types].xml", n))
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zout:
+            for n in names:
+                info = zin.getinfo(n)
+                zi = zipfile.ZipInfo(n, date_time=(1980, 1, 1, 0, 0, 0))
+                zi.compress_type = zipfile.ZIP_DEFLATED
+                zi.external_attr = info.external_attr
+                zi.internal_attr = info.internal_attr
+                zi.create_system = 0
+                zout.writestr(zi, zin.read(n))
+    os.replace(tmp, path)
 
 
 def read_json(path):

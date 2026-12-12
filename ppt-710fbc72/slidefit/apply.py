@@ -1,4 +1,5 @@
 """Page planning, layout matching, and slide building with genuine inheritance."""
+import copy
 import os
 from pptx import Presentation
 from pptx.enum.shapes import PP_PLACEHOLDER_TYPE
@@ -85,9 +86,9 @@ def plan_pages(inventory, catalog, task_instruction=""):
         n = len(slides)
         for idx, s in enumerate(slides, 1):
             role = detect_role(s.get("title"), s.get("body"))
-            if idx == 1:
+            if idx == 1 and n > 1:
                 role = "cover"
-            elif idx == n:
+            elif idx == n and n > 1:
                 text = (s.get("title") or "") + " " + " ".join(s.get("body") or [])
                 if any(k in text.lower() for k in ("acknowledg", "致谢", "谢谢", "thank", "结束")):
                     role = "acknowledgement"
@@ -141,19 +142,22 @@ def _mk(role, title, body, text, images, tables, notes, catalog):
     }
 
 
-def set_run_font(run, latin, ea, size=None, bold=None, color=None):
+def set_run_font(run, latin, ea, size=None, bold=None, color=None, cs=None):
     f = run.font
     f.name = latin
     rPr = run._r.get_or_add_rPr()
-    ea_el = rPr.find(qn("a:ea"))
-    if ea_el is None:
-        ea_el = rPr.makeelement(qn("a:ea"), {})
-        latin_el = rPr.find(qn("a:latin"))
-        if latin_el is not None:
-            latin_el.addnext(ea_el)
-        else:
-            rPr.append(ea_el)
-    ea_el.set("typeface", ea)
+    for tag, face in (("a:ea", ea), ("a:cs", cs)):
+        if not face:
+            continue
+        el = rPr.find(qn(tag))
+        if el is None:
+            el = rPr.makeelement(qn(tag), {})
+            latin_el = rPr.find(qn("a:latin"))
+            if latin_el is not None:
+                latin_el.addnext(el)
+            else:
+                rPr.append(el)
+        el.set("typeface", face)
     if size is not None:
         f.size = Pt(size)
     if bold is not None:
@@ -162,20 +166,81 @@ def set_run_font(run, latin, ea, size=None, bold=None, color=None):
         f.color.rgb = RGBColor.from_string(color.lstrip("#"))
 
 
-def _fill_text_frame(tf, text, latin, ea, base_size, min_size, max_lines_note, bold=False):
+def _fill_text_frame(tf, text, latin, ea, base_size, min_size, max_lines_note, bold=False, cs=None):
     """Fill a text frame, shrinking font when estimated to overflow. Returns note."""
     tf.clear()
     tf.text = text
     size = base_size
     note = ""
-    lines = utils.estimate_lines(text, 48)
+    # conservative chars-per-line for a ~9in frame at the current size (CJK units)
+    cpl = max(6, int(648 / base_size))
+    lines = utils.estimate_lines(text, cpl)
     if lines > max_lines_note:
         size = max(min_size, base_size - 2 * (lines - max_lines_note))
         note = f"文本约 {lines} 行，字号 {base_size}pt → {size}pt"
     for p in tf.paragraphs:
         for run in p.runs:
-            set_run_font(run, latin, ea, size=size, bold=bold)
+            set_run_font(run, latin, ea, size=size, bold=bold, cs=cs)
     return note
+
+
+def _capacity_lines(height_emu, size_pt):
+    """Conservative max lines fitting in a text frame of given height at size_pt."""
+    line_h = size_pt * 1.35 * utils.EMU_PER_PT
+    return max(2, int(height_emu / line_h))
+
+
+def _split_overflow(body_items, width_emu, height_emu, min_size):
+    """Move trailing bullets to notes until the rest fits at floor size."""
+    cpl = max(6, int(width_emu / (min_size * utils.EMU_PER_PT)))
+    fits, moved = list(body_items), []
+    joined = "\n".join(fits)
+    while len(fits) > 1 and utils.estimate_lines(joined, cpl) > _capacity_lines(height_emu, min_size):
+        moved.insert(0, fits.pop())
+        joined = "\n".join(fits)
+    return fits, moved
+
+
+def _restore_footer_placeholders(slide, layout, master):
+    """Clone date/footer/slide-number placeholders back onto a slide.
+
+    python-pptx's ``slides.add_slide(layout)`` drops dt/ftr/sldNum placeholders,
+    so template footers and native page numbers would otherwise be lost. We
+    re-clone them from the layout (correct position + idx) and, for date/footer,
+    take the text from the master so the template's real footer wins over any
+    stale cached text in the layout. The slide-number field is kept intact.
+    """
+    wanted = (PP_PLACEHOLDER_TYPE.DATE, PP_PLACEHOLDER_TYPE.FOOTER,
+              PP_PLACEHOLDER_TYPE.SLIDE_NUMBER)
+    master_tx = {}
+    for ph in master.placeholders:
+        t = ph.placeholder_format.type
+        if t in wanted:
+            try:
+                master_tx[t] = ph._element.find(qn("p:txBody"))
+            except Exception:
+                master_tx[t] = None
+    spTree = slide._element.spTree
+    cNvPrs = spTree.findall(qn("p:sp") + "/" + qn("p:nvSpPr") + "/" + qn("p:cNvPr"))
+    next_id = max([int(e.get("id")) for e in cNvPrs] + [0], default=0) + 1
+    for ph in layout.placeholders:
+        t = ph.placeholder_format.type
+        if t not in wanted:
+            continue
+        new_sp = copy.deepcopy(ph._element)
+        cNvPr = new_sp.find(qn("p:nvSpPr") + "/" + qn("p:cNvPr"))
+        if cNvPr is not None:
+            cNvPr.set("id", str(next_id))
+            cNvPr.set("name", f"{cNvPr.get('name') or 'Placeholder'} {next_id}")
+            next_id += 1
+        # date/footer: use the master's text (the layout copy may carry a stale
+        # cached value); slide number keeps its native a:fld field from the layout.
+        if t in (PP_PLACEHOLDER_TYPE.DATE, PP_PLACEHOLDER_TYPE.FOOTER):
+            src = master_tx.get(t)
+            dst = new_sp.find(qn("p:txBody"))
+            if src is not None and dst is not None:
+                dst.getparent().replace(dst, copy.deepcopy(src))
+        spTree.append(new_sp)
 
 
 def _content_rect(layout_ph, slide_w, slide_h):
@@ -192,8 +257,14 @@ def build_deck(template_path, catalog, pages, out_pptx, work_dir=""):
     page_size = catalog["page_size"]
     slide_w, slide_h = page_size["width_emu"], page_size["height_emu"]
     theme = catalog.get("theme", {}).get("fonts", {})
-    latin = (theme.get("majorFont", {}) or {}).get("latin") or utils.FONT_LATIN
-    ea = (theme.get("majorFont", {}) or {}).get("ea") or utils.FONT_EA
+    major = theme.get("majorFont", {}) or {}
+    minor = theme.get("minorFont", {}) or {}
+    latin = major.get("latin") or utils.FONT_LATIN
+    ea = major.get("ea") or utils.FONT_EA
+    cs = major.get("cs") or latin
+    body_latin = minor.get("latin") or latin
+    body_ea = minor.get("ea") or ea
+    body_cs = minor.get("cs") or body_latin
     masters = prs.slide_masters
     deviations = []
 
@@ -221,13 +292,15 @@ def build_deck(template_path, catalog, pages, out_pptx, work_dir=""):
             layout_obj = masters[0].slide_layouts[0]
             dev["degradations"].append("未找到匹配版式，回退到第一个版式")
         slide = prs.slides.add_slide(layout_obj)
+        master_obj = masters[page.get("master_index", 0)] if page.get("master_index") is not None else masters[0]
+        _restore_footer_placeholders(slide, layout_obj, master_obj)
 
         # title
         if page.get("title"):
             try:
                 t = slide.shapes.title
                 if t is not None:
-                    note = _fill_text_frame(t.text_frame, page["title"], latin, ea, 32, 20, 3, bold=True)
+                    note = _fill_text_frame(t.text_frame, page["title"], latin, ea, 32, 20, 3, bold=True, cs=cs)
                     dev["placeholder_map"].append(f"title → {t.name}")
                     if note:
                         dev["font_changes"].append(f"标题: {note}")
@@ -256,7 +329,7 @@ def build_deck(template_path, catalog, pages, out_pptx, work_dir=""):
         if subtitle_ph is not None and body_items and page["role"] in ("cover", "section"):
             try:
                 ph = slide.placeholders[subtitle_ph.placeholder_format.idx]
-                _fill_text_frame(ph.text_frame, body_items[0], latin, ea, 20, 16, 3)
+                _fill_text_frame(ph.text_frame, body_items[0], latin, ea, 20, 16, 3, cs=cs)
                 dev["placeholder_map"].append(f"subtitle → idx {subtitle_ph.placeholder_format.idx}")
                 body_items = body_items[1:]
             except Exception as e:
@@ -278,6 +351,7 @@ def build_deck(template_path, catalog, pages, out_pptx, work_dir=""):
             body_rect = (cx, cy, int(cw * split), ch)
             media_rect = (cx + int(cw * split) + gap, cy, cw - int(cw * split) - gap, ch)
 
+        moved_to_notes = []
         if has_body:
             if body_ph is not None:
                 try:
@@ -285,20 +359,26 @@ def build_deck(template_path, catalog, pages, out_pptx, work_dir=""):
                     if has_media:
                         ph.left, ph.top, ph.width, ph.height = body_rect
                         dev["position_adjustments"].append("正文占位符收窄为左 58%，右侧留给图表")
+                    body_items, moved_to_notes = _split_overflow(body_items, ph.width, ph.height, 12)
                     joined = "\n".join(body_items)
-                    note = _fill_text_frame(ph.text_frame, joined, latin, ea, 18, 12, 8)
+                    note = _fill_text_frame(ph.text_frame, joined, body_latin, body_ea, 18, 12, 8, cs=body_cs)
                     dev["placeholder_map"].append(f"body → idx {body_ph.placeholder_format.idx}")
                     if note:
                         dev["font_changes"].append(f"正文: {note}")
+                    if moved_to_notes:
+                        dev["font_changes"].append(f"正文溢出，{len(moved_to_notes)} 条要点移入备注")
                 except Exception as e:
                     dev["degradations"].append(f"正文写入失败: {e}")
             else:
                 x, y, w, h = body_rect
                 tb = slide.shapes.add_textbox(x, y, w, h)
+                body_items, moved_to_notes = _split_overflow(body_items, w, h, 12)
                 joined = "\n".join(body_items)
-                _fill_text_frame(tb.text_frame, joined, latin, ea, 18, 12, 8)
+                _fill_text_frame(tb.text_frame, joined, body_latin, body_ea, 18, 12, 8, cs=body_cs)
                 dev["degradations"].append("版式无正文占位符，改为文本框（模板继承仅限母版/版式背景）")
                 dev["placeholder_map"].append("body → 新增文本框")
+                if moved_to_notes:
+                    dev["font_changes"].append(f"正文溢出，{len(moved_to_notes)} 条要点移入备注")
 
         # images -> media region (single fit; multiple side-by-side grid)
         if images:
@@ -334,10 +414,16 @@ def build_deck(template_path, catalog, pages, out_pptx, work_dir=""):
             except Exception as e:
                 dev["degradations"].append(f"表格插入失败: {e}")
 
-        # notes
-        if page.get("notes"):
+        # notes (original speaker notes + any overflowed bullets moved here)
+        notes_text = page.get("notes", "")
+        if moved_to_notes:
+            extra = "\n".join(f"- {m}" for m in moved_to_notes)
+            notes_text = f"{notes_text}\n\n[溢出移入]\n{extra}".strip() if notes_text else f"[溢出移入]\n{extra}"
+        if notes_text:
             try:
-                slide.notes_slide.notes_text_frame.text = page["notes"]
+                slide.notes_slide.notes_text_frame.text = notes_text
+                if moved_to_notes:
+                    dev["placeholder_map"].append("notes → 原生备注（含溢出移入要点）")
             except Exception:
                 dev["degradations"].append("备注写入失败（可能是版式或包限制）")
 
@@ -347,4 +433,9 @@ def build_deck(template_path, catalog, pages, out_pptx, work_dir=""):
 
     os.makedirs(os.path.dirname(os.path.abspath(out_pptx)), exist_ok=True)
     prs.save(out_pptx)
+    try:
+        utils.canonicalize_pptx(out_pptx)
+    except Exception as e:
+        # canonicalization is best-effort; the saved deck is still valid
+        pass
     return out_pptx, deviations

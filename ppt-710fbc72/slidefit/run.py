@@ -14,16 +14,21 @@ def _read_case(input_dir):
 
 
 def _fill_output_contract(contract, outputs):
-    """Mirror every original output_contract field; map file-like keys to artifacts."""
+    """Mirror every original output_contract field; map file-like keys to artifacts.
+
+    Returns (filled, unmapped). Unknown keys get a type-preserving placeholder
+    (never fabricated content) and are listed in `unmapped` so the caller can
+    put them into uncertainty.
+    """
     if not isinstance(contract, dict):
-        return contract
-    out = {}
+        return contract, []
+    out, unmapped = {}, []
     for k, v in contract.items():
         if isinstance(v, dict):
-            desc = (str(v.get("description", "")) + " " + str(v.get("type", ""))).lower()
+            desc = (str(v.get("description", "")) + " " + str(v.get("type", "")) + " " + k).lower()
         else:
-            desc = str(v).lower()
-        if "pptx" in desc or "deck" in desc or "presentation" in desc:
+            desc = (str(v) + " " + k).lower()
+        if "pptx" in desc or "deck" in desc or "presentation" in desc or "editable" in desc:
             out[k] = outputs.get("pptx")
         elif "pdf" in desc:
             out[k] = outputs.get("pdf")
@@ -33,9 +38,29 @@ def _fill_output_contract(contract, outputs):
             out[k] = outputs.get("deviations")
         elif "evidence" in desc or "mapping" in desc or "证据" in desc or "映射" in desc:
             out[k] = outputs.get("evidence")
+        elif "notes" in desc or "讲稿" in desc:
+            out[k] = outputs.get("pptx")  # notes live inside the pptx notes slides
         else:
-            out[k] = None
-    return out
+            out[k] = _typed_placeholder(v)
+            unmapped.append(k)
+    return out, unmapped
+
+
+def _typed_placeholder(spec):
+    """Preserve the declared type when a contract key cannot be mapped."""
+    t = (spec or {}).get("type", "") if isinstance(spec, dict) else ""
+    t = str(t).lower()
+    if t in ("int", "integer"):
+        return 0
+    if t in ("float", "number"):
+        return 0.0
+    if t in ("bool", "boolean"):
+        return False
+    if t == "array" or t == "list":
+        return []
+    if t == "object" or t == "dict":
+        return {}
+    return None
 
 
 def run(input_dir, task_path, work_dir, out_dir,
@@ -111,19 +136,23 @@ def run(input_dir, task_path, work_dir, out_dir,
     problems = verification.get("problems", [])
     status = "success" if (verification.get("ok") and pdf) else "partial" if pdf else "failed"
 
+    contract_filled, contract_unmapped = _fill_output_contract(output_contract, outputs)
     result = {
         "case_id": case_id,
         "status": status,
         "outputs": outputs,
         "sources": _sources(inventory),
-        "uncertainty": _uncertainty(verification, consistency_report, pdf_msg, png_msg),
+        "uncertainty": _uncertainty(verification, consistency_report, pdf_msg, png_msg, contract_unmapped),
         "change_log": [],
-        "output_contract": _fill_output_contract(output_contract, outputs),
+        "output_contract": contract_filled,
+        "output_contract_unmapped": contract_unmapped,
         "render": {"pdf": bool(pdf), "pdf_pages": pdf_pages, "png_count": len(pngs),
                    "pdf_message": pdf_msg, "png_message": png_msg},
         "verification_summary": {"ok": verification.get("ok"),
                                  "slides": len(verification.get("slides", [])),
                                  "theme_target": verification.get("theme_target"),
+                                 "theme_fingerprint": verification.get("theme_fingerprint"),
+                                 "slide_number_field": verification.get("slide_number_field"),
                                  "problems": problems},
         "consistency": consistency_report,
     }
@@ -153,12 +182,16 @@ def _sources(inventory):
     return srcs
 
 
-def _uncertainty(verification, consistency_report, pdf_msg, png_msg):
+def _uncertainty(verification, consistency_report, pdf_msg, png_msg, contract_unmapped=None):
     items = []
     if not verification.get("ok"):
         items.append({"item": "母版/版式继承", "reason": "; ".join(verification.get("problems", []))[:400]})
     if consistency_report.get("missing_fig"):
         items.append({"item": "图号", "reason": f"输出缺失: {consistency_report['missing_fig'][:10]}"})
+    if consistency_report.get("ungrounded_numbers"):
+        items.append({"item": "未溯源数字", "reason": f"输出中未在来源逐字出现: {consistency_report['ungrounded_numbers'][:12]}"})
+    if contract_unmapped:
+        items.append({"item": "契约字段", "reason": f"未能映射的 output_contract 字段已留占位: {contract_unmapped}"})
     if pdf_msg != "ok":
         items.append({"item": "PDF 渲染", "reason": pdf_msg})
     if png_msg and png_msg != "ok":

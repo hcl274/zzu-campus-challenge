@@ -1,0 +1,88 @@
+# 迭代记录（Iterations）
+
+本文件记录 `source-bound-slide-template` Skill 从基线到当前版本的每一次迭代：**目标、发现的问题、更新内容、验证结果**。所有测试均为本地真实运行（`tests/run_tests.py` 12 项 + `tests/run_tests_extended.py` 11 项），并配合真实模板/起始稿的 LibreOffice 渲染目检。
+
+---
+
+## 迭代 v1：基线实现（完整端到端管线）
+
+**目标**：搭出可离线跑通的最小正确闭环——真实继承 + 内容迁移 + 校验 + 渲染 + result.json。
+
+**更新内容**：
+- `slidefit` 包骨架：`run/template/content/apply/verify/consistency/render/utils`。
+- 模板只读解析（master/layout/theme/占位符）；`slides.add_slide(layout)` 建页并填 title/subtitle/body 占位符。
+- OOXML 关系链校验、图号/数值单位一致性、LibreOffice 渲染、逐页 deviations 与 result.json。
+- `tests/run_tests.py` 12 项合成夹具。
+
+**验证**：12/12 通过。
+
+---
+
+## 迭代 v2：同赛题调研 + 借鉴改进
+
+**目标**：按要求在 GitHub 检索同赛题（`ppt-710fbc72`）公开参赛仓库，借鉴其技术思路（概念层面，代码独立重写），补齐我方实现的薄弱点。
+
+**调研来源**（子代理逐一精读，`RESEARCH.md` 有完整清单）：`lishenginzzu/slide-template-adapter`、`lishenginzzu/academic-ppt-template-adapter`、`hdciabichb/q9-academic-ppt-template-adapter`、`hua0317/academic-ppt-template-fit`、`Spaceburial/sourcebound-ppt-template-ppt-710fbc72`、`wxbde/academic-ppt-skill`、`yycf1/bohrium-ppt-template-adapt`、`wpz-0/academic-ppt-template-adapt`、`CFZWzsc/bohr-p4-ppt-710fbc72`。
+
+**借鉴并落地的高价值技术点**（全部重写，非抄代码）：
+
+| 借鉴点 | 来源思路 | 我方落地 |
+|---|---|---|
+| native 页码 `a:fld type="slidenum"` | lishenginzzu / yycf1 | 从 layout 克隆 sldNum 占位符，保留原生域 + 缓存文本 |
+| 数字逐字门禁 / 数值溯源 | yycf1 / Spaceburial / wpz0 | `ungrounded_numbers` 清单 + uncertainty |
+| 主题字体 latin/ea/cs 三族 | CFZWzsc / wpz0 | major/minor × latin/ea/cs 读取 + 每 run 显式三族字体 |
+| theme 指纹（母版/版式/主题未被改写） | Spaceburial / lishenginzzu | theme SHA-256 指纹写入 catalog 与 verification |
+| 溢出不静默压缩、触地板移备注 | hua0317 / Spaceburial / yycf1 | 正文地板 12pt，溢出尾部要点移入原生备注 |
+| output_contract 类型保持 + 未映射诚实占位 | CFZWzsc / lishenginzzu | 类型保持占位 + `output_contract_unmapped` + uncertainty |
+| 确定性输出（可复跑） | lishenginzzu / CFZWzsc | zip 规范化（固定时间戳 + 排序） |
+
+**验证**：12/12 基础测试仍通过；新增 11 项扩展测试（见 v3）。
+
+---
+
+## 迭代 v3：扩展边界用例测试
+
+**目标**：用更真实的边界场景（CJK、长标题、宽表、多图、缺图、溢出、确定性、数字门禁）做第二轮测试，暴露实现缺陷。
+
+**发现的问题 → 修复**：
+
+1. **正文多段被压成一个字符串，溢出无法按要点拆分**
+   - 问题：`content.py` 把整页正文读成单个字符串，`_split_overflow` 只见 1 项，`while len>1` 直接跳过，溢出要点从未移入备注。
+   - 修复：`content.py` 按段落（paragraph）拆分为独立要点；溢出逻辑得以逐条回退。
+
+2. **折行估算过于乐观，长标题/溢出不触发**
+   - 问题：`estimate_lines` 按「总字符数 / 固定 48 字每行」计算，既不分段落、也不随字号缩放，导致 180 字长标题判为 3 行（实际 4 行+），溢出正文判为 9 行（实际 20+ 行）。
+   - 修复：`estimate_lines` 改为逐段累计（每段至少 1 行）；`_fill_text_frame` 与 `_split_overflow` 按字号/实际宽度折算字每行（CJK≈1em），改为悲观估算。
+
+3. **单页起始稿被强制判为「封面」**
+   - 问题：`plan_pages` 无条件把第 1 页设为 cover，单页内容稿因此匹配到「标题幻灯片」版式（无正文占位符），正文降级为文本框。
+   - 修复：仅当 `n > 1` 时第 1 页才强制 cover、最后一页才推断 conclusion/acknowledgement；单页稿保留角色识别结果。
+
+**验证**：11/11 扩展测试通过（含长标题字号调整、溢出移备注、字节确定性、未溯源数字门禁）。
+
+---
+
+## 迭代 v4：真实模板/起始稿渲染复核
+
+**目标**：用带页脚、日期、页码、机构名称的真实学术模板 + 4 页中文起始稿（封面/方法/结果含图/结论）做端到端渲染，逐页目检 PNG 与 PDF 文本。
+
+**发现的问题 → 修复**：
+
+1. **页脚/日期/页码在输出中丢失（关键缺陷）**
+   - 问题：模板 master 已设页脚「郑州大学材料科学与工程学院」、日期、native 页码，但 `python-pptx` 的 `add_slide(layout)` 会**丢弃 layout 上的 dt/ftr/sldNum 占位符**，输出 PDF 中三样全部消失。
+   - 修复：新增 `_restore_footer_placeholders`，从 layout 重新克隆三个占位符（保留位置/idx），日期/页脚文本取自 master（避免 layout 残留缓存日期覆盖真实页脚），页码保留 `a:fld type="slidenum"` 原生域。修复后 PDF 第 2/3 页分别出现「2026 年 12 月 / 郑州大学… / 2」「… / 3」。
+
+2. **数字门禁误报页脚/日期/页码为「未溯源数字」**
+   - 问题：恢复页脚后，模板日期（如 `1/27/13`）与页码数字被当成内容数字，误报 `ungrounded_numbers=['13','27']`。
+   - 修复：`consistency._deck_text` 排除 DATE/FOOTER/SLIDE_NUMBER 占位符（模板 chrome，非内容）。
+
+**验证**：23/23 通过（12 基础 + 11 扩展）；真实渲染目检确认 CJK 无方块、页脚/日期/页码位置正确、图置于右侧无重叠、`verify ok=True`、`slide_number_field=True`、`output_contract_unmapped=[]`。
+
+---
+
+## 当前状态
+
+- 测试：`tests/run_tests.py` 12/12，`tests/run_tests_extended.py` 11/11。
+- 真实材料渲染：状态 `success`，4 页，母版/版式/主题指纹一致，页脚/日期/native 页码均正常。
+- 文档：`SKILL.md`（Skill 本体）、`SKILL_DETAILS.md`（本说明的详细版）、`RESEARCH.md`（调研记录）、`SUBMISSION.md`、`README.md`、`checklist.md`、`ITERATIONS.md`（本文档）。
+- 尚未提交平台（按要求先推 GitHub，未 submit）。

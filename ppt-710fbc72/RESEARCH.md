@@ -181,3 +181,30 @@ GitHub 仓库搜索 `ppt-710fbc72` 返回 **16 个公开仓库**（`total_count=
 ### 4.3 最终选型建议
 
 以 **python-pptx + lxml（opc 包模型）为核心**自建"模板 token 解析 → 版式/占位符映射 → 内容迁移/重建 → 校验 → 渲染"管线；用 **openxml-audit** 做合法性闸门、用 **LibreOffice/unoserver** 做 PDF/PNG 渲染复核；页面级搬运可参考 **pptx-slide-copier**，语义占位符映射可参考 **pptx-from-layouts-skill** 的三步法。文本填空类与 Markdown→PPT 系工具**不能**满足"真实继承目标母版与版式"这一核心判分点，只能作为辅助或反例。
+
+---
+
+## 五、本轮深读结论（多 agent 精读 9 个参赛仓库）
+
+> 本轮按「可借鉴同赛题答案」的要求，用子代理对 9 个仓库逐一读取 SKILL/SUBMISSION/scripts/tests 后归纳（概念层面，代码独立重写）。已落地到本作品的技术点见 `ITERATIONS.md` v2，这里记录来源与理由。
+
+| 技术点 | 出处（思路） | 为什么重要 | 我方落地 |
+|---|---|---|---|
+| 真实继承链 + 几何物化 | lishenginzzu×2、hdciabichb、hua0317、Spaceburial | 伪模板（截图/默认空文档）是本题最大失分 | `add_slide(layout)` + OOXML 关系链校验 |
+| native 页码 `a:fld type="slidenum"` | lishenginzzu、yycf1 | 手写数字不随页序更新、无法证明动态性 | 克隆 sldNum 占位符保留原生域 |
+| 数字逐字门禁 / 数值溯源 | yycf1、Spaceburial、wpz0 | 「顺手四舍五入」是最常见事实改写 | `ungrounded_numbers` + uncertainty |
+| 主题字体 latin/ea/cs 三族 + 主题层回退 | CFZWzsc、wpz0 | 换机字体替换是必发事件，须显式声明 | major/minor × latin/ea/cs 每 run 写三族 |
+| theme/母版/版式 SHA-256 指纹 | Spaceburial、lishenginzzu、hdciabichb | 把「真的继承」变成可验证事实 | theme 指纹进 catalog + verification |
+| 溢出不静默压缩、触地板移备注 | hua0317、Spaceburial、yycf1、CFZWzsc | 乐观模型会把「放得下」误判成渲染放得下 | 悲观折行 + 12pt 地板 + 移入原生备注 |
+| 图表 contain-fit（等比居中，不拉伸） | lishenginzzu、yycf1、wpz0、wxbde | 单轴拉伸=坐标轴/趋势斜率造假 | 读取原图像素 `scale=min` 居中 |
+| shape id 重分配 + 连接线端点重映射 | lishenginzzu、hdciabichb | 拷贝形状后连线指向旧 id 是最隐蔽的坑 | 本轮未启用（从零建页无跨页拷贝），记录为已知限制 |
+| 崩溃保护 / 骨架先行抗超时 | hua0317、CFZWzsc | 900s/64 请求下最大失分是「没跑完」 | 失败也落 result.json + 诚实 status |
+| 确定性输出（可复跑） | lishenginzzu、CFZWzsc | 同一输入两次构建字节一致可审计 | zip 规范化（固定时间戳 + 排序） |
+| output_contract 运行时自适应 + 未映射诚实占位 | CFZWzsc、wpz0、wxbde | 契约字段未知，不能留 null 或伪造 | 类型保持占位 + `output_contract_unmapped` |
+
+**共同软肋（我方也如实声明为限制）**：合并页/迁移页上的原生图表、SmartArt、OLE、动画、组合形状——多个仓库明确「保留 XML + 披露不保证保真」或直接不保留。这属于 OOXML 部件级迁移的公认难点，不作为「假装支持」项。
+
+**未采用的路线（及理由）**：
+- 纯 stdlib 兜底写入器（hua0317、CFZWzsc）：增强鲁棒性但实现成本高、且 python-pptx 在本环境可用，收益有限。
+- stencil 套版（手工排版型模板，克隆示例页形状树）（wxbde、wpz0）：覆盖「设计在示例页而非母版」的模板，与本作品「骨架型模板继承」互补；本轮未启用，记录为后续扩展方向。
+- 独立复跑像素 diff 审计（Spaceburial）：更强证据链，本轮以「逐页 PNG + PDF 文本 + theme 指纹」替代，避免额外模型请求预算。

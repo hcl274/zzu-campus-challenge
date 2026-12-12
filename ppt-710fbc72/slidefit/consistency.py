@@ -37,12 +37,22 @@ def _source_text(inventory):
 
 def _deck_text(pptx_path):
     from pptx import Presentation
+    from pptx.enum.shapes import PP_PLACEHOLDER_TYPE
+    chrome = (PP_PLACEHOLDER_TYPE.DATE, PP_PLACEHOLDER_TYPE.FOOTER,
+              PP_PLACEHOLDER_TYPE.SLIDE_NUMBER)
     prs = Presentation(pptx_path)
     parts = []
     for slide in prs.slides:
         for shape in slide.shapes:
-            if shape.has_text_frame:
-                parts.append(shape.text_frame.text)
+            if not shape.has_text_frame:
+                continue
+            try:
+                ph_type = shape.placeholder_format.type
+            except Exception:
+                ph_type = None
+            if ph_type in chrome:
+                continue  # template footer/date/page-number is chrome, not content
+            parts.append(shape.text_frame.text)
         try:
             if slide.has_notes_slide:
                 parts.append(slide.notes_slide.notes_text_frame.text)
@@ -51,20 +61,32 @@ def _deck_text(pptx_path):
     return " ".join(parts)
 
 
+def _significant(numbers):
+    """Drop trivial single-digit tokens (bullet/slide numbering), keep the rest."""
+    out = []
+    for n in numbers:
+        if len(n) == 1 and n.isdigit():
+            continue
+        out.append(n)
+    return out
+
+
 def check_consistency(inventory, pptx_path):
     """Compare protected tokens (numbers/units, figure/table ids) source vs deck."""
     src = _tokens(_source_text(inventory))
     out = _tokens(_deck_text(pptx_path))
     missing_fig = [x for x in src["fig"] if x not in out["fig"]]
     missing_num_unit = [x for x in src["num_unit"] if x not in out["num_unit"]]
-    # numbers in output but not in source (potential fabrication; best-effort,
-    # includes slide numbers/boilerplate so treat as "review" not "error")
-    new_numbers = [x for x in out["numbers"] if x not in src["numbers"]][:40]
+    # numbers in output but not found verbatim in source = potential fabrication.
+    # Filter single-digit bullets/slide numbers; anything multi-digit/decimal is
+    # a real candidate for human review.
+    src_set = set(src["numbers"])
+    ungrounded = [x for x in _significant(out["numbers"]) if x not in src_set][:40]
     return {
         "source_fig_tokens": len(src["fig"]),
         "output_fig_tokens": len(out["fig"]),
         "missing_fig": missing_fig,
         "missing_num_unit": missing_num_unit[:60],
-        "new_numbers_in_output": new_numbers,
-        "verdict": "ok" if not missing_fig and not missing_num_unit else "review",
+        "ungrounded_numbers": ungrounded,
+        "verdict": "ok" if not missing_fig and not missing_num_unit and not ungrounded else "review",
     }

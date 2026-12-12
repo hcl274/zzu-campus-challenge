@@ -110,13 +110,14 @@ def extract_deck(path, work_dir):
         tables = []
         for shape in slide.shapes:
             if shape.has_text_frame:
-                txt = utils.norm(shape.text_frame.text)
-                if not txt:
-                    continue
                 if shape == slide.shapes.title:
-                    title = txt
-                else:
-                    body.append(txt)
+                    title = utils.norm(shape.text_frame.text)
+                    continue
+                # split into paragraphs so overflow logic can move individual bullets
+                for para in shape.text_frame.paragraphs:
+                    ptext = utils.norm(para.text)
+                    if ptext:
+                        body.append(ptext)
             if shape.shape_type == MSO_SHAPE_TYPE.PICTURE:
                 try:
                     img = shape.image

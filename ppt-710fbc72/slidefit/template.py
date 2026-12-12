@@ -1,4 +1,5 @@
 """Template inspection: read master / layouts / placeholders / theme tokens."""
+import hashlib
 import zipfile
 from pptx import Presentation
 from lxml import etree
@@ -35,25 +36,26 @@ def _ph_type_raw(ph):
 
 
 def _read_theme(pptx_path):
-    theme = {"fonts": {}, "colors": {}}
+    theme = {"fonts": {}, "colors": {}, "fingerprint": None}
     try:
         with zipfile.ZipFile(pptx_path) as z:
             names = [n for n in z.namelist() if n.endswith("theme1.xml")]
             if not names:
                 return theme
-            root = etree.fromstring(z.read(names[0]))
+            raw = z.read(names[0])
+            theme["fingerprint"] = hashlib.sha256(raw).hexdigest()[:16]
+            root = etree.fromstring(raw)
             font_scheme = root.find(f".//{{{A_NS}}}fontScheme")
             if font_scheme is not None:
                 for key in ("majorFont", "minorFont"):
                     node = font_scheme.find(f"{{{A_NS}}}{key}")
                     if node is None:
                         continue
-                    latin = node.find(f"{{{A_NS}}}latin")
-                    ea = node.find(f"{{{A_NS}}}ea")
-                    theme["fonts"][key] = {
-                        "latin": latin.get("typeface") if latin is not None else None,
-                        "ea": ea.get("typeface") if ea is not None else None,
-                    }
+                    entry = {}
+                    for tag in ("latin", "ea", "cs"):
+                        el = node.find(f"{{{A_NS}}}{tag}")
+                        entry[tag] = el.get("typeface") if el is not None else None
+                    theme["fonts"][key] = entry
             clr_scheme = root.find(f".//{{{A_NS}}}clrScheme")
             if clr_scheme is not None:
                 for child in clr_scheme:

@@ -1,4 +1,5 @@
 """OOXML-level verification of genuine template inheritance + media integrity."""
+import hashlib
 import posixpath
 import re
 import zipfile
@@ -51,6 +52,15 @@ def _placeholder_idx_types(xml_bytes):
     return out
 
 
+def _has_slidenum_field(xml_bytes):
+    """True if the XML contains a native slide-number field a:fld type='slidenum'."""
+    root = etree.fromstring(xml_bytes)
+    for fld in root.iter("{http://schemas.openxmlformats.org/drawingml/2006/main}fld"):
+        if fld.get("type") == "slidenum":
+            return True
+    return False
+
+
 def verify_inheritance(pptx_path):
     """Check slide -> layout -> master -> theme relationships and placeholder use."""
     report = {"ok": True, "slides": [], "theme_target": None, "problems": []}
@@ -88,6 +98,7 @@ def verify_inheritance(pptx_path):
                     else:
                         row["theme"] = theme
                         report["theme_target"] = theme
+                        report["theme_fingerprint"] = hashlib.sha256(z.read(theme)).hexdigest()[:16]
                 # A slide placeholder inherits from the layout when its type or
                 # idx matches a layout placeholder. OOXML omits one of the two
                 # depending on placeholder kind (title has type, body has idx).
@@ -125,6 +136,15 @@ def verify_inheritance(pptx_path):
             if row["problems"]:
                 report["ok"] = False
             report["slides"].append(row)
+        # native slide-number field availability anywhere in the package
+        slidemaster_and_layouts = [
+            n for n in names
+            if re.match(r"ppt/slideMasters/slideMaster\d+\.xml$", n)
+            or re.match(r"ppt/slideLayouts/slideLayout\d+\.xml$", n)
+        ]
+        report["slide_number_field"] = any(
+            _has_slidenum_field(z.read(n)) for n in slidemaster_and_layouts
+        )
     report["problems"] = [p for r in report["slides"] for p in r["problems"]]
     return report
 

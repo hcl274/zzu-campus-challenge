@@ -8,11 +8,14 @@ description: >-
   and colors; extracts content from a paper and/or a starting deck; maps page
   roles (cover/toc/section/background/question/methods/results/comparison/
   discussion/conclusion/acknowledgement) to real layouts; rebuilds each slide
-  with slides.add_slide(layout) and fills the actual placeholders; then
+  with slides.add_slide(layout) and fills the actual placeholders; restores
+  the layout's date/footer/slide-number placeholders (with a native
+  a:fld type="slidenum" page-number field) that python-pptx drops; then
   verifies the slide->layout->master->theme OOXML relationships, checks
-  number/unit/figure consistency, renders PDF/PNG via LibreOffice, and writes
-  per-page deviations + result.json. Runs offline with python-pptx, lxml,
-  Pillow and LibreOffice.
+  number/unit/figure consistency (flagging output numbers not found verbatim
+  in the source), renders PDF/PNG via LibreOffice, and writes per-page
+  deviations + a type-preserving result.json. Runs offline with python-pptx,
+  lxml, Pillow and LibreOffice.
 ---
 
 # 学术 PPT 模板与格式适配 Skill（source-bound-slide-template）
