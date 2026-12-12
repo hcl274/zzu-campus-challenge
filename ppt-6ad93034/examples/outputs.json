@@ -1,0 +1,18 @@
+{
+  "status": "success",
+  "notes": "示意：完成生成并渲染。正式案例请如实填写 status/uncertainty。",
+  "artifacts": {
+    "pptx": "/app/output/deck.pptx",
+    "render_pdf": "/app/output/render/deck.pdf",
+    "render_png": "/app/output/render/slide-1.png",
+    "evidence": "/app/output/evidence.json",
+    "diff": "/app/work/diff.json",
+    "version": "/app/work/edit_report.json"
+  },
+  "evidence": [
+    {"page": 0, "claim": "示例主张", "source": {"file": "paper.pdf", "locator": "Abstract"}}
+  ],
+  "change_records": [],
+  "sources": ["/input/paper.pdf", "/input/template.potx"],
+  "uncertainty": []
+}

@@ -1,0 +1,24 @@
+{
+  "title": "示例：从论文生成学术汇报（示意，非正式案例）",
+  "evidence": [
+    {"page": 0, "claim": "报告标题", "source": {"file": "paper.pdf", "locator": "title"}}
+  ],
+  "slides": [
+    {
+      "layout": "Title Slide",
+      "title": "研究问题一句话",
+      "subtitle": "作者 · 期刊 · 年份",
+      "notes": "开场：问题是什么、为什么重要。",
+      "evidence": [{"claim": "研究问题", "source": {"file": "paper.pdf", "locator": "Abstract"}}]
+    },
+    {
+      "layout": "Title and Content",
+      "title": "主要结果",
+      "bullets": ["结果一（Fig 2）", "结果二（Table 1）"],
+      "image": "/input/fig2.png",
+      "x": 0, "y": 3000000, "cx": 9144000, "cy": 3800000,
+      "notes": "讲解每条结果与证据的对应。",
+      "evidence": [{"claim": "结果一", "source": {"file": "paper.pdf", "locator": "§3.2 / Fig 2"}}]
+    }
+  ]
+}
