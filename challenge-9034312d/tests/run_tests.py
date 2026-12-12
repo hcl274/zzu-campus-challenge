@@ -248,6 +248,46 @@ def test_biological_mechanism():
     check("bio_model_embed", "model-embed" in svg)     # full model embedded
 
 
+def test_edit_full_ops():
+    """Multi-op source-preserving edit: set_label (CJK/Latin tspans), set_edge
+    (visual + semantic), recolor, remove (cascade to attached edges)."""
+    spec = {"kind": "apparatus",
+            "nodes": [
+                {"id": "a", "label": "反应器", "category": "reactor",
+                 "ports": [{"id": "a.out", "side": "right", "kind": "material", "direction": "out"}],
+                 "sources": [{"locator": "m p1", "quote": "反应器"}]},
+                {"id": "b", "label": "分离器", "category": "separator",
+                 "ports": [{"id": "b.in", "side": "left", "kind": "material", "direction": "in"},
+                           {"id": "b.out", "side": "right", "kind": "material", "direction": "out"}],
+                 "sources": [{"locator": "m p1", "quote": "分离器"}]},
+                {"id": "c", "label": "产物罐", "category": "tank",
+                 "ports": [{"id": "c.in", "side": "left", "kind": "material", "direction": "in"}],
+                 "sources": [{"locator": "m p1", "quote": "产物罐"}]}],
+            "edges": [
+                {"id": "e1", "source": "a", "target": "b", "type": "material",
+                 "from_port": "a.out", "to_port": "b.in", "sources": [{"locator": "m p1", "quote": "x"}]},
+                {"id": "e2", "source": "b", "target": "c", "type": "material",
+                 "from_port": "b.out", "to_port": "c.in", "sources": [{"locator": "m p1", "quote": "y"}]}],
+            "edits": [
+                {"op": "set_label", "id": "a", "label": "固定床 Reactor-2"},
+                {"op": "set_edge", "id": "e1", "type": "energy"},
+                {"op": "recolor", "id": "b", "fill": "#e8f0fb", "stroke": "#3d6db5"},
+                {"op": "remove", "id": "c"}]}
+    case = {"case_id": "SYN-edit-full", "example": True, "synthetic_data": True,
+            "materials": [], "output_contract": {"editable_source": "", "exports": "", "status": ""}}
+    res, out = _run(spec, case)
+    edited = open(os.path.join(out, "diagram_edited.svg"), encoding="utf-8").read()
+    check("edit_full_success", res["status"] == "success", res["status"])
+    check("edit_full_label_rebuilt", "固定床 Reactor-2" in edited and ">反应器<" not in edited)
+    check("edit_full_edge_visual", 'data-type="energy"' in edited and 'stroke="#c0392b"' in edited
+          and 'stroke-dasharray="6 4"' in edited)
+    check("edit_full_marker_def", 'id="arrowhead-c0392b"' in edited)
+    check("edit_full_recolor", 'fill="#e8f0fb"' in edited and 'stroke="#3d6db5"' in edited)
+    check("edit_full_remove_cascade", 'id="edge-e2"' not in edited)
+    check("edit_full_diff", "edge-e2" in res["diff"]["removed"] and "node-c" in res["diff"]["removed"])
+    check("edit_full_no_dangling", all(i.get("code") != "dangling_edge" for i in res["checks"]["issues"]))
+
+
 def test_contract_list_form():
     # output_contract provided as a list of {name, description}
     case = {
@@ -300,7 +340,8 @@ def main():
     tests = [test_apparatus_basic, test_route_branch_merge, test_parallel_tasks,
              test_edit_move_keeps_connections, test_port_conflict, test_missing_source,
              test_long_label, test_export_failure, test_biological_mechanism,
-             test_contract_list_form, test_real_materials, test_selfcheck]
+             test_contract_list_form, test_edit_full_ops, test_real_materials,
+             test_selfcheck]
     for t in tests:
         try:
             t()

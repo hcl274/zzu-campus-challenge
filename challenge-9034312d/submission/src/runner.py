@@ -188,18 +188,26 @@ def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extr
 
     changelog = []
     diff = None
+    edit_issues = []
     edits = spec.get("edits") or []
     if edits:
         edited_svg, changelog = svg.apply_edits(svg_text, edits)
         edited_path = os.path.join(out_dir, "diagram_edited.svg")
         svg.save_svg(edited_path, edited_svg)
         diff = svg.diff_svg(svg_text, edited_svg)
+        # re-validate the edited model (structural checks only; no re-layout geometry)
+        em = svg.read_model(edited_svg)
+        if em:
+            edit_issues = validate.check_diagram(em.get("nodes", []), em.get("edges", []),
+                                                 {}, canvas, style, kind=em.get("kind") or kind)
+            for i in edit_issues:
+                i["stage"] = "post_edit"
 
     sources = collect_sources(nodes, edges)
     uncertainty = [{"node": n["id"], "note": n["uncertainty"]} for n in nodes if n.get("uncertainty")]
     uncertainty += [{"edge": e["id"], "note": e["uncertainty"]} for e in edges if e.get("uncertainty")]
 
-    all_issues = n_issues + e_issues + diag_issues + svg_issues
+    all_issues = n_issues + e_issues + diag_issues + svg_issues + edit_issues
     errors = [i for i in all_issues if i["level"] == "error"]
     if not nodes:
         status, reason = "failed", "no parts/steps could be extracted"

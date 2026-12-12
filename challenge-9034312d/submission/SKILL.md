@@ -205,7 +205,16 @@ pipeline edits the SVG in place and reports a before/after diff.
 ```
 
 Each op is recorded in `result.json.changelog`; the change set is in
-`result.json.diff` (`changed`/`added`/`removed`).
+`result.json.diff` (`changed`/`added`/`removed`). Notes:
+
+- `set_label` rebuilds the per-script `<tspan>`s (CJK/Latin keep their fonts),
+  never leaving a stale old label.
+- `set_edge` updates both the semantic type and the visual (colour, dash,
+  arrowhead/teehead; missing marker defs are added automatically).
+- `remove` cascades to edges attached to the removed node (recorded as
+  `remove_dependents`), so no dangling edge survives.
+- Unchanged objects stay byte-identical; the edited SVG is re-validated after
+  the edits (`stage: post_edit` in `result.json.checks`).
 
 ## 6. Style overrides (optional)
 

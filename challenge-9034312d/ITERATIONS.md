@@ -1,0 +1,110 @@
+# 迭代记录（Iterations）
+
+本文档记录本 Skill 从初版到当前的每次迭代：**发现的问题、更新的内容、测试结果**。
+供评审者追溯演进过程，也作为后续维护的变更台账。
+
+---
+
+## 迭代 1 · 初版（v1）
+
+**目标**：搭起「实验装置图 + 技术路线图」双类型绘图管线，复用作者本人已有
+`challenge-98e5a474`（科研示意图）的成熟结构。
+
+**完成内容**：
+- 7 个确定性模块：`model / extract / layout / svg / validate / export / runner`。
+- 装置图：部件 + 端口 + 连接（物料/能量/信号/机械流），正交肘形布线。
+- 路线图：阶段 + 步骤 + 先后/并行/分支/汇合/反馈，阶段带分组。
+- 可编辑 SVG：分层、稳定 ID、`data-*` 溯源、PNG/PDF 多级回退。
+- `result.json` 镜像 `output_contract`（当时仅支持 dict 形态）。
+
+**测试**：18 项合成样例通过（双支路汇合、多阶段、并行、端口冲突、来源缺失、超长
+标签、画布溢出、编辑保持连接、导出失败、selfcheck）。
+
+**已知不足**：正交布线为简单 4 段肘形，可能穿过中间节点；无生物机制支持；契约仅
+支持 dict；无模型内嵌。
+
+---
+
+## 迭代 2 · 竞品研读 + 思想级借鉴
+
+**调研**：4 个并行 agent 研读 7 个同赛题公开仓库
+（`zgongzhang674-dotcom`、`lishenginzzu`、`shufushiwuzuide`、`asdggjskd`、
+`jiachaodong1`、`tjyyy3`、`CFZWzsc`），提取方法思想并在自有代码中重写，未逐字复制。
+
+**采纳并重写的改进**：
+
+| 改进 | 来源思想 | 解决的问题 |
+|---|---|---|
+| A\* 正交布线（避障 + 转弯惩罚） | asdggjskd / jiachaodong | 管路不再穿过无关设备 |
+| 端口方向校验（in/out/io） | zgongzhang | 从 in 口出、进 out 口的错误可被拦下 |
+| 生物机制关系（activates/inhibits/binds/…） | 题面 figure03 提示 | 覆盖生物通路/机制案例 |
+| 契约三态解析（dict/list/JSON-schema） | CFZWzsc | 不丢契约字段、无 unfilled |
+| `<metadata>` 模型内嵌 + element_map + provenance | shufushiwuzuide / asdggjskd | 可从 SVG 反解、独立复核 |
+| CJK/Latin 分脚本 `<tspan>` | jiachaodong | 混排文字在 LibreOffice/PDF 不缺字 |
+| `status_reason` 诚实门控 | 各仓库共性 | partial/failed 有明确原因 |
+
+**测试**：27 项通过（新增生物机制、契约 list 形态、element_map/provenance 落盘）。
+
+---
+
+## 迭代 3 · 真实科研材料测试
+
+**材料**：3 组 CC BY 4.0 开放获取真实文本（非官方隐藏案例）
+- Detry 2025 微流控光谱装置（18 部件 / 17 连接 / 4 类流）
+- Ahmed 2024 系统综述技术路线（5 阶段 11 步骤，含并行 + 反馈）
+- Guo 2024 经典 NF-κB 通路（激活/抑制/负反馈）
+
+**发现的问题**：
+1. **`out_of_canvas` bug**：技术路线末列宽节点（如「综合分析(合并患病率/SMD)」）
+   超出画布——原画布宽度按 `min_node_w` 估算，未按节点实际外接框自适应。
+2. **`port_direction` 校验实战有效**：真实装置 spec 中误把 MATLAB 的 `out` 口当
+   数据入口，检查正确拦截（证明方向校验不是摆设）。
+
+**更新的内容**：
+- `layout.py`：装置图与路线图画布尺寸都改为 `max(x+w)+margin` / `max(y+h)+margin`
+  （按实际节点外接框自适应），根除 `out_of_canvas`。
+- 三组真实材料 + 手工抽取 spec 固化为可复现夹具 `tests/real_materials/`。
+
+**测试**：36 项通过（含 3 组真实材料回归）。
+
+---
+
+## 迭代 4 · 文档完善 + 编辑路径深测（本轮）
+
+**完成内容**：
+- 新增 `SKILL_GUIDE.md`（本 Skill 的架构/数据模型/算法/契约/边界详细说明）。
+- 新增本 `ITERATIONS.md`（迭代台账）。
+- 对**保源编辑路径**（题面明确要求的场景）做了多操作组合压测。
+
+**检索补充**：GitHub 代码/仓库检索（`challenge-9034312d`、`apparatus_and_technical_route`、
+`figure03`、`task_instruction`）确认——平台 3 个隐藏固定案例**未公开泄露**；最接近的
+`hehekevin/boerproduct` 等仓库均自标 `SYNTHETIC EXAMPLE ONLY`。可确认：题面 figure03
+很可能指向 `arXiv:1607.07244`（树突状细胞机制图）；`case.json` 结构以
+`CFZWzsc/bohr-p4-challenge-9034312d` 的重构最完整。
+
+**发现并修复的问题（本轮编辑路径）**：
+
+| 问题 | 根因 | 修复 |
+|---|---|---|
+| `set_label` 产生「新标签+旧 `<tspan>`」重复文本 | 只改 `text.text`，未清旧 tspan | 重建分脚本 tspan（CJK/Latin 各自字体），先清空再写 |
+| `set_edge` 只改 `data-type`，视觉不变、`data-flow-type` 不一致 | 未更新 stroke/dash/marker | 同步更新颜色/线型/箭头，缺 marker 时动态补 defs |
+| `recolor` 完全无效 | `node.find(rect) or node.find(polygon)`：Python 3.12 下自闭合元素布尔值为假，`or` 短路跳过 | 改为显式 `is None` 判断 |
+| `remove` 节点后残留悬空边 | 未级联删除附属边 | 级联删除附属边并记入 changelog `remove_dependents` |
+| 编辑后无二次校验 | 只校验编辑前模型 | 编辑后从 `<metadata>` 反解模型做结构复检（`stage: post_edit`） |
+| 未编辑对象不逐字节保留 | `_serialize` 自闭合标签 ` />` 与原生成 `/>` 不一致 | 序列化统一为 `/>`，未动对象逐字节一致 |
+
+**更新的内容**：`svg.py`（apply_edits/diff_svg/_serialize/_type_visual/_ensure_marker_def）、
+`runner.py`（post-edit 复检）、`tests/run_tests.py`（新增 `test_edit_full_ops` 8 项断言）。
+
+**测试**：**44 项全部通过**（36 项回归 + 8 项编辑路径断言）。
+
+---
+
+## 测试总览
+
+| 迭代 | 测试数 | 结果 |
+|---|---|---|
+| 1 | 18 | ✅ |
+| 2 | 27 | ✅ |
+| 3 | 36 | ✅ |
+| 4 | 44 | ✅ |

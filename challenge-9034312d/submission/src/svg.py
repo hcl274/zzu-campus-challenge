@@ -154,6 +154,47 @@ def _edge_visual(edge):
     return color, dash, marker
 
 
+def _type_visual(etype):
+    """Visual (color, dash, marker) implied by a bare edge type, for set_edge."""
+    if etype in FLOW_COLORS:
+        color = FLOW_COLORS[etype]
+        line = FLOW_TYPES_DASH.get(etype, "solid")
+        arrow = "arrow" if etype != "unspecified" else ""
+    elif etype in LINK_COLORS:
+        color = LINK_COLORS[etype]
+        line = {"parallel": "dashed", "feedback": "dashed", "depends_on": "dotted"}.get(etype, "solid")
+        arrow = "" if etype == "parallel" else "arrow"
+    elif etype in BIO_COLORS:
+        color = BIO_COLORS[etype]
+        line = "solid"
+        arrow = "tee" if etype == "inhibits" else (
+            "arrow" if etype in ("activates", "regulates", "translocates", "part_of", "contains") else "")
+    else:
+        color, line, arrow = "#555555", "solid", ""
+    dash = DASH.get(line, "")
+    key = color.replace("#", "")
+    marker = f"url(#arrowhead-{key})" if arrow == "arrow" else (
+        f"url(#teehead-{key})" if arrow == "tee" else "")
+    return color, dash, marker
+
+
+def _ensure_marker_def(root, color):
+    key = color.replace("#", "")
+    for el in root.iter(_tag("marker")):
+        if el.get("id") in (f"arrowhead-{key}", f"teehead-{key}"):
+            return
+    defs = root.find(_tag("defs"))
+    if defs is None:
+        defs = ET.Element(_tag("defs"))
+        root.insert(0, defs)
+    frag = _marker_defs([color]).replace("<defs>", "").replace("</defs>", "")
+    try:
+        for child in ET.fromstring("<defs xmlns=\"" + SVG_NS + "\">" + frag + "</defs>"):
+            defs.append(child)
+    except Exception:
+        pass
+
+
 def generate_svg(nodes, edges, positions, anchors, routes, canvas, style=None,
                  lanes=None, kind="route"):
     style = style or {}
@@ -351,12 +392,49 @@ def _parent_of(root, el):
 def _serialize(root):
     body = ET.tostring(root, encoding="unicode")
     body = body.replace("ns0:", "").replace(':ns0="http://www.w3.org/2000/svg"', ' xmlns="http://www.w3.org/2000/svg"')
+    # match the string-builder's self-closing style so untouched objects stay byte-identical
+    body = body.replace(" />", "/>")
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + body + "\n"
 
 
+def _read_model(root):
+    """Read the {kind, nodes, edges} model embedded in <metadata id="model-embed">."""
+    for el in root.iter(_tag("metadata")):
+        if el.get("id") == "model-embed" and el.text:
+            try:
+                m = json.loads(el.text)
+                if isinstance(m, dict) and "nodes" in m:
+                    return m
+            except Exception:
+                pass
+    return None
+
+
+def _write_model(root, model):
+    for el in root.iter(_tag("metadata")):
+        if el.get("id") == "model-embed":
+            el.text = json.dumps(model, ensure_ascii=False)
+            return
+
+
+def read_model(svg_text):
+    """Public helper: read the embedded {kind, nodes, edges} model from SVG text."""
+    try:
+        return _read_model(parse_svg(svg_text))
+    except Exception:
+        return None
+
+
 def apply_edits(svg_text, ops):
-    """Apply edit operations; returns (new_svg, changelog)."""
+    """Apply edit operations; returns (new_svg, changelog).
+
+    Edits mutate both the SVG DOM and the embedded model so the edited file stays
+    self-describing and re-derivable. ``remove`` cascades to edges attached to the
+    removed node (recorded as ``remove_dependents`` in the changelog).
+    """
     root = parse_svg(svg_text)
+    model = _read_model(root) or {"kind": None, "nodes": [], "edges": []}
+    nodes, edges = model.setdefault("nodes", []), model.setdefault("edges", [])
     changelog = []
     for op in ops:
         kind = op.get("op"); elid = op.get("id")
@@ -369,8 +447,20 @@ def apply_edits(svg_text, ops):
             rec["before"] = {"label": node.get("data-label")}
             new_label = str(op["label"])
             if text is not None:
-                text.text = new_label
+                # rebuild per-script tspans so CJK/Latin keep their own fonts
+                for child in list(text):
+                    text.remove(child)
+                text.text = ""
+                latin_font = text.get("font-family") or "sans-serif"
+                cjk_font = CJK_FONT
+                for run, cjk in _script_runs(new_label):
+                    tsp = ET.SubElement(text, _tag("tspan"),
+                                        {"font-family": cjk_font if cjk else latin_font})
+                    tsp.text = run
             node.set("data-label", new_label)
+            for n in nodes:
+                if n.get("id") == elid:
+                    n["label"] = new_label
             rec["after"] = {"label": new_label}
         elif kind == "move":
             if node is None:
@@ -384,7 +474,9 @@ def apply_edits(svg_text, ops):
         elif kind == "recolor":
             if node is None:
                 rec["status"] = "not_found"; changelog.append(rec); continue
-            shape = node.find(_tag("rect")) or node.find(_tag("polygon"))
+            shape = node.find(_tag("rect"))
+            if shape is None:
+                shape = node.find(_tag("polygon"))
             rec["before"] = {"fill": shape.get("fill") if shape is not None else None}
             if shape is not None:
                 if "fill" in op: shape.set("fill", op["fill"])
@@ -393,10 +485,31 @@ def apply_edits(svg_text, ops):
         elif kind == "set_edge":
             if node is None:
                 rec["status"] = "not_found"; changelog.append(rec); continue
-            path = node.find(_tag("path"))
             rec["before"] = {"type": node.get("data-type")}
-            node.set("data-type", str(op.get("type", node.get("data-type"))))
-            rec["after"] = {"type": node.get("data-type")}
+            new_type = str(op.get("type", node.get("data-type")))
+            node.set("data-type", new_type)
+            node.set("data-flow-type", str(op.get("flow_type", new_type)))
+            for e in edges:
+                if e.get("id") == elid:
+                    e["type"] = new_type
+                    e["flow_type"] = op.get("flow_type", new_type)
+            # update the visual so the line matches the new type (color/dash/marker)
+            color, dash, marker = _type_visual(new_type)
+            path = node.find(_tag("path"))
+            if path is None:
+                path = node.find(_tag("line"))
+            if path is not None:
+                path.set("stroke", color)
+                if dash:
+                    path.set("stroke-dasharray", dash)
+                elif "stroke-dasharray" in path.attrib:
+                    del path.attrib["stroke-dasharray"]
+                if marker:
+                    _ensure_marker_def(root, color)
+                    path.set("marker-end", marker)
+                elif "marker-end" in path.attrib:
+                    del path.attrib["marker-end"]
+            rec["after"] = {"type": new_type, "color": color}
         elif kind == "remove":
             if node is None:
                 rec["status"] = "not_found"; changelog.append(rec); continue
@@ -404,7 +517,20 @@ def apply_edits(svg_text, ops):
             rec["before"] = {"id": node.get("id")}
             if parent is not None:
                 parent.remove(node)
+            # cascade to attached edges (SVG + model), report them
+            dead_edges = [e.get("id") for e in edges
+                          if e.get("source") == elid or e.get("target") == elid]
+            for dead in dead_edges:
+                eel = _find_by_id(root, f"edge-{dead}")
+                if eel is not None:
+                    ep = _parent_of(root, eel)
+                    if ep is not None:
+                        ep.remove(eel)
+            edges[:] = [e for e in edges if e.get("id") not in dead_edges]
+            nodes[:] = [n for n in nodes if n.get("id") != elid]
             rec["after"] = None
+            if dead_edges:
+                rec["remove_dependents"] = dead_edges
         elif kind == "add_node":
             layers = [el for el in root.iter(_tag("g")) if el.get("id") == "layer-nodes"]
             if layers:
@@ -420,10 +546,14 @@ def apply_edits(svg_text, ops):
                                                     "font-size": "12", "fill": "#111111"})
                 t.text = op.get("label", op["id"])
                 layers[0].append(g)
+                nodes.append({"id": op["id"], "label": op.get("label", op["id"]),
+                              "category": op.get("category", "unit"),
+                              "sources": op.get("sources", [])})
                 rec["after"] = {"id": g.get("id")}
         else:
             rec["status"] = "unknown_op"
         changelog.append(rec)
+    _write_model(root, model)
     return _serialize(root), changelog
 
 
@@ -436,10 +566,16 @@ def diff_svg(before_text, after_text):
         inv = {}
         for el in root.iter(_tag("g")):
             if el.get("id"):
+                shape = el.find(_tag("rect"))
+                if shape is None:
+                    shape = el.find(_tag("polygon"))
                 inv[el.get("id")] = {
                     "transform": el.get("transform"),
                     "label": el.get("data-label"),
                     "type": el.get("data-type"),
+                    "flow_type": el.get("data-flow-type"),
+                    "fill": shape.get("fill") if shape is not None else None,
+                    "stroke": shape.get("stroke") if shape is not None else None,
                 }
         return inv
     a, b = inventory(before_text), inventory(after_text)
