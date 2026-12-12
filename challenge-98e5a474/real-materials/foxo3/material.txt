@@ -1,0 +1,11 @@
+The transcription factor FOXO3 activates transcription of the mitochondrial antioxidant enzyme SOD2 under conditions of oxidative stress.
+
+Under basal conditions AKT1 phosphorylates FOXO3 at Ser253, and this modification inhibits FOXO3 activity by promoting its export from the nucleus.
+
+SIRT1 deacetylates FOXO3 and thereby promotes its nuclear retention, which in turn enhances SOD2 transcription.
+
+FOXO3 contains a forkhead DNA-binding domain that is required for target gene activation.
+
+In the treated cohort, SOD2 activity reduced superoxide levels by 45% within 30 min of treatment, and the effect persisted for 24 h.
+
+The source does not report a direct physical interaction between SIRT1 and SOD2.

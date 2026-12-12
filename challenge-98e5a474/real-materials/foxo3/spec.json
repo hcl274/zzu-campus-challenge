@@ -1,0 +1,15 @@
+{"layout_type":"flow",
+ "entities":[
+  {"id":"foxo3","label":"FOXO3","category":"protein","attrs":{"site":"Ser253"},
+   "sources":[{"locator":"material.txt 第2行","quote":"The transcription factor FOXO3 activates transcription of the mitochondrial antioxidant enzyme SOD2"}]},
+  {"id":"sod2","label":"SOD2","category":"protein","attrs":{"effect":"reduces superoxide by 45% within 30 min; persists 24 h"},
+   "sources":[{"locator":"material.txt 第10行","quote":"SOD2 activity reduced superoxide levels by 45% within 30 min of treatment, and the effect persisted for 24 h"}]},
+  {"id":"akt1","label":"AKT1","category":"protein",
+   "sources":[{"locator":"material.txt 第4行","quote":"AKT1 phosphorylates FOXO3 at Ser253, and this modification inhibits FOXO3 activity"}]},
+  {"id":"sirt1","label":"SIRT1","category":"protein",
+   "sources":[{"locator":"material.txt 第6行","quote":"SIRT1 deacetylates FOXO3 and thereby promotes its nuclear retention"}]}],
+ "relations":[
+  {"id":"r1","source":"foxo3","target":"sod2","type":"activates","sources":[{"locator":"material.txt 第2行","quote":"FOXO3 activates transcription of the mitochondrial antioxidant enzyme SOD2"}]},
+  {"id":"r2","source":"akt1","target":"foxo3","type":"inhibits","sources":[{"locator":"material.txt 第4行","quote":"this modification inhibits FOXO3 activity by promoting its export from the nucleus"}]},
+  {"id":"r3","source":"sirt1","target":"foxo3","type":"activates","sources":[{"locator":"material.txt 第6行","quote":"SIRT1 deacetylates FOXO3 and thereby promotes its nuclear retention, which in turn enhances SOD2 transcription"}]}],
+ "materials":[{"type":"text","path":"real-materials/foxo3/material.txt"}]}

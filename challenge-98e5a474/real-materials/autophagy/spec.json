@@ -1,0 +1,19 @@
+{"layout_type":"flow",
+ "entities":[
+  {"id":"mtorc1","label":"mTORC1","category":"protein","sources":[{"locator":"material.txt 第3行","quote":"mTORC1 磷酸化 ULK1 并抑制 ULK1 复合物活性"}]},
+  {"id":"ampk","label":"AMPK","category":"protein","sources":[{"locator":"material.txt 第4行","quote":"AMPK 磷酸化 ULK1 并激活 ULK1 复合物"}]},
+  {"id":"ulk1","label":"ULK1","category":"protein","sources":[{"locator":"material.txt 第5行","quote":"活化的 ULK1 复合物磷酸化 VPS34 复合物"}]},
+  {"id":"vps34","label":"VPS34","category":"protein","sources":[{"locator":"material.txt 第6行","quote":"VPS34 复合物催化生成 PI3P"}]},
+  {"id":"pi3p","label":"PI3P","category":"metabolite","sources":[{"locator":"material.txt 第7行","quote":"PI3P 结合 WIPI2"}]},
+  {"id":"wipi2","label":"WIPI2","category":"protein","sources":[{"locator":"material.txt 第8行","quote":"WIPI2 招募 ATG16L1"}]},
+  {"id":"atg16l1","label":"ATG16L1","category":"protein","sources":[{"locator":"material.txt 第8行","quote":"ATG16L1 并促进 LC3 脂化"}]},
+  {"id":"lc3","label":"LC3-II","category":"protein","sources":[{"locator":"material.txt 第8行","quote":"LC3 脂化为 LC3-II"}]}],
+ "relations":[
+  {"id":"r1","source":"mtorc1","target":"ulk1","type":"inhibits","sources":[{"locator":"material.txt 第3行","quote":"mTORC1 磷酸化 ULK1 并抑制 ULK1 复合物活性"}]},
+  {"id":"r2","source":"ampk","target":"ulk1","type":"activates","sources":[{"locator":"material.txt 第4行","quote":"AMPK 磷酸化 ULK1 并激活 ULK1 复合物"}]},
+  {"id":"r3","source":"ulk1","target":"vps34","type":"activates","sources":[{"locator":"material.txt 第5行","quote":"ULK1 复合物磷酸化 VPS34 复合物并激活其 PI3K 活性"}]},
+  {"id":"r4","source":"vps34","target":"pi3p","type":"precedes","sources":[{"locator":"material.txt 第6行","quote":"VPS34 复合物催化生成 PI3P"}]},
+  {"id":"r5","source":"pi3p","target":"wipi2","type":"interacts","sources":[{"locator":"material.txt 第7行","quote":"PI3P 结合 WIPI2"}]},
+  {"id":"r6","source":"wipi2","target":"atg16l1","type":"interacts","sources":[{"locator":"material.txt 第8行","quote":"WIPI2 招募 ATG16L1"}]},
+  {"id":"r7","source":"atg16l1","target":"lc3","type":"activates","sources":[{"locator":"material.txt 第8行","quote":"促进 LC3 脂化为 LC3-II"}]}],
+ "materials":[{"type":"text","path":"real-materials/autophagy/material.txt"}]}

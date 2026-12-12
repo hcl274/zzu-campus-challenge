@@ -203,6 +203,48 @@ def source_check(entities, relations, material_text):
                      "material_chars": len(material_text)}
 
 
+def _number_tokens(s):
+    return set(re.findall(r"\d+(?:\.\d+)?(?:%|[eE][+-]?\d+)?", str(s)))
+
+
+def check_numeric_consistency(entities, material_text=""):
+    """Every number in a label/attr must also appear somewhere in the material."""
+    if not material_text:
+        return []
+    mat_num = _number_tokens(material_text)
+    issues = []
+    for e in entities:
+        label_num = _number_tokens(e.get("label", ""))
+        attr_num = set()
+        for v in (e.get("attrs") or {}).values():
+            attr_num |= _number_tokens(v)
+        for n in sorted(label_num | attr_num):
+            if mat_num and n not in mat_num:
+                issues.append({"level": "warning", "code": "numeric_not_in_quote",
+                               "msg": f"entity {e['id']}: number '{n}' not found in material"})
+    return issues
+
+
+_INHIBIT_WORDS = ("抑制", "阻断", "负调控", "下调", "inhibit", "suppress", "block",
+                  "repress", "reduce", "downregulat", "attenuat")
+_ACTIVATE_WORDS = ("激活", "促进", "正调控", "上调", "activate", "promote", "enhance",
+                   "induce", "stimulate", "upregulat")
+
+
+def check_relation_wording(relations):
+    """Flag a relation whose type contradicts the sign words in its own quote."""
+    issues = []
+    for r in relations:
+        q = " ".join(s.get("quote", "") for s in r.get("sources", [])).lower()
+        if r["type"] == "activates" and any(w in q for w in _INHIBIT_WORDS):
+            issues.append({"level": "warning", "code": "relation_type_wording_mismatch",
+                           "msg": f"relation {r['id']}: type 'activates' but quote contains inhibitory wording"})
+        if r["type"] == "inhibits" and any(w in q for w in _ACTIVATE_WORDS):
+            issues.append({"level": "warning", "code": "relation_type_wording_mismatch",
+                           "msg": f"relation {r['id']}: type 'inhibits' but quote contains activating wording"})
+    return issues
+
+
 def collect_sources(entities, relations):
     seen = set(); out = []
     for e in entities:
@@ -275,7 +317,7 @@ def map_case_status(status, entities):
     return "incomplete"
 
 
-def _run_chart(spec, case_id, output_contract, work_dir, out_dir):
+def _run_chart(spec, case_id, output_contract, work_dir, out_dir, input_dir="/input"):
     """Data-driven chart case: bar/line/scatter from series[].rows[]. """
     chart_spec = spec.get("chart") or {}
     svg_text = chart_mod.render_chart_svg(chart_spec)
@@ -302,8 +344,34 @@ def _run_chart(spec, case_id, output_contract, work_dir, out_dir):
             evidence.append({"claim": f"{m['series']}: x={m['x']} y={m['y']}",
                              "source": src.get("locator", ""), "quote": src.get("quote", ""),
                              "element_type": "data_mark", "element_id": m["element_id"]})
-    issues = [i for i in eye["issues"] if i["level"] in ("error", "warning")]
-    status = "success" if (png_ok and pdf_ok and not [i for i in issues if i["level"] == "error"]) else "partial"
+    # source re-anchoring for data rows
+    material_text, material_meta = read_materials(spec.get("materials"), input_dir)
+    norm_mat = _norm(material_text)
+    src_check_rows, quote_issues = [], []
+    for m in data_map:
+        src = m.get("source") or {}
+        q = src.get("quote", "")
+        anchored = bool(q) and _norm(q) in norm_mat
+        src_check_rows.append({"kind": "data_mark", "id": m["element_id"], "quote": q[:200],
+                               "anchored": anchored if q else None,
+                               "note": "verbatim quote found in material" if anchored else
+                                       ("empty quote" if not q else "quote NOT found in material")})
+        if material_text and anchored is False:
+            quote_issues.append({"level": "warning", "code": "quote_not_anchored",
+                                 "msg": f"data_mark {m['element_id']}: quote not found verbatim in material"})
+        # numeric consistency: every drawn y/err/n must appear in its quote
+        mark_nums = (_number_tokens(str(m["y"])) | _number_tokens(str(m.get("error")))
+                     | _number_tokens(str(m.get("n"))))
+        quote_nums = _number_tokens(q)
+        for nn in sorted(mark_nums):
+            if quote_nums and nn not in quote_nums:
+                quote_issues.append({"level": "warning", "code": "numeric_not_in_quote",
+                                     "msg": f"data_mark {m['element_id']}: number '{nn}' not found in quote"})
+    src_check_summary = {"anchored": sum(1 for r in src_check_rows if r["anchored"] is True),
+                         "total_quoted": sum(1 for r in src_check_rows if r["anchored"] is not None),
+                         "material_chars": len(material_text)}
+    issues = [i for i in eye["issues"] if i["level"] in ("error", "warning")] + quote_issues
+    status = "success" if (png_ok and pdf_ok and not issues) else "partial"
     verification = build_verification(issues, export_checks, eye)
     result = {
         "case_id": case_id, "status": status, "kind": "chart",
@@ -318,15 +386,23 @@ def _run_chart(spec, case_id, output_contract, work_dir, out_dir):
         "uncertainty": [], "files": {"svg": "figure.svg",
                                      "png": "figure.png" if png_ok else None,
                                      "pdf": "figure.pdf" if pdf_ok else None,
-                                     "data_map": "data_map.json"},
+                                     "data_map": "data_map.json",
+                                     "source_check": "source_check.json"},
         "checks": {"issues": issues, "summary": validate.summarize(issues), "figeye": eye},
         "exports": export_checks,
+        "export_attempts": [{"artifact": "png", "renderer": png_renderer, "ok": png_ok},
+                            {"artifact": "pdf", "renderer": pdf_renderer, "ok": pdf_ok}],
     }
     filled, unfilled = fill_output_contract(output_contract, result)
     result["output_contract"] = filled
     result["unfilled_output_contract"] = unfilled
-    result["contract_compliance"] = {"filled": filled, "unfilled": unfilled}
+    result["contract_compliance"] = [{"key": k, "filled": k not in unfilled, "value": v}
+                                     for k, v in filled.items()]
     write_json(data_map, os.path.join(out_dir, "data_map.json"))
+    write_json({"case_id": case_id, "rows": src_check_rows, "summary": src_check_summary},
+               os.path.join(out_dir, "source_check.json"))
+    write_json({"case_id": case_id, "files": material_meta},
+               os.path.join(out_dir, "materials.json"))
     write_json(result, os.path.join(out_dir, "result.json"))
     write_json(spec, os.path.join(work_dir, "spec.json"))
     return result
@@ -401,29 +477,44 @@ def run(spec, case_id, output_contract, work_dir, out_dir, input_dir="/input",
     os.makedirs(out_dir, exist_ok=True)
 
     # -- early safety draft: honest partial result.json before any heavy step --
-    draft = {"case_id": case_id, "status": "partial",
-             "note": "safety draft written before rendering; replaced by final result",
-             "files": {}, "output_contract": {}, "unfilled_output_contract": list(output_contract)}
+    draft = _envelope(case_id, "partial", "incomplete",
+                      note="safety draft written before rendering; replaced by final result",
+                      unfilled=list(output_contract))
     write_json(draft, os.path.join(out_dir, "result.json"))
 
     try:
         return _run_pipeline(spec, case_id, output_contract, work_dir, out_dir,
                              input_dir, style_extra, layout_type)
     except Exception as e:  # noqa: BLE001 — the harness must always get a result.json
-        failed = {"case_id": case_id, "status": "failed",
-                  "error": str(e), "error_type": type(e).__name__,
-                  "traceback": traceback.format_exc(limit=8),
-                  "files": {}, "output_contract": {},
-                  "unfilled_output_contract": list(output_contract)}
+        failed = _envelope(case_id, "failed", "failed",
+                           error=str(e), error_type=type(e).__name__,
+                           traceback=traceback.format_exc(limit=8),
+                           unfilled=list(output_contract))
         write_json(failed, os.path.join(out_dir, "result.json"))
         return failed
+
+
+def _envelope(case_id, status, case_status, **extra):
+    """Minimal schema-compliant result envelope (also used on failure)."""
+    env = {
+        "case_id": case_id, "status": status, "case_status": case_status,
+        "parse": {"status": "failed" if status == "failed" else "partial", "notes": []},
+        "artifact": {"editable_source": None, "exports": [], "preview": None},
+        "evidence": [], "verification": [], "change_log": [], "missing_information": [],
+        "uncertainty": [], "data_map": [], "visual_review": [],
+        "export_attempts": [], "contract_compliance": [], "output_contract": {},
+        "unfilled_output_contract": extra.get("unfilled", []),
+        "files": {},
+    }
+    env.update({k: v for k, v in extra.items() if k != "unfilled"})
+    return env
 
 
 def _run_pipeline(spec, case_id, output_contract, work_dir, out_dir, input_dir,
                   style_extra=None, layout_type=None):
     raw_entities = spec.get("entities", [])
     if spec.get("kind") == "chart" or (spec.get("chart") and not raw_entities):
-        return _run_chart(spec, case_id, output_contract, work_dir, out_dir)
+        return _run_chart(spec, case_id, output_contract, work_dir, out_dir, input_dir)
     raw_relations = spec.get("relations", [])
     raw_compartments = spec.get("compartments", [])
     entities, e_issues = extract.normalize_entities(raw_entities)
@@ -497,6 +588,12 @@ def _run_pipeline(spec, case_id, output_contract, work_dir, out_dir, input_dir,
                 rendered_pages[opath] = pages
     probe = build_probe(os.path.dirname(os.path.abspath(__file__)))
     visual_review = spec.get("visual_review") or []
+    # gate: if source figure pages were rendered but the agent has not actually
+    # viewed them, the case cannot be 'complete'
+    vr_issues = []
+    if rendered_pages and not visual_review:
+        vr_issues.append({"level": "warning", "code": "visual_review_missing",
+                          "msg": f"{len(rendered_pages)} source page(s) rendered but no visual_review recorded"})
 
     uncertainty = [{"entity": e["id"], "note": e["uncertainty"]}
                    for e in entities if e.get("uncertainty")]
@@ -516,7 +613,10 @@ def _run_pipeline(spec, case_id, output_contract, work_dir, out_dir, input_dir,
                                  "msg": "no source quote re-anchored into material; verify all evidence"})
 
     all_issues = (e_issues + r_issues + c_issues + diag_issues + svg_issues
-                  + eye["issues"] + contradictions_to_issues(contradictions) + quote_issues)
+                  + eye["issues"] + contradictions_to_issues(contradictions) + quote_issues
+                  + check_numeric_consistency(entities, material_text)
+                  + check_relation_wording(relations)
+                  + vr_issues)
     errors = [i for i in all_issues if i["level"] == "error"]
     if not entities:
         status = "failed"
@@ -572,6 +672,8 @@ def _run_pipeline(spec, case_id, output_contract, work_dir, out_dir, input_dir,
                    "contradictions": contradictions, "layout_warnings": layout_warns,
                    "figeye": eye},
         "exports": export_checks,
+        "export_attempts": [{"artifact": "png", "renderer": png_renderer, "ok": png_ok},
+                            {"artifact": "pdf", "renderer": pdf_renderer, "ok": pdf_ok}],
         "changelog": changelog,
         "diff": diff,
         "uncertainty": uncertainty,
@@ -585,7 +687,8 @@ def _run_pipeline(spec, case_id, output_contract, work_dir, out_dir, input_dir,
     filled, unfilled = fill_output_contract(output_contract, result)
     result["output_contract"] = filled
     result["unfilled_output_contract"] = unfilled
-    result["contract_compliance"] = {"filled": filled, "unfilled": unfilled}
+    result["contract_compliance"] = [{"key": k, "filled": k not in unfilled, "value": v}
+                                     for k, v in filled.items()]
 
     # write the supporting JSON files
     write_json(provenance, os.path.join(out_dir, "provenance.json"))

@@ -1,0 +1,109 @@
+# Skill 详细说明与迭代记录（challenge-98e5a474）
+
+> 本文档记录本 Skill 的完整设计与历次迭代中发现的缺陷、更新内容。**不含任何评测分数。**
+
+---
+
+## 1. Skill 概览
+
+- **题目**：科研示意图生成与编辑（challenge-98e5a474，工单 `editable_relationship_schematic`）
+- **定位**：从真实科研材料（论文文本 / 数据表 / 已有 SVG）生成或编辑**可追溯、可编辑**的科学示意图，并导出真实 PNG/PDF。
+- **分工原则**：语义判断由调用 Agent 完成；材料索引、证据回查、确定性布局、数据映射、保源编辑、导出与状态判定由确定性 Python 代码完成。运行期不调用外部 API。
+
+## 2. 目录结构（提交包 `submission/`）
+
+```
+SKILL.md              # Skill 本体（frontmatter + 工作流 + 失败处理 + 终检）
+GITHUB_URL.txt        # 公开作品链接 + 相对路径
+src/
+├── model.py          # 实体/关系/区室/来源数据模型（12 种关系语义）
+├── extract.py        # 抽取归一化 + 区室归一化 + 矛盾/缺证检测 + 类型校验
+├── layout.py         # 确定性布局：flow/hierarchy/concept/grid/区室 + DFS 反馈环
+├── svg.py            # 可编辑分层 SVG（嵌套容器/反馈曲线/T-bar）+ 局部编辑 + diff
+├── chart.py          # 数据驱动图表：bar/line/scatter + data_map
+├── validate.py       # 科学一致性 / 图面几何 / SVG 结构检查
+├── export.py         # SVG→PNG/PDF 多级回退渲染（300 DPI）+ 校验
+├── figeye.py         # 渲染级几何质检（PNG 空白/裁边/墨迹/DPI、PDF 文本层/边界）
+└── runner.py         # 编排入口：基线结果骨架 + 安全草稿 + PDF 源页渲染 + 溯源重锚定
+```
+
+## 3. 核心数据流
+
+```
+/input/case.json + task.md + 材料
+  → Agent 读材料、写 /app/work/spec.json（entities/relations/compartments/chart，逐元素逐字 quote）
+  → runner：抽取归一化 → 布局 → 分层可编辑 SVG → PNG/PDF(300DPI) → 几何/渲染质检
+  → 证据重锚定(source_check) + 数值一致性 + 关系措辞核验
+  → /app/output/figure.svg|png|pdf + result.json + provenance/preflight/source_check/materials/probe(+chart data_map)
+```
+
+## 4. 结果契约（result.json 基线骨架）
+
+- `case_id`
+- `parse.status`（`ok|partial|failed`）：仅描述**输入解析**
+- `case_status`（`complete|incomplete|blocked|failed`）：描述**任务完成**
+- `artifact{editable_source, exports[], preview}`
+- `evidence[{claim, source, quote, element_id}]`：逐元素证据
+- `verification[{check, result, detail}]`：逐项检查
+- `change_log[]`、`missing_information[]`、`uncertainty[]`
+- 可选 `visual_review[]`、`data_map[]`、`export_attempts[]`、`contract_compliance[]`
+- 每个原始 `output_contract` 键原样镜像到根（含 `{"type":"string|array"}` 描述符形式）
+
+## 5. 关键能力
+
+- **关系语义**：激活（箭头）、抑制（T-bar）、结合（无端）、转化/时序（箭头）、包含→嵌套容器框、反馈→DFS 回边检测 + 虚线回环。
+- **证据重锚定**：每条 quote 做 Unicode 归一化 + 空白折叠后在材料中逐字检索；未命中 → `quote_not_anchored`。
+- **数值一致性**：实体 label/attrs、图表 x/y/err/n 中的数字必须出现在材料中，否则 `numeric_not_in_quote`。
+- **关系措辞核验**：关系 type 与其 quote 中的谓词措辞（抑制/激活）矛盾 → `relation_type_wording_mismatch`。
+- **渲染级质检（fig-eye）**：PNG 空白/边缘裁切/墨迹密度/DPI；PDF 页数/可检索文本层/边界越界/空白栅格。
+- **导出回退链**：cairosvg → rsvg-convert → inkscape → LibreOffice(+poppler/gs) → matplotlib；渲染器缺失不造假。
+- **安全草稿**：渲染前先写 `status=partial` 的基线 envelope；任何异常都落 `status=failed` 的合规 envelope（绝不空手）。
+
+---
+
+## 6. 迭代记录
+
+### 迭代 1：初版搭建
+- **内容**：建立 entities/relations → 确定性布局 → 分层可编辑 SVG → PNG/PDF → result.json 的完整管线；12 种关系语义；多渲染器回退；局部编辑 + diff。
+- **问题/发现**：初版 `contains/part_of` 画成边（不符合"包含=容器"语法）；无反馈环；输出命名不统一。
+
+### 迭代 2：多智能体健壮性测试（5 个并行子代理）
+- **发现的问题**：
+  - 崩溃：非字符串 `label`、非数字 `font_size`、空区室成员、编辑 op 缺 `label`、`inspect_png` 返回类型不一致、非法 spec.json 未捕获。
+  - "安全草稿"残留掩盖崩溃（下游误判 partial 成功）。
+  - flow 布局把环上节点塌缩到同一列 → 反馈环检测不可达、竖直回边穿中间节点。
+  - 自环画成零长度线段并误报双向因果矛盾。
+  - 长标签节点越出画布（flow 宽度用常量）。
+  - 未锚定引用不影响 status；契约 `exports` 键撞内部字段、未知键假阳性回填。
+  - LibreOffice 并发锁竞争导致渲染抖动；matplotlib 回退丢区室/中文。
+- **更新**：顶层 try/except + 失败 envelope；类型强转与列表校验；DFS 回边检测 + 反馈弧向下绕行 + 画布预留；自环弧形 + 矛盾检测跳过自环；列宽自适应；`quote_not_anchored` 接入 status；契约显式语义映射；`-env:UserInstallation` 隔离；matplotlib 补区室 + CJK 字体栈。
+
+### 迭代 3：扩大同题检索 + 结果契约对齐
+- **方法**：GitHub 仓库/代码检索新增 12 个同题仓库，派 3 个并行子代理深度比对。
+- **发现**：多个"审计版"方案结果骨架收敛为同一基线字段集（`parse.status`/`case_status`/`artifact`/`evidence`/`verification`/`change_log`/`missing_information`/`uncertainty`）；确认存在 **chart** 与 **edit** 两类案例；确认 **PDF 源图必须实际查看后记录 `visual_review`** 的硬要求。
+- **更新**：result.json 对齐基线骨架；新增 `chart.py`（bar/line/scatter + data_map）；PDF 源页渲染（`pdftoppm`→`materials.json.rendered_pages`）+ `probe.json` + `visual_review[]` 字段。
+
+### 迭代 4：真实材料端到端 + 对抗测试
+- **材料**：自噬（中文）、昼夜节律负反馈（区室+反馈环）、UPR 三分支（中文）、FOXO3 抗氧化（英文+数值事实+证据边界）、数据表（CSV 柱图）。全部 100% 逐字锚定。
+- **发现的问题**：
+  - 反馈环检测依赖几何 x 位置，区室内竖直回边漏判 → 改为 **DFS 回边检测**（语义正确、与布局无关）。
+  - chart 路径缺 `source_check.json`（数据行未做溯源重锚定）→ 补上。
+  - 对抗注入发现两类高危漏检：**数值篡改**（attrs/图表 y 值与材料不符）、**关系类型与措辞矛盾**（type=activates 但 quote 说"抑制"）→ 新增 `numeric_not_in_quote` 与 `relation_type_wording_mismatch` 检查。
+  - `contract_compliance` 应为数组而非对象；`export_attempts` 缺失；失败/草稿路径不含基线 envelope → 修正。
+  - `visual_review` 无门控（未看图也能 complete）→ 有源页但无 visual_review 时记 `visual_review_missing` 并降 incomplete。
+  - 数值一致性误报（跨关系 quote 中的数值被误判）→ 改为对照**全材料文本**而非仅自身 quote。
+  - 措辞词表误报（"phosphoryl" 被当激活词）→ 收紧为无歧义词表。
+- **更新**：上述全部修复，5 个真实材料 + 5 个合成基线 + 3 个对抗注入全部通过（对抗注入均被正确降为 partial）。
+
+---
+
+## 7. 已知边界与待办
+
+- edit 案例当前为**结构级保源 + 逐元素语义 diff**（ElementTree 重序列化），非字节级 patch；对"未改动层字节逐字不变"的极端核验尚未满足。
+- `visual_review` 目前是"记录字段 + 缺失门控"，尚未升级为"凡图注来源关系必须存在对应 `visual_review.findings`"的机检。
+- 契约别名集可继续扩充（如 `source_register`/`edit_operations`/`export_plan` 等方言）。
+- 图元级 `data_map` 双向回读（从 SVG 反查每个 mark 的 data-source 与 data_map 一致性）尚未实现。
+
+## 8. 许可证与来源声明
+
+本 Skill 的 `src/*.py` 与 `SKILL.md` 均为独立原创实现。开发中参考了多个公开同题仓库（详见 `ANALYSIS.md` / `RESEARCH.md`）的**接口约定与设计思想**，未复制任何代码或文案；其中仅 `Alita-xky/bohrium-efficiency-skills`、`bohrium-manager/zzu-bohrium-relationship-schematic` 为真实 MIT 许可，其余多数无 LICENSE，均未搬运其代码。运行时调用的第三方渲染器（cairosvg/rsvg/inkscape/LibreOffice/poppler/ghostscript/matplotlib/Pillow）遵循各自许可证，本 Skill 仅调用、不分发。

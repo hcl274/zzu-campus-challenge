@@ -1,0 +1,13 @@
+{"layout_type":"flow",
+ "compartments":[
+   {"id":"nucleus","label":"细胞核","members":["clock_bmal1","per2_cry1"]},
+   {"id":"cytoplasm","label":"细胞质","members":["per2_cyto"]}],
+ "entities":[
+  {"id":"clock_bmal1","label":"CLOCK/BMAL1","category":"protein","compartment":"nucleus","sources":[{"locator":"material.txt 第2行","quote":"CLOCK/BMAL1 异二聚体结合 E-box 并激活 PER2 与 CRY1 的转录"}]},
+  {"id":"per2_cyto","label":"PER2/CRY1","category":"protein","compartment":"cytoplasm","sources":[{"locator":"material.txt 第3行","quote":"新合成的 PER2 与 CRY1 形成 PER2–CRY1 复合物"}]},
+  {"id":"per2_cry1","label":"PER2–CRY1","category":"protein","compartment":"nucleus","sources":[{"locator":"material.txt 第4行","quote":"PER2–CRY1 复合物进入细胞核并抑制 CLOCK/BMAL1 的转录活性，构成负反馈环"}]}],
+ "relations":[
+  {"id":"r1","source":"clock_bmal1","target":"per2_cyto","type":"activates","sources":[{"locator":"material.txt 第2行","quote":"CLOCK/BMAL1 异二聚体结合 E-box 并激活 PER2 与 CRY1 的转录"}]},
+  {"id":"r2","source":"per2_cyto","target":"per2_cry1","type":"precedes","sources":[{"locator":"material.txt 第3行","quote":"新合成的 PER2 与 CRY1 形成 PER2–CRY1 复合物"}]},
+  {"id":"r3","source":"per2_cry1","target":"clock_bmal1","type":"inhibits","sources":[{"locator":"material.txt 第4行","quote":"PER2–CRY1 复合物进入细胞核并抑制 CLOCK/BMAL1 的转录活性，构成负反馈环"}]}],
+ "materials":[{"type":"text","path":"real-materials/circadian/material.txt"}]}

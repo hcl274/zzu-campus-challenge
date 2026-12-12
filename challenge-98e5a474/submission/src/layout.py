@@ -379,11 +379,7 @@ def layout_diagram(entities, relations, style=None, layout_type=None, compartmen
         else:
             positions, width, height, warns = _concept_layout(entities, relations, s)
     positions = _resolve_overlaps(entities, positions, s)
-    if layout_type in ("flow", "compartments"):
-        _mark_feedback(relations, positions)
-    else:
-        for r in relations:
-            r["feedback"] = False
+    _mark_feedback(relations, positions)
     # reserve bottom clearance for feedback arcs (drawn below the nodes)
     if any(r.get("feedback") for r in relations):
         height += 70
@@ -396,14 +392,35 @@ def layout_diagram(entities, relations, style=None, layout_type=None, compartmen
 
 
 def _mark_feedback(relations, positions):
-    """Flag a directed edge whose source is visually to the right of (or below)
-    its target as a feedback edge -> dashed curved loop when drawn."""
+    """Flag back-edges (directed cycle members) as feedback edges.
+
+    Uses DFS back-edge detection on the *directed relation graph*, so it is
+    semantically correct and layout-independent (works for flow, compartments,
+    and cycles inside a container). A relation whose target is still on the
+    DFS recursion stack closes a cycle.
+    """
     for r in relations:
         r["feedback"] = False
-        if r["type"] in ("causes", "precedes", "activates", "inhibits", "regulates", "follows"):
-            s, t = positions.get(r["source"]), positions.get(r["target"])
-            if s and t:
-                sx, sy = s[0] + s[2] / 2, s[1] + s[3] / 2
-                tx, ty = t[0] + t[2] / 2, t[1] + t[3] / 2
-                if (sx - tx) > 8:   # source clearly to the right of target
-                    r["feedback"] = True
+    adj = {}
+    ids = set()
+    for r in relations:
+        adj.setdefault(r["source"], []).append(r["target"])
+        ids.add(r["source"]); ids.add(r["target"])
+    state = {}
+    back = set()
+
+    def dfs(u):
+        state[u] = 1
+        for v in adj.get(u, []):
+            if state.get(v, 0) == 0:
+                dfs(v)
+            elif state.get(v, 0) == 1:
+                back.add((u, v))
+        state[u] = 2
+
+    for e in sorted(ids):
+        if state.get(e, 0) == 0:
+            dfs(e)
+    for r in relations:
+        if (r["source"], r["target"]) in back:
+            r["feedback"] = True

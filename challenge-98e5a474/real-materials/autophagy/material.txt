@@ -1,0 +1,6 @@
+营养充足时，mTORC1 磷酸化 ULK1 并抑制 ULK1 复合物活性。
+能量应激时，AMPK 磷酸化 ULK1 并激活 ULK1 复合物。
+活化的 ULK1 复合物磷酸化 VPS34 复合物并激活其 PI3K 活性。
+VPS34 复合物催化生成 PI3P。
+PI3P 结合 WIPI2。
+WIPI2 招募 ATG16L1 并促进 LC3 脂化为 LC3-II。

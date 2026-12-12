@@ -1,0 +1,8 @@
+未折叠蛋白在内质网腔积累形成内质网应激。
+内质网应激激活 PERK、ATF6 与 IRE1 三个感受器。
+PERK 磷酸化 eIF2α 并促进 ATF4 的翻译。
+ATF4 激活 CHOP 的转录。
+CHOP 促进细胞凋亡。
+ATF6 促进分子伴侣的转录。
+IRE1 剪接 XBP1 mRNA 生成 XBP1s。
+XBP1s 促进分子伴侣的转录。

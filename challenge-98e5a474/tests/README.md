@@ -22,3 +22,16 @@ python3 submission/src/runner.py --spec tests/spec_chart_bar.json --work /tmp/w3
 `data_map.json`。`result.json` 含基线字段 `parse.status`/`case_status`/
 `artifact`/`evidence`/`verification`/`change_log`/`missing_information`/
 `uncertainty`，且 `checks.figeye.summary` 含渲染级质检结果。
+
+## 真实材料测试（real-materials/）
+
+用真实科学通路材料（自噬/昼夜节律/UPR/FOXO3/数据表）做端到端测试，spec 中的
+quote 均为材料逐字摘录，验证 100% 溯源锚定、反馈环/区室/图表正确性。
+
+```bash
+cd challenge-98e5a474
+for t in autophagy circadian upr foxo3 chart; do
+  python3 submission/src/runner.py --spec real-materials/$t/spec.json \
+    --input "$(pwd)" --work /tmp/rm_$t --out /tmp/rmo_$t
+done
+```

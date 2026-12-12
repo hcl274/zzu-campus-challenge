@@ -1,0 +1,5 @@
+{"kind":"chart","chart":{"type":"bar","title":"SOD2 activity","x_label":"Group","y_label":"Value",
+ "series":[{"name":"SOD2 activity","rows":[
+   {"x":"Control","y":10.0,"err":0.8,"n":3,"source":{"locator":"data.csv 第2行","quote":"Control,10.0,0.8,3"}},
+   {"x":"Treated","y":14.0,"err":1.1,"n":3,"source":{"locator":"data.csv 第3行","quote":"Treated,14.0,1.1,3"}}]}]},
+ "materials":[{"type":"text","path":"real-materials/chart/data.csv"}]}

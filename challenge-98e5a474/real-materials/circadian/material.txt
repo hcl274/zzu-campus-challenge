@@ -1,0 +1,3 @@
+在视交叉上核中，CLOCK/BMAL1 异二聚体结合 E-box 并激活 PER2 与 CRY1 的转录。
+新合成的 PER2 与 CRY1 形成 PER2–CRY1 复合物。
+PER2–CRY1 复合物进入细胞核并抑制 CLOCK/BMAL1 的转录活性，构成负反馈环。
