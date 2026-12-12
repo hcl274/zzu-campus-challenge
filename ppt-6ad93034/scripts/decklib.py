@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import hashlib
 import copy
+import io
 import json
+import math
 import os
 import re
 import shutil
@@ -44,6 +46,7 @@ NS = {
     "a14": "http://schemas.microsoft.com/office/drawing/2010/main",
     "p14": "http://schemas.microsoft.com/office/powerpoint/2010/main",
     "xdr": "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing",
+    "s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
 }
 
 for _prefix, _uri in NS.items():
@@ -116,11 +119,23 @@ def read_zip(path) -> dict:
         return {n: zf.read(n) for n in zf.namelist()}
 
 
+def _zip_parts_bytes(parts: dict) -> bytes:
+    """把 parts 压成字节(用于内嵌 xlsx 等子包), 确定性输出。"""
+    bio = io.BytesIO()
+    with zipfile.ZipFile(bio, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        for n in sorted(parts):
+            zi = zipfile.ZipInfo(n, date_time=FIXED_TS)
+            zi.compress_type = zipfile.ZIP_DEFLATED
+            zi.external_attr = 0o644 << 16
+            zf.writestr(zi, parts[n])
+    return bio.getvalue()
+
+
 def write_zip(path, parts: dict, sort: bool = True) -> None:
-    """把 parts 写成确定性 zip(固定时间戳, 可选排序)。"""
+    """把 parts 写成确定性 zip(固定时间戳 + 固定压缩级别, 可选排序)。"""
     tmp = path + ".tmp"
     names = sorted(parts.keys()) if sort else list(parts.keys())
-    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         for n in names:
             zi = zipfile.ZipInfo(n, date_time=FIXED_TS)
             zi.compress_type = zipfile.ZIP_DEFLATED
@@ -478,7 +493,13 @@ class Deck:
 
     # ---------------- content types ----------------
     def _ensure_content_type_override(self, partname: str, ctype: str):
-        """字符串级插入, 保持原始默认命名空间(soffice 对 ct: 前缀不兼容)。"""
+        """字符串级插入, 保持原始默认命名空间(soffice 对 ct: 前缀不兼容)。
+
+        OPC 要求 PartName 以 "/" 开头; 这里统一规范化, 避免无斜杠覆盖被
+        python-pptx/严格 OPC 解析器判为无内容类型。
+        """
+        if not partname.startswith("/"):
+            partname = "/" + partname
         data = self.parts["[Content_Types].xml"].decode("utf-8")
         if 'PartName="%s"' % partname in data:
             return
@@ -768,6 +789,43 @@ class Deck:
         self.set_part(part, tostring(root))
         return shape_id
 
+    def add_chart(self, idx: int, categories, series, x: int, y: int, cx: int, cy: int,
+                  kind="column", name=None, source_note="", number_format="0.00") -> str:
+        """插入原生可编辑图表(c:chart + 内嵌 xlsx), 返回新 shape_id。
+
+        series = [{"name": str, "values": [num,...]}], 长度与 categories 一致。
+        数据来自真实材料; 缺失时不画假图(调用方应改占位或如实说明)。
+        """
+        part = self.slide_part(idx)
+        rels_name = self.slide_rels_name(part)
+        rels = self.slide_rels(part)
+        used = {int(k[3:]) for k in rels if k.startswith("rId") and k[3:].isdigit()}
+        rid = "rId%d" % (max(used, default=0) + 1)
+        n = 1
+        while "ppt/charts/chart%d.xml" % n in self.parts:
+            n += 1
+        chart_part = "ppt/charts/chart%d.xml" % n
+        xlsx_part = "ppt/embeddings/Microsoft_Excel_Worksheet%d.xlsx" % n
+        chart_bytes = build_chart_part(categories, series, kind=kind, number_format=number_format)
+        xlsx_bytes = _zip_parts_bytes(build_chart_xlsx(categories, series, source_note=source_note))
+        self.set_part(chart_part, chart_bytes)
+        self.set_part(xlsx_part, xlsx_bytes)
+        self.set_part("ppt/charts/_rels/chart%d.xml.rels" % n,
+                      build_rels_xml({"rId1": ("http://schemas.openxmlformats.org/officeDocument/2006/relationships/package",
+                                               "../embeddings/%s" % xlsx_part.split("/")[-1])}))
+        rels[rid] = ("http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart",
+                     "../charts/chart%d.xml" % n)
+        self.set_part(rels_name, build_rels_xml(rels))
+        self._ensure_content_type_override(chart_part, "application/vnd.openxmlformats-officedocument.drawingml.chart+xml")
+        self._ensure_content_type_override(xlsx_part, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        root = parse_xml(self.parts[part])
+        spTree = root.find(f"{q('p:cSld')}/{q('p:spTree')}")
+        shape_id = str(self._next_shape_id(spTree))
+        gf = make_chart_graphic_frame(shape_id, name or "Chart %s" % shape_id, x, y, cx, cy, rid)
+        spTree.append(gf)
+        self.set_part(part, tostring(root))
+        return shape_id
+
     # ---------------- 页面操作 ----------------
     def _master_ph_types(self) -> dict:
         """母版占位符 idx -> type 映射(版式 ph 缺 type 时用母版推断)。"""
@@ -895,6 +953,8 @@ class Deck:
         return tostring(new_root)
 
     def _remove_content_type_override(self, partname: str):
+        if not partname.startswith("/"):
+            partname = "/" + partname
         data = self.parts["[Content_Types].xml"].decode("utf-8")
         m = re.search(r'<Override PartName="%s"[^>]*/>' % re.escape(partname), data)
         if m:
@@ -1095,6 +1155,327 @@ def check_overflow(deck_path, render_report, tolerance_pt=6.0) -> list:
     return issues
 
 
+def estimate_overflow_report(d) -> list:
+    """逐页逐形状做无渲染文本高度估算, 返回疑似溢出的形状。"""
+    issues = []
+    for i in range(len(d.slide_order)):
+        for sh in d.inspect_slide(i).get("shapes", []):
+            if not sh.get("text"):
+                continue
+            geo = sh.get("geometry") or {}
+            cx, cy = geo.get("cx"), geo.get("cy")
+            if not cx or not cy:
+                continue
+            ph_type = (sh.get("placeholder") or {}).get("type")
+            base = 32.0 if ph_type in ("title", "ctrTitle") else 18.0
+            paras = sh["text"].split("\n")
+            est = measure_text(geo, paras, base_font_pt=base)
+            if est["overflow"]:
+                issues.append({"page": i, "shape_id": sh.get("shape_id"), "name": sh.get("name"),
+                               "kind": "estimated_text_overflow",
+                               "need_pt": round(est["need_pt"], 1),
+                               "have_pt": round(cy / 914400 * 72, 1),
+                               "suggest_pt": suggest_font_pt(geo, paras, base_font_pt=base)["font_pt"]})
+    return issues
+
+
+# ----------------------------------------------------------------------------
+# 文本溢出估算(无渲染布局预检)
+# ----------------------------------------------------------------------------
+def _char_width_units(ch: str) -> float:
+    """字符相对字号宽度: CJK≈1.0, 半角西文/数字≈0.52(阈值 0x2E7F)。"""
+    return 1.0 if ord(ch) > 0x2E7F else 0.52
+
+
+def _box_emu(box) -> tuple:
+    """兼容 {x,y,cx,cy} dict 或 (x,y,cx,cy) 元组 -> (x,y,cx,cy)。"""
+    if isinstance(box, dict):
+        return (box.get("x") or 0, box.get("y") or 0, box.get("cx") or 0, box.get("cy") or 0)
+    return tuple(box)
+
+
+def measure_text(box, paragraphs, base_font_pt=18.0, line_spacing=1.2) -> dict:
+    """无渲染高度估算。paragraphs 为 str 或 {text,lvl,sz}。判据: 需求高度 > 框高 98% 即溢出。"""
+    x, y, cx, cy = _box_emu(box)
+    if not cx or not cy:
+        return {"need_emu": 0, "have_emu": 0, "need_pt": 0.0, "overflow": False}
+    box_w_in = cx / 914400
+    box_h_in = cy / 914400
+    total_h_pt = 0.0
+    for para in paragraphs:
+        if isinstance(para, str):
+            text, lvl, sz = para, 0, None
+        else:
+            text = para.get("text", "")
+            lvl = para.get("lvl", 0)
+            sz = para.get("sz")
+        fs = float(sz) if sz else base_font_pt * (1.0 - 0.08 * int(lvl or 0))
+        cpl = max(1, int(box_w_in * 72 / fs))
+        lines = 0
+        for seg in str(text).split("\n"):
+            w = sum(_char_width_units(c) for c in seg)
+            lines += max(1, math.ceil(w / cpl))
+        total_h_pt += lines * fs * line_spacing + 4.0
+    need_in = total_h_pt / 72.0
+    return {"need_emu": int(need_in * 914400), "have_emu": cy, "need_pt": total_h_pt,
+            "overflow": need_in > box_h_in * 0.98}
+
+
+MIN_READABLE_BODY_PT = 14.0
+
+
+def suggest_font_pt(box, paragraphs, base_font_pt=18.0, line_spacing=1.2, floor_pt=MIN_READABLE_BODY_PT) -> dict:
+    """二分求「不溢出的最大整数字号」; 无可行解返回 floor 并标 overflow(应改文案而非硬缩)。"""
+    if not _box_emu(box)[2] or not _box_emu(box)[3]:
+        return {"font_pt": base_font_pt, "fits": True, "overflow": False}
+
+    def fits(fs):
+        return not measure_text(box, paragraphs, base_font_pt=fs, line_spacing=line_spacing)["overflow"]
+
+    if fits(base_font_pt):
+        return {"font_pt": base_font_pt, "fits": True, "overflow": False}
+    lo, hi, best = floor_pt, base_font_pt, floor_pt
+    for _ in range(30):
+        mid = (lo + hi) / 2.0
+        if fits(mid):
+            best, lo = mid, mid
+        else:
+            hi = mid
+    best = round(best)
+    return {"font_pt": best, "fits": fits(best), "overflow": not fits(best), "floor_pt": floor_pt}
+
+
+# ----------------------------------------------------------------------------
+# 受保护 token 守卫(数字/图号/表号/式号不得在编辑中无依据地增删)
+# ----------------------------------------------------------------------------
+PROTECTED_TOKEN_RE = re.compile(
+    r"(?:"
+    r"(?:Fig(?:ure)?\.?|Table|Tab\.?|Eq(?:uation)?\.?|图|表|式)\s*\d+[A-Za-z]?"
+    r"|\b\d+(?:\.\d+)?%"
+    r"|\b\d+\.\d+\b"
+    r"|\b\d{2,}\b"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def extract_protected_tokens(text: str) -> list:
+    return sorted({re.sub(r"\s+", " ", m.group(0).strip()) for m in PROTECTED_TOKEN_RE.finditer(text or "")})
+
+
+def guard_protected_tokens(before_text: str, after_text: str) -> dict:
+    """返回审计 dict(不抛错, 由调用方决定升级为 warning/block)。"""
+    before = set(extract_protected_tokens(before_text))
+    after = set(extract_protected_tokens(after_text))
+    removed = sorted(before - after)
+    added = sorted(after - before)
+    return {"tokens_changed": bool(removed or added), "removed_tokens": removed, "added_tokens": added}
+
+
+# ----------------------------------------------------------------------------
+# 原生可编辑图表(c:chart + 内嵌 xlsx + cache)
+# ----------------------------------------------------------------------------
+def _xml_esc(s: str) -> str:
+    return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+def _colname(n: int) -> str:
+    out = ""
+    while n:
+        n, r = divmod(n - 1, 26)
+        out = chr(65 + r) + out
+    return out
+
+
+def build_chart_xlsx(categories, series, source_note="") -> dict:
+    """内嵌 xlsx 五部件(字符串构建, 默认命名空间, 与 chart 公式引用一致)。"""
+    n = len(categories)
+    header = ["Category"] + [s["name"] for s in series]
+    rows = ([header] +
+            [[c] + [s["values"][i] for s in series] for i, c in enumerate(categories)] +
+            [[], ["Source", source_note]])
+    sd = []
+    for ri, row in enumerate(rows, 1):
+        cells = []
+        for ci, v in enumerate(row, 1):
+            ref = "%s%d" % (_colname(ci), ri)
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                cells.append('<c r="%s"><v>%s</v></c>' % (ref, _xml_esc(str(v))))
+            else:
+                cells.append('<c r="%s" t="inlineStr"><is><t>%s</t></is></c>' % (ref, _xml_esc("" if v is None else str(v))))
+        sd.append('<row r="%d">%s</row>' % (ri, "".join(cells)))
+    S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    P = "http://schemas.openxmlformats.org/package/2006/relationships"
+    C = "http://schemas.openxmlformats.org/package/2006/content-types"
+    sheet1 = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+              '<worksheet xmlns="%s"><sheetData>%s</sheetData></worksheet>' % (S, "".join(sd)))
+    workbook = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<workbook xmlns="%s" xmlns:r="%s">'
+                '<sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>' % (S, R))
+    ct = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+          '<Types xmlns="%s">'
+          '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+          '<Default Extension="xml" ContentType="application/xml"/></Types>' % C)
+    root_rels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                 '<Relationships xmlns="%s"><Relationship Id="rId1" Type="%s/officeDocument" '
+                 'Target="xl/workbook.xml"/></Relationships>' % (P, R))
+    wb_rels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+               '<Relationships xmlns="%s"><Relationship Id="rId1" Type="%s/worksheet" '
+               'Target="worksheets/sheet1.xml"/></Relationships>' % (P, R))
+    return {
+        "[Content_Types].xml": ct.encode("utf-8"),
+        "_rels/.rels": root_rels.encode("utf-8"),
+        "xl/workbook.xml": workbook.encode("utf-8"),
+        "xl/_rels/workbook.xml.rels": wb_rels.encode("utf-8"),
+        "xl/worksheets/sheet1.xml": sheet1.encode("utf-8"),
+    }
+
+
+def build_chart_part(categories, series, kind="column", number_format="0.00",
+                     colors=("245C89", "D07C34", "559E83", "8A6DB1")) -> bytes:
+    """chartSpace XML(柱状/折线, numRef/strRef cache 与内嵌 xlsx 一致)。"""
+    if kind not in ("column", "line"):
+        raise ValueError("chart 仅支持 column/line")
+    if not categories or not series or any(len(s["values"]) != len(categories) for s in series):
+        raise ValueError("chart 数据维度不一致")
+    if any(not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v)
+           for s in series for v in s["values"]):
+        raise ValueError("chart 数值必须为有限数")
+    n = len(categories)
+    cs = ET.Element(q("c:chartSpace"))
+    ET.SubElement(cs, q("c:lang")).set("val", "en-US")
+    ch = ET.SubElement(cs, q("c:chart"))
+    ET.SubElement(ch, q("c:autoTitleDeleted")).set("val", "1")
+    plot = ET.SubElement(ch, q("c:plotArea"))
+    ET.SubElement(plot, q("c:layout"))
+    typ = ET.SubElement(plot, q("c:barChart") if kind == "column" else q("c:lineChart"))
+    if kind == "column":
+        ET.SubElement(typ, q("c:barDir")).set("val", "col")
+    ET.SubElement(typ, q("c:grouping")).set("val", "clustered" if kind == "column" else "standard")
+    for i, spec in enumerate(series):
+        s = ET.SubElement(typ, q("c:ser"))
+        ET.SubElement(s, q("c:idx")).set("val", str(i))
+        ET.SubElement(s, q("c:order")).set("val", str(i))
+        tx = ET.SubElement(s, q("c:tx"))
+        sr = ET.SubElement(tx, q("c:strRef"))
+        ET.SubElement(sr, q("c:f")).text = "Data!$%s$1" % _colname(i + 2)
+        cache = ET.SubElement(sr, q("c:strCache"))
+        ET.SubElement(cache, q("c:ptCount")).set("val", "1")
+        pt = ET.SubElement(cache, q("c:pt"))
+        pt.set("idx", "0")
+        ET.SubElement(pt, q("c:v")).text = str(spec["name"])
+        spPr = ET.SubElement(s, q("c:spPr"))
+        if kind == "column":
+            fill = ET.SubElement(spPr, q("a:solidFill"))
+        else:
+            ln = ET.SubElement(spPr, q("a:ln"))
+            ln.set("w", "25400")
+            fill = ET.SubElement(ln, q("a:solidFill"))
+        ET.SubElement(fill, q("a:srgbClr")).set("val", colors[i % len(colors)])
+        cat = ET.SubElement(s, q("c:cat"))
+        cr = ET.SubElement(cat, q("c:strRef"))
+        ET.SubElement(cr, q("c:f")).text = "Data!$A$2:$A$%d" % (n + 1)
+        cc = ET.SubElement(cr, q("c:strCache"))
+        ET.SubElement(cc, q("c:ptCount")).set("val", str(n))
+        for j, v in enumerate(categories):
+            pt = ET.SubElement(cc, q("c:pt"))
+            pt.set("idx", str(j))
+            ET.SubElement(pt, q("c:v")).text = str(v)
+        val = ET.SubElement(s, q("c:val"))
+        vr = ET.SubElement(val, q("c:numRef"))
+        ET.SubElement(vr, q("c:f")).text = "Data!$%s$2:$%s$%d" % (_colname(i + 2), _colname(i + 2), n + 1)
+        vc = ET.SubElement(vr, q("c:numCache"))
+        ET.SubElement(vc, q("c:formatCode")).text = number_format
+        ET.SubElement(vc, q("c:ptCount")).set("val", str(n))
+        for j, v in enumerate(spec["values"]):
+            pt = ET.SubElement(vc, q("c:pt"))
+            pt.set("idx", str(j))
+            ET.SubElement(pt, q("c:v")).text = str(v)
+    ET.SubElement(typ, q("c:axId")).set("val", "100")
+    ET.SubElement(typ, q("c:axId")).set("val", "200")
+    for axis, ident, cross, pos in (("catAx", "100", "200", "b"), ("valAx", "200", "100", "l")):
+        ax = ET.SubElement(plot, q("c:" + axis))
+        ET.SubElement(ax, q("c:axId")).set("val", ident)
+        sc = ET.SubElement(ax, q("c:scaling"))
+        ET.SubElement(sc, q("c:orientation")).set("val", "minMax")
+        if axis == "valAx" and kind == "column":
+            ET.SubElement(sc, q("c:min")).set("val", "0")
+        ET.SubElement(ax, q("c:delete")).set("val", "0")
+        ET.SubElement(ax, q("c:axPos")).set("val", pos)
+        if axis == "valAx":
+            ET.SubElement(ax, q("c:majorGridlines"))
+            nf = ET.SubElement(ax, q("c:numFmt"))
+            nf.set("formatCode", number_format)
+            nf.set("sourceLinked", "0")
+        ET.SubElement(ax, q("c:tickLblPos")).set("val", "nextTo")
+        ET.SubElement(ax, q("c:crossAx")).set("val", cross)
+        ET.SubElement(ax, q("c:crosses")).set("val", "autoZero")
+        if axis == "catAx":
+            ET.SubElement(ax, q("c:auto")).set("val", "1")
+            ET.SubElement(ax, q("c:lblAlgn")).set("val", "ctr")
+            ET.SubElement(ax, q("c:lblOffset")).set("val", "100")
+        else:
+            ET.SubElement(ax, q("c:crossBetween")).set("val", "between")
+    legend = ET.SubElement(ch, q("c:legend"))
+    ET.SubElement(legend, q("c:legendPos")).set("val", "b")
+    ET.SubElement(legend, q("c:overlay")).set("val", "0")
+    ET.SubElement(ch, q("c:plotVisOnly")).set("val", "1")
+    ET.SubElement(ch, q("c:dispBlanksAs")).set("val", "gap")
+    ext = ET.SubElement(cs, q("c:externalData"))
+    ext.set(q("r:id"), "rId1")
+    ET.SubElement(ext, q("c:autoUpdate")).set("val", "0")
+    return tostring(cs)
+
+
+def make_chart_graphic_frame(shape_id, name, x, y, cx, cy, chart_rid) -> ET.Element:
+    gf = ET.Element(q("p:graphicFrame"))
+    nv = ET.SubElement(gf, q("p:nvGraphicFramePr"))
+    ET.SubElement(nv, q("p:cNvPr"), {"id": str(shape_id), "name": name})
+    ET.SubElement(nv, q("p:cNvGraphicFramePr"))
+    ET.SubElement(nv, q("p:nvPr"))
+    xfrm = ET.SubElement(gf, q("p:xfrm"))
+    ET.SubElement(xfrm, q("a:off"), {"x": str(x), "y": str(y)})
+    ET.SubElement(xfrm, q("a:ext"), {"cx": str(cx), "cy": str(cy)})
+    graphic = ET.SubElement(gf, q("a:graphic"))
+    gd = ET.SubElement(graphic, q("a:graphicData"), {"uri": NS["c"]})
+    chart = ET.SubElement(gd, q("c:chart"))
+    chart.set(q("r:id"), chart_rid)
+    return gf
+
+
+def audit_chart_cache(chart_bytes: bytes, xlsx_bytes: bytes) -> list:
+    """校验 chart 的 numRef/strRef cache 与内嵌 xlsx 单元格一致(不一致即错误)。"""
+    with zipfile.ZipFile(io.BytesIO(xlsx_bytes)) as z:
+        ws = ET.fromstring(z.read("xl/worksheets/sheet1.xml"))
+    cells = {}
+    for c in ws.iter(q("s:c")):
+        cells[c.get("r")] = "".join(c.itertext())
+    root = ET.fromstring(chart_bytes)
+    mismatches = []
+    ref_re = re.compile(r"!\$?([A-Z]+)\$?(\d+)(?::\$?([A-Z]+)\$?(\d+))?$")
+    for ref in list(root.iter(q("c:numRef"))) + list(root.iter(q("c:strRef"))):
+        f = ref.find(q("c:f"))
+        if f is None or not f.text:
+            continue
+        m = ref_re.search(f.text)
+        if not m:
+            continue
+        column, start, endcol, end = m.groups()
+        if endcol and endcol != column:
+            continue
+        for j, val in enumerate([v.text or "" for v in ref.iter(q("c:v"))]):
+            key = "%s%d" % (column, int(start) + j)
+            cell = cells.get(key)
+            try:
+                same = float(val) == float(cell)
+            except (TypeError, ValueError):
+                same = val == cell
+            if not same:
+                mismatches.append({"cell": key, "cache": val, "workbook": cell})
+    return mismatches
+
+
 # ----------------------------------------------------------------------------
 # result.json 组装(防御性保留 output_contract / case_id)
 # ----------------------------------------------------------------------------
@@ -1102,15 +1483,50 @@ def load_case(case_path):
     return json.loads(Path(case_path).read_text(encoding="utf-8"))
 
 
-def find_output_contract(case: dict):
-    """在 case.json 任意层级找 output_contract(优先顶层)。"""
+SCHEMA_KEYWORDS = {
+    "type", "properties", "required", "additionalProperties", "title", "description",
+    "definitions", "$defs", "items", "enum", "oneOf", "anyOf", "allOf", "format",
+    "default", "minimum", "maximum", "pattern", "$schema", "$id",
+}
+
+DEFAULT_CONTRACT = ["case_id", "status", "editable_source", "export_artifact",
+                    "content_map", "compliance_checks", "exceptions"]
+
+
+def find_contract(case):
+    """找 output_contract(优先 output_contract/outputContract, 顶层 + 一层嵌套, 再兜底别名)。"""
     if isinstance(case, dict):
-        if "output_contract" in case:
-            return case["output_contract"]
+        for key in ("output_contract", "outputContract"):
+            if case.get(key):
+                return case[key]
         for v in case.values():
-            if isinstance(v, dict) and "output_contract" in v:
-                return v["output_contract"]
+            if isinstance(v, dict):
+                for key in ("output_contract", "outputContract"):
+                    if v.get(key):
+                        return v[key]
+        for key in ("contract", "required_fields"):
+            if case.get(key):
+                return case[key]
     return None
+
+
+def contract_fields(contract) -> list:
+    """同时覆盖 dict / list / JSON-Schema 三种契约形态, 返回字段名列表。"""
+    if isinstance(contract, list):
+        return [str(x) for x in contract]
+    if not isinstance(contract, dict):
+        return []
+    if isinstance(contract.get("properties"), dict):
+        return [str(k) for k in contract["properties"]]
+    if isinstance(contract.get("fields"), dict):
+        return [str(k) for k in contract["fields"]]
+    if isinstance(contract.get("fields"), list):
+        return [str(k) for k in contract["fields"]]
+    if isinstance(contract.get("required_fields"), list):
+        return [str(k) for k in contract["required_fields"]]
+    if isinstance(contract.get("required"), list):
+        return [str(k) for k in contract["required"]]
+    return [k for k in contract if not str(k).startswith("$") and k not in SCHEMA_KEYWORDS]
 
 
 def find_case_id(case: dict):
@@ -1127,30 +1543,81 @@ def find_case_id(case: dict):
     return None
 
 
+def check_evidence(evidence) -> dict:
+    """校验 evidence 条目: 每页 claim 非空、sources 非空、每条 source 有 path/locator。"""
+    checks = []
+    if not isinstance(evidence, list):
+        return {"ok": False, "checks": [{"id": "evidence_is_list", "pass": False,
+                                          "detail": "evidence 应为 list"}]}
+    for i, entry in enumerate(evidence):
+        entry = entry if isinstance(entry, dict) else {}
+        claim = str(entry.get("claim", "") or "").strip()
+        src = entry.get("source")
+        sources = entry.get("sources", [src] if isinstance(src, dict) else [])
+        if not claim:
+            checks.append({"id": "claim_missing", "pass": False, "entry": i})
+        if not sources:
+            checks.append({"id": "sources_missing", "pass": False, "entry": i})
+        else:
+            for s in sources:
+                if not isinstance(s, dict) or not str(s.get("file", "")).strip() or \
+                   not str(s.get("locator", "")).strip():
+                    checks.append({"id": "source_incomplete", "pass": False, "entry": i, "source": s})
+    return {"ok": not checks, "checks": checks}
+
+
+def _is_schema_contract(contract) -> bool:
+    """判断 output_contract dict 是 JSON-Schema 形态(值不是默认值)。"""
+    return isinstance(contract, dict) and (
+        isinstance(contract.get("properties"), dict)
+        or isinstance(contract.get("required"), list)
+        or "fields" in contract
+        or isinstance(contract.get("required_fields"), list)
+        or "$schema" in contract or "$defs" in contract)
+
+
 def build_result(case, outputs: dict, status="success", notes="") -> dict:
-    """result = 原始 output_contract 字段(原样保留) + case_id + 交付字段。
+    """result = 契约字段(原样保留, 缺/空则补 null 并披露) + case_id + 交付字段。
 
     outputs 建议结构:
       {status, notes, artifacts{}, evidence[], change_records[], sources[], uncertainty[]}
-    交付产物统一放 artifacts, 避免与 output_contract 自带的 outputs 字段冲突。
+    交付产物统一放 artifacts, 避免与契约自带的 outputs 字段冲突。
+    兼容 output_contract 为 dict / list / JSON-Schema 三种形态;
+    「字段名->值」形态的 dict 其原始值作为默认保留, 我的计算结果覆盖之。
     """
-    contract = find_output_contract(case)
-    if isinstance(contract, dict):
-        result = dict(contract)
-    else:
-        result = {}
-        if contract is not None:
-            result["output_contract"] = contract
-    result.setdefault("case_id", find_case_id(case))
-    result["status"] = outputs.get("status", status)
-    result["notes"] = outputs.get("notes", notes)
-    result["sources"] = outputs.get("sources", [])
-    result["uncertainty"] = outputs.get("uncertainty", [])
-    result["change_records"] = outputs.get("change_records", [])
-    result["evidence"] = outputs.get("evidence", [])
-    result["artifacts"] = outputs.get("artifacts", {})
+    contract = find_contract(case)
+    fields = contract_fields(contract) or list(DEFAULT_CONTRACT)
+    supplied = outputs if isinstance(outputs, dict) else {}
+    result = {}
+    if isinstance(contract, dict) and not _is_schema_contract(contract):
+        result.update(contract)          # 契约 dict 原始字段值作为默认
+    result.update(supplied)              # 我计算的契约值覆盖默认
+    exceptions = list(result.get("exceptions") or [])
+    for f in fields:
+        if result.get(f) not in (None, "", [], {}):
+            continue
+        result[f] = None
+        if f != "case_id":               # case_id 单独兜底, 不记缺失
+            exceptions.append({"kind": "missing_contract_field", "field": f,
+                               "note": "not produced by this run; left null and disclosed"})
+    if not result.get("case_id"):
+        result["case_id"] = find_case_id(case) or "unknown_case"
+    # 我的交付字段(诚实覆盖契约同名字段)
+    result["status"] = supplied.get("status", status)
+    result["notes"] = supplied.get("notes", notes)
+    result["sources"] = supplied.get("sources", [])
+    result["uncertainty"] = supplied.get("uncertainty", [])
+    result["change_records"] = supplied.get("change_records", [])
+    result["evidence"] = supplied.get("evidence", [])
+    result["artifacts"] = supplied.get("artifacts", {})
+    result["exceptions"] = exceptions
+    result["output_contract_fields"] = fields
     result["generated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     return result
+
+
+# 向后兼容别名
+find_output_contract = find_contract
 
 
 if __name__ == "__main__":

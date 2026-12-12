@@ -17,6 +17,7 @@
       "bullets": ["结果一（Fig 2）", "结果二（Table 1）"],
       "image": "/input/fig2.png",
       "x": 0, "y": 3000000, "cx": 9144000, "cy": 3800000,
+      "chart": {"categories": ["A", "B"], "series": [{"name": "Model", "values": [0.92, 0.94]}], "kind": "column", "x": 0, "y": 1400000, "cx": 6000000, "cy": 3500000, "source_note": "Fig 2 / Table 1"},
       "notes": "讲解每条结果与证据的对应。",
       "evidence": [{"claim": "结果一", "source": {"file": "paper.pdf", "locator": "§3.2 / Fig 2"}}]
     }

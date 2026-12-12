@@ -102,6 +102,20 @@ def cmd_build(a):
                 changes.append({"op": "add_table", "page": idx, "shape_id": sid})
             except Exception as e:
                 warnings.append({"page": idx, "op": "add_table", "error": str(e)})
+        if spec.get("chart"):
+            try:
+                ch = spec["chart"]
+                sid = d.add_chart(idx, ch["categories"], ch["series"],
+                                  spec.get("x", 0), spec.get("y", 0),
+                                  spec.get("cx", d.slide_w), spec.get("cy", d.slide_h // 2),
+                                  kind=ch.get("kind", "column"), name=ch.get("name"),
+                                  source_note=ch.get("source_note", ""),
+                                  number_format=ch.get("number_format", "0.00"))
+                changes.append({"op": "add_chart", "page": idx, "shape_id": sid,
+                                "categories": ch["categories"],
+                                "series": [{"name": s["name"], "values": s["values"]} for s in ch["series"]]})
+            except Exception as e:
+                warnings.append({"page": idx, "op": "add_chart", "error": str(e)})
         if spec.get("notes"):
             try:
                 d.set_notes(idx, spec["notes"])
@@ -115,6 +129,7 @@ def cmd_build(a):
     report["warnings"] = warnings
     report["changes"] = changes
     report["evidence"] = outline.get("evidence", [])
+    report["estimate_overflow"] = decklib.estimate_overflow_report(d)
     work = a.work or os.path.dirname(a.out) or "."
     os.makedirs(work, exist_ok=True)
     Path(work, "build_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -137,6 +152,13 @@ def _apply_edit(d, op, changes, warnings):
             before = d.find_shape(page, {"shape_id": sid})["text"] if page is not None else None
             d.set_shape_text(page, sid, op["text"])
             rec.update({"shape_id": sid, "before": before, "after": op["text"]})
+            if before is not None and not op.get("allow_fact_change"):
+                g = decklib.guard_protected_tokens(before, op["text"])
+                if g["tokens_changed"]:
+                    warnings.append({"op": opname, "page": page, "shape_id": sid,
+                                     "kind": "protected_token_changed",
+                                     "removed_tokens": g["removed_tokens"], "added_tokens": g["added_tokens"],
+                                     "note": "数字/图号/表号发生变化, 请核对是否有来源依据"})
         elif opname == "set_notes":
             d.set_notes(page, op["text"])
             rec["after"] = op["text"]
@@ -150,6 +172,16 @@ def _apply_edit(d, op, changes, warnings):
             sid = d.add_table(page, op["rows"], op.get("x", 0), op.get("y", 0),
                               op.get("cx", d.slide_w), op.get("cy", d.slide_h // 3))
             rec["shape_id"] = sid
+        elif opname == "add_chart":
+            sid = d.add_chart(page, op["categories"], op["series"],
+                              op.get("x", 0), op.get("y", 0),
+                              op.get("cx", d.slide_w), op.get("cy", d.slide_h // 2),
+                              kind=op.get("kind", "column"), name=op.get("name"),
+                              source_note=op.get("source_note", ""),
+                              number_format=op.get("number_format", "0.00"))
+            rec["shape_id"] = sid
+            rec["chart"] = {"categories": op["categories"],
+                            "series": [{"name": s["name"], "values": s["values"]} for s in op["series"]]}
         elif opname == "add_slide":
             idx = d.add_slide(layout_name=op.get("layout"), layout_index=op.get("layout_index"),
                               position=op.get("position"))
@@ -162,6 +194,12 @@ def _apply_edit(d, op, changes, warnings):
         elif opname == "replace_text_global":
             cnt = d.replace_text_global(op["old"], op["new"], op.get("page"))
             rec["count"] = cnt
+            if cnt > 0 and not op.get("allow_fact_change"):
+                g = decklib.guard_protected_tokens(op["old"], op["new"])
+                if g["tokens_changed"]:
+                    warnings.append({"op": opname, "kind": "protected_token_changed_global",
+                                     "removed_tokens": g["removed_tokens"], "added_tokens": g["added_tokens"],
+                                     "note": "全局替换改变了数字/图号/表号, 请核对是否有来源依据"})
         else:
             raise ValueError("未知 op: %s" % opname)
         changes.append(rec)
@@ -183,6 +221,7 @@ def cmd_edit(a):
     report["changes"] = changes
     report["warnings"] = warnings
     report["evidence"] = plan.get("evidence", [])
+    report["estimate_overflow"] = decklib.estimate_overflow_report(d)
     work = a.work or os.path.dirname(a.out) or "."
     os.makedirs(work, exist_ok=True)
     Path(work, "edit_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -211,8 +250,15 @@ def cmd_finalize(a):
     case = decklib.load_case(a.case)
     outputs = json.loads(Path(a.outputs).read_text(encoding="utf-8"))
     result = decklib.build_result(case, outputs)
+    result["evidence_validation"] = decklib.check_evidence(result.get("evidence", []))
     _dump(result, None)
     Path(a.result).write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def cmd_estimate(a):
+    d = decklib.Deck(a.deck)
+    rep = {"status": "ok", "deck": a.deck, "overflow": decklib.estimate_overflow_report(d)}
+    _dump(rep, a.json)
 
 
 def main():
@@ -235,6 +281,8 @@ def main():
     p.add_argument("--dpi", type=int, default=110); p.add_argument("--json"); p.set_defaults(f=cmd_render)
 
     p = sub.add_parser("finalize"); p.add_argument("case"); p.add_argument("outputs"); p.add_argument("result"); p.set_defaults(f=cmd_finalize)
+
+    p = sub.add_parser("estimate"); p.add_argument("deck"); p.add_argument("--json"); p.set_defaults(f=cmd_estimate)
 
     a = ap.parse_args()
     a.f(a)

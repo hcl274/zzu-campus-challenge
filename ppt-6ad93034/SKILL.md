@@ -83,6 +83,9 @@ pdftotext -layout /input/<paper>.pdf /app/work/paper.txt
       "bullets": ["结果一（Fig 2）", "结果二（Table 1）"],
       "image": "/input/fig2.png", "x": 0, "y": 3000000, "cx": 9144000, "cy": 3800000,
       "table": [["指标", "数值", "单位"], ["准确率", "0.92", "-"]],
+      "chart": {"categories": ["A", "B"], "series": [{"name": "Model", "values": [0.92, 0.94]}],
+                "kind": "column", "x": 0, "y": 1400000, "cx": 6000000, "cy": 3500000,
+                "source_note": "Fig 2 / Table 1"},
       "notes": "讲解每一条结果与证据的对应。",
       "evidence": [{"claim": "结果一", "source": {"file": "paper.pdf", "locator": "§3.2 / Fig 2"}}]
     }
@@ -92,7 +95,12 @@ pdftotext -layout /input/<paper>.pdf /app/work/paper.txt
 
 - `layout` 用 `/input` 模板里真实存在的版式名；先 `deck.py inspect <template>` 看 `layouts`。
 - 坐标单位 EMU：1 英寸 = 914400；页面尺寸看 inspect 的 `slide_w/slide_h`。
-- 图表只从真实数据取数；无法从材料取数就写进 `notes` 说明，不画假曲线。
+- **图片/图表不要压住标题和要点**：标题区约占 y < 1.2 英寸，正文/图表建议 `y ≈ 1.4 英寸` 起步；
+  同一页既有要点又有图表时，用「Title Only」版式，或把要点与图表左右分栏。
+- `chart`（原生可编辑图表）：`categories` + `series[{name,values}]`，`values` 必须是与 categories
+  等长的**真实数值**；`kind` 为 `column|line`。工具会写入可编辑图表 + 内嵌 Excel 数据表并自动校验
+  cache 与数据一致。**只能从真实数据取数**；无法取数就写进 `notes` 说明，不画假曲线、不填 0。
+- `image` 与 `table` 为可选；三者可同时出现但注意排版。
 
 ### 3.3 执行
 
@@ -124,6 +132,7 @@ table）与 `notes`、`layout`、`protected_digest`。**按 shape_id 或 placeho
     {"op": "set_notes", "target": {"page": 0}, "text": "新备注"},
     {"op": "replace_image", "target": {"page": 2, "shape_id": "4"}, "image": "/input/fig_new.png", "mode": "contain"},
     {"op": "add_table", "target": {"page": 1}, "rows": [["a","b"],["1","2"]], "x": 0, "y": 4000000, "cx": 9144000, "cy": 2500000},
+    {"op": "add_chart", "target": {"page": 2}, "categories": ["A","B"], "series": [{"name":"s","values":[1,2]}], "kind": "column", "x": 0, "y": 1400000, "cx": 6000000, "cy": 3500000, "source_note": "Table 1"},
     {"op": "add_slide", "layout": "Title and Content", "position": 2},
     {"op": "delete_slide", "target": {"page": 5}},
     {"op": "reorder", "order": [0, 2, 1, 3]},
@@ -136,6 +145,10 @@ table）与 `notes`、`layout`、`protected_digest`。**按 shape_id 或 placeho
 - `page` 从 0 开始（见 index.json 的 `index`）。
 - 一页里连续多次编辑同一对象时，**先按原始索引定位**；不同 op 的 target 都基于
   原始输入页序（工具按序应用，且加页/删页后会自动重解析页序）。
+- **数字/图号/表号/式号守卫**：`set_text` / `replace_text_global` 若改变了正文里的
+  数字、百分数、小数或 `Fig/Table/图/表/式 N` 编号，工具会在 warnings 里标
+  `protected_token_changed`。这是提醒你核对来源，**不是硬报错**；确有依据时在该 op 加
+  `"allow_fact_change": true` 并在 `evidence` 里写清 file/locator 即可消除提醒。
 - 只改题面要求改的对象；未要求的部分不写进 plan。
 
 ### 4.3 执行
@@ -156,6 +169,10 @@ $DECK render /app/output/deck.pptx /app/output/render --dpi 110 --json /app/outp
 - 检查 `render.json`：`renderer`、`pages`（应等于页数）、`overflow`（越界告警）。
 - 用 `read_image` 或查看 `/app/output/render/slide-*.png`，逐页核对：文字遮挡、
   位置漂移、图表变形、字体替换、空白页、页脚错误、版面溢出。
+- **无渲染快速预检**：`$DECK estimate DECK.pptx --json /app/work/estimate.json` 用
+  字符宽度估算逐形状文本高度；build/edit 报告的 `estimate_overflow` 字段已内置同样
+  结果。估算只有 98% 高度阈值、只报疑似，**以真实渲染为准**；正文字号下限 14pt，
+  宁可缩短文案也不要缩到不可读。
 - 发现问题 → 回到 3.2 / 4.2 修改 outline/plan，重新执行（幂等：每次从原始输入
   完整重跑，不会累积重复内容）。
 
@@ -197,7 +214,10 @@ $DECK finalize /input/case.json /app/work/outputs.json /app/output/result.json
 
 `finalize` 保证：`result.json` = 原 `output_contract` 字段（原样）+ `case_id` +
 `status/notes/sources/uncertainty/change_records/evidence/artifacts`。**不要删改
-output_contract 里的任何原始字段。**
+output_contract 里的任何原始字段。** 契约可为 dict / list / JSON-Schema 三种形态，
+工具统一识别字段名并保留原始值；未产出的契约字段补 `null` 并写进 `exceptions`。
+工具还会把 evidence 校验结果写入 `evidence_validation`（每条 evidence 必须含非空
+claim 与 `file`+`locator`）。
 
 ## 8. 异常与诚实降级
 
@@ -218,6 +238,7 @@ $DECK inspect /input/template.potx --json /app/work/tpl_index.json
 # (读 paper.txt 写 outline.json, 见 §3.2)
 $DECK build /input/template.potx /app/work/outline.json /app/output/deck.pptx --work /app/work
 $DECK render /app/output/deck.pptx /app/output/render --json /app/output/render.json
+$DECK estimate /app/output/deck.pptx --json /app/output/estimate.json   # 可选预检
 $DECK finalize /input/case.json /app/work/outputs.json /app/output/result.json
 
 # 编辑
@@ -232,8 +253,10 @@ $DECK finalize /input/case.json /app/work/outputs.json /app/output/result.json
 ## 10. 自检清单（收尾前逐条过）
 
 - [ ] 页数/页序符合 case 约束；每页有明确主张与备注
-- [ ] 数字/图表/图注/引用编号与原文一致，未编造
+- [ ] 数字/图表/图注/引用编号与原文一致，未编造；warnings 里的 `protected_token_changed` 已逐条核销
+- [ ] 原生图表 cache 与内嵌数据一致（audit 无 mismatch）；图表未压住标题/要点
+- [ ] `estimate_overflow` 无疑似溢出（或有溢出已通过缩短文案解决）
 - [ ] 母版/版式/主题未被改动（edit_report/diff 的 `protected_unchanged` 为 true）
 - [ ] 有真实渲染 PDF/PNG；页数一致、无越界/遮挡/空白页
-- [ ] result.json 保留 case_id 与全部 output_contract 字段，状态诚实
+- [ ] result.json 保留 case_id 与全部 output_contract 字段（dict/list/schema 均识别），状态诚实；evidence 校验通过
 - [ ] 输入文件未被覆盖；所有产物在 /app/output 或 /app/work

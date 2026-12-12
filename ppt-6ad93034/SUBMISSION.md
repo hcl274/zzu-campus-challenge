@@ -24,17 +24,24 @@
    绝不改写 slideMaster / slideLayout / theme / notesMaster；保存后重开文件校验。
 3. **局部编辑**：改标题/正文（按 shape_id 或唯一占位符定位、保留 run 样式）、替换图片
    （原位替换 media 字节 + 等比 contain 适配、不裁切不变形）、插入图片/原生可编辑表格、
-   增删页、调页序、写演讲者备注（映射到 notesMaster 的 body 占位符）。
+   增删页、调页序、写演讲者备注（映射到 notesMaster 的 body 占位符）。带**受保护 token
+   守卫**：正文数字/百分数/小数/`Fig·Table·图·表·式 N` 编号在编辑中被增删时自动告警。
 4. **生成**：从模板母版/版式出发，清空模板自带页面，按版式占位符建页，填充标题/副标题/
-   要点/备注/图片/表格。
-5. **diff 与不变量**：逐部件、逐页、逐形状字节级 diff；受保护部件哈希一致证明
+   要点/备注/图片/表格/**原生可编辑图表**。
+5. **原生可编辑图表**：从真实数据生成 `c:chart` 柱状/折线图 + 内嵌 Excel 数据表，
+   `numRef/strRef` cache 与 workbook 自动一致性审计；改数在 PowerPoint/LibreOffice 里
+   可再编辑，不把位图猜成数值。
+6. **diff 与不变量**：逐部件、逐页、逐形状字节级 diff；受保护部件哈希一致证明
    「母版未动」；输出确定性（同一输入+同一计划两次运行字节一致，可复跑、可回退）。
-6. **渲染验证**：soffice 出 PDF、pdftoppm 出 PNG、pdftotext -bbox 做越界检查；
-   无渲染器时诚实降级，不假装渲染。
-7. **result.json**：原样保留 case.json 的 `case_id` 与全部 `output_contract` 字段，
-   再附加 status/notes/sources/uncertainty/change_records/evidence/artifacts。
+7. **渲染与布局**：soffice 出 PDF、pdftoppm 出 PNG、pdftotext -bbox 做越界检查；
+   另提供无渲染的**文本高度估算**（CJK≈1.0、西文 0.52 字宽）做溢出预检；无渲染器时
+   诚实降级，不假装渲染。
+8. **result.json**：原样保留 case.json 的 `case_id` 与全部 `output_contract` 字段
+   （dict / list / JSON-Schema 三种契约形态均识别），再附加
+   status/notes/sources/uncertainty/change_records/evidence/artifacts，并对 evidence
+   做 file/locator/claim 完整性校验。
 
-**调用方式**：`deck.py inspect|build|edit|diff|render|finalize`，六个子命令覆盖全流程。
+**调用方式**：`deck.py inspect|build|edit|diff|render|estimate|finalize`，七个子命令覆盖全流程。
 详见 `SKILL.md` 与 `examples/`。
 
 **适用条件**：任务提供 PPTX/POTX（含母版+版式）与科研材料（PDF/文本/数据/图件）；
@@ -42,10 +49,12 @@
 统计图表的数据可视化算法本身、论文精读与文献综述。
 
 **限制（诚实声明）**：
-- 原生 `c:chart` 图表**保留不动**；需要改图表数值时，从真实数据重绘为图片并同时给出
-  原生可编辑数据表，不在位图上猜精确数值（本版未实现原生图表数据绑定，属已知限制）。
+- 原生图表支持柱状/折线两类；饼图/散点等类型本版未覆盖。图表数值必须来自真实材料，
+  且 cache 与内嵌数据一致性由 `audit` 校验；缺失数据不画假图。
 - 文本替换对单 shape 内多 run 混合格式会保留首个 run 样式（跨 run 精细格式按原文保留，
   不做样式猜测）。
+- `replace_text_global` 只作用于幻灯片正文文本（`a:t`），不穿透图表/表格/备注里的数据；
+  这类对象请用对应的 `add_chart`/`add_table`/`set_notes` 针对性修改。
 - 布局占位符类型从母版 `idx→type` 推断；极少数自定义版式若母版无对应占位符会如实告警。
 
 ## 好效果
@@ -64,8 +73,18 @@
 | 保护未修改页面 | 通过：未修改页 shapes 逐项一致，母版/版式/主题哈希一致 |
 | 重复运行同一修改 | 通过：两次输出 sha256 完全一致（幂等，无累积插页） |
 | 渲染与越界 | 通过：LibreOffice 出 PDF/PNG，页数一致，无越界 |
+| 原生可编辑图表 | 通过：柱状图真实渲染（分组、轴、图例正确），python-pptx 可重开，cache 与内嵌数据 0 处不一致 |
+| 受保护 token 守卫 | 通过：编辑把「WMT14」改写为「WMT 2014」时自动标出新增数字「2014」待核 |
+| 契约 dict/list/schema | 通过：三种 output_contract 形态均原样保留字段与值，缺失字段补 null 并披露 |
+| 无渲染溢出预检 | 通过：逐形状文本高度估算（CJK/西文分宽），与真实渲染交叉验证 |
 
 以上由 `scripts/` 在真实环境（soffice/pdftoppm 可用）运行得到。
+
+**真实论文端到端（多轮迭代）**：取开源论文 *Attention Is All You Need*（arXiv:1706.03762）
+为材料，真实抽取标题/摘要/方法/BLEU 基准数字，生成 5 页汇报（含用 Table 2 真实数据
+28.4/41.8 vs 25.16/40.46 画的原生柱状图）→ 真实渲染 5 页无越界 → 第二轮编辑（改标题、
+改备注、全局替换、改结论页正文）→ 再渲染。结果：图表 cache 0 处不一致、`protected_unchanged`
+为 true、diff 仅落在目标页、token 守卫正确告警数字变化、result.json 完整保留契约字段。
 
 **关于公平对照**：平台统一用「基础 Agent vs 加载本 Skill 的 Agent」在 3 个固定案例上
 比较，对照与白板由平台提供。本提交不附带自造对照、正式案例答案或分数；**好效果的
