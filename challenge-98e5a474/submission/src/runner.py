@@ -16,6 +16,7 @@ import json
 import os
 import re
 import sys
+import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -151,41 +152,43 @@ def build_provenance(entities, relations, compartments):
             "compartments": rows(compartments, "compartment")}
 
 
+def _contract_value(key, original, result):
+    kl = str(key).lower()
+    f = result.get("files", {})
+    # object-valued contracts for file collections are filled key-by-key
+    if kl in ("files", "exports", "artifacts", "outputs") and isinstance(original, dict):
+        return {k: _contract_value(k, v, result) for k, v in original.items()}
+    if kl == "status":
+        return result.get("status")
+    if kl in ("kind", "task", "workorder"):
+        return original if isinstance(original, str) else "figure"
+    if kl in ("files", "artifacts", "outputs"):
+        return [x for x in (f.get("svg"), f.get("png"), f.get("pdf"), "result.json") if x]
+    if kl in ("exports",):
+        return [x for x in (f.get("png"), f.get("pdf")) if x]
+    if kl in ("editable_source", "editable_svg", "editable", "svg"):
+        return f.get("svg")
+    if kl == "png":
+        return f.get("png")
+    if kl == "pdf":
+        return f.get("pdf")
+    if "manifest" in kl or "provenance" in kl:
+        return f.get("provenance")
+    if "verification" in kl or "preflight" in kl or kl == "checks":
+        return f.get("preflight")
+    if "change" in kl or "edit" in kl:
+        return result.get("changelog")
+    if "uncertain" in kl:
+        return result.get("uncertainty")
+    if kl in result and kl not in ("exports", "checks", "sources", "entities", "relations", "files"):
+        return result[kl]
+    return None
+
+
 def fill_output_contract(contract, result):
     filled, unfilled = {}, []
-    files_list = [v for v in result.get("files", {}).values() if v]
     for key, original in contract.items():
-        kl = str(key).lower()
-        val = None
-        if kl in result:
-            val = result[kl]
-        elif "file" in kl or "export" in kl:
-            val = files_list
-        elif "entity" in kl:
-            val = result.get("entities")
-        elif "relation" in kl or "edge" in kl:
-            val = result.get("relations")
-        elif "svg" in kl or "editable" in kl:
-            val = result.get("files", {}).get("svg")
-        elif "png" in kl:
-            val = result.get("files", {}).get("png")
-        elif "pdf" in kl:
-            val = result.get("files", {}).get("pdf")
-        elif "manifest" in kl or "provenance" in kl:
-            val = result.get("files", {}).get("provenance")
-        elif "verification" in kl or "check" in kl or "preflight" in kl:
-            val = result.get("files", {}).get("preflight")
-        elif "status" in kl:
-            val = result.get("status")
-        elif "kind" in kl or "task" in kl:
-            val = original if isinstance(original, str) else "figure"
-        elif "change" in kl or "edit" in kl:
-            val = result.get("changelog")
-        elif "uncertain" in kl:
-            val = result.get("uncertainty")
-        # fall back to echoing a literal constraint we already satisfy
-        if val is None and isinstance(original, (str, bool, int, float)):
-            val = original
+        val = _contract_value(key, original, result)
         filled[key] = val
         if val is None:
             unfilled.append(key)
@@ -203,6 +206,21 @@ def run(spec, case_id, output_contract, work_dir, out_dir, input_dir="/input",
              "files": {}, "output_contract": {}, "unfilled_output_contract": list(output_contract)}
     write_json(draft, os.path.join(out_dir, "result.json"))
 
+    try:
+        return _run_pipeline(spec, case_id, output_contract, work_dir, out_dir,
+                             input_dir, style_extra, layout_type)
+    except Exception as e:  # noqa: BLE001 — the harness must always get a result.json
+        failed = {"case_id": case_id, "status": "failed",
+                  "error": str(e), "error_type": type(e).__name__,
+                  "traceback": traceback.format_exc(limit=8),
+                  "files": {}, "output_contract": {},
+                  "unfilled_output_contract": list(output_contract)}
+        write_json(failed, os.path.join(out_dir, "result.json"))
+        return failed
+
+
+def _run_pipeline(spec, case_id, output_contract, work_dir, out_dir, input_dir,
+                  style_extra=None, layout_type=None):
     raw_entities = spec.get("entities", [])
     raw_relations = spec.get("relations", [])
     raw_compartments = spec.get("compartments", [])
@@ -272,8 +290,20 @@ def run(spec, case_id, output_contract, work_dir, out_dir, input_dir="/input",
     uncertainty += [{"relation": r["id"], "note": r["uncertainty"]}
                     for r in relations if r.get("uncertainty")]
 
+    # un-anchored source quotes become issues (a claim not verbatim in the
+    # material must not pass silently)
+    quote_issues = []
+    if material_text:
+        for x in src_check_rows:
+            if x["anchored"] is False:
+                quote_issues.append({"level": "warning", "code": "quote_not_anchored",
+                                     "msg": f"{x['kind']} {x['id']}: quote not found verbatim in material"})
+        if src_check_summary["total_quoted"] and src_check_summary["anchored"] == 0:
+            quote_issues.append({"level": "warning", "code": "no_quote_anchored",
+                                 "msg": "no source quote re-anchored into material; verify all evidence"})
+
     all_issues = (e_issues + r_issues + c_issues + diag_issues + svg_issues
-                  + eye["issues"] + contradictions_to_issues(contradictions))
+                  + eye["issues"] + contradictions_to_issues(contradictions) + quote_issues)
     errors = [i for i in all_issues if i["level"] == "error"]
     if not entities:
         status = "failed"
@@ -381,18 +411,30 @@ def main():
         print(json.dumps({"error": "spec.json not found; provide --spec"}, ensure_ascii=False))
         return 2
 
-    spec = read_json(args.spec)
+    try:
+        spec = read_json(args.spec)
+    except (ValueError, json.JSONDecodeError) as e:
+        print(json.dumps({"error": f"spec.json is not valid JSON: {e}"}, ensure_ascii=False))
+        return 2
+    if not isinstance(spec, dict):
+        print(json.dumps({"error": "spec.json must be a JSON object"}, ensure_ascii=False))
+        return 2
     case, task, case_id, contract, materials = load_case(args.case, args.task)
     spec.setdefault("materials", materials)
     result = run(spec, case_id, contract, args.work, args.out, args.input, layout_type=args.layout)
+    checks = result.get("checks", {})
+    summary = checks.get("summary", {})
+    figeye_summary = checks.get("figeye", {}).get("summary", {}) if isinstance(checks.get("figeye"), dict) else {}
+    exports = {}
+    for k, v in (result.get("exports") or {}).items():
+        if k in ("png", "pdf", "svg"):
+            exports[k] = v.get("valid") if isinstance(v, dict) else v
     print(json.dumps({
-        "status": result["status"], "case_id": result["case_id"],
-        "files": result["files"],
-        "checks_summary": result["checks"]["summary"],
-        "figeye_summary": result["checks"]["figeye"]["summary"],
-        "source_check": result.get("checks", {}),
-        "exports": {k: (v.get("valid") if isinstance(v, dict) else v)
-                    for k, v in result["exports"].items() if k in ("png", "pdf", "svg")},
+        "status": result.get("status"), "case_id": result.get("case_id"),
+        "error": result.get("error"), "files": result.get("files", {}),
+        "checks_summary": summary,
+        "figeye_summary": figeye_summary,
+        "exports": exports,
     }, ensure_ascii=False, indent=2))
     return 0
 

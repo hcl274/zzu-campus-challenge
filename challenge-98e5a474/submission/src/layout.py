@@ -10,7 +10,7 @@ the SVG stage only has to *draw*; all overlap/spacing rules live here.
 """
 
 import math
-from collections import defaultdict
+from collections import defaultdict, deque
 
 from model import STYLE_DEFAULT
 
@@ -30,11 +30,21 @@ def estimate_text_size(label, font_size):
     return w, font_size * 1.35
 
 
+def _safe_float(v, default):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return float(default)
+
+
 def _node_size(entity, style):
-    fs = float(entity.get("style", {}).get("font_size") or style.get("font_size", 12))
+    fs = _safe_float(entity.get("style", {}).get("font_size") or style.get("font_size", 12), 12)
     tw, th = estimate_text_size(entity["label"], fs)
-    w = max(style.get("min_node_w", 72), tw + style.get("node_h_pad", 14))
-    h = max(style.get("min_node_h", 34), th + style.get("node_v_pad", 9))
+    # accept both min_node_w / node_min_w spellings
+    min_w = style.get("min_node_w", style.get("node_min_w", 72))
+    min_h = style.get("min_node_h", style.get("node_min_h", 34))
+    w = max(_safe_float(min_w, 72), tw + _safe_float(style.get("node_h_pad", 14), 14))
+    h = max(_safe_float(min_h, 34), th + _safe_float(style.get("node_v_pad", 9), 9))
     return w, h
 
 
@@ -49,57 +59,86 @@ def _layout_edges(relations):
 
 
 def _flow_layout(entities, relations, style):
-    """Layered left-to-right; cycles broken and reported."""
+    """Layered left-to-right; back edges (cycles) are detected and reported.
+
+    Cycle nodes are *not* collapsed into one column: back edges are found by
+    DFS, removed for layering, and the remaining DAG is layered by longest
+    path. Column x is computed from actual column widths so wide labels never
+    push nodes out of the canvas.
+    """
     ids = {e["id"] for e in entities}
     by_id = {e["id"]: e for e in entities}
     edges = _layout_edges(relations)
     adj = defaultdict(list)
-    indeg = defaultdict(int)
-    for e in ids:
-        indeg[e] = 0
     for r in edges:
         if r["source"] in ids and r["target"] in ids:
             adj[r["source"]].append(r["target"])
-            indeg[r["target"]] += 1
-    # Kahn topological layers (longest path)
+    # DFS back-edge detection (target still on the recursion stack)
+    back = set()
+    state = {}
+
+    def dfs(u):
+        state[u] = 1
+        for v in adj[u]:
+            if state.get(v, 0) == 0:
+                dfs(v)
+            elif state.get(v, 0) == 1:
+                back.add((u, v))
+        state[u] = 2
+
+    for e in sorted(ids):
+        if state.get(e, 0) == 0:
+            dfs(e)
+    # forward adjacency (back edges removed) -> DAG
+    fwd = defaultdict(list)
+    for r in edges:
+        if (r["source"], r["target"]) not in back:
+            fwd[r["source"]].append(r["target"])
+    # longest-path layering on the DAG
     layer = {e: 0 for e in ids}
-    from collections import deque
+    indeg = {e: 0 for e in ids}
+    for u, vs in fwd.items():
+        for v in vs:
+            indeg[v] += 1
     q = deque([e for e in ids if indeg[e] == 0])
-    seen = set()
     while q:
         u = q.popleft()
-        seen.add(u)
-        for v in adj[u]:
+        for v in fwd[u]:
             indeg[v] -= 1
             layer[v] = max(layer[v], layer[u] + 1)
             if indeg[v] == 0:
                 q.append(v)
-    cycle_warn = [e for e in ids if e not in seen]
-    if cycle_warn:
-        # push cyclic nodes into a synthetic last layer, keep deterministic
-        maxl = max(layer.values()) + 1 if layer else 0
-        for e in cycle_warn:
-            layer[e] = maxl
+    # safety: any node still with indegree (should not happen) gets a late layer
+    for e in ids:
+        if indeg.get(e, 0) > 0:
+            layer[e] = max(layer.values(), default=0) + 1
+    cycle_warn = sorted({u for u, v in back} | {v for u, v in back})
     columns = defaultdict(list)
     for e in ids:
         columns[layer[e]].append(e)
-    order = {e: i for i, e in enumerate(e["id"] for e in entities)}  # preserve input order within layer
+    order = {e: i for i, e in enumerate(e["id"] for e in entities)}
+    # adaptive column widths -> never overlap between columns
+    col_w = {lvl: max(_node_size(by_id[e], style)[0] for e in columns[lvl])
+             for lvl in columns}
+    x_pos, xoff = {}, style.get("canvas_margin", 40)
+    hgap = style.get("node_h_gap", 40)
+    for lvl in sorted(columns):
+        x_pos[lvl] = xoff
+        xoff += col_w[lvl] + hgap
     positions = {}
-    gx = style.get("grid_x", 150)
-    gy = style.get("grid_y", 90)
     margin = style.get("canvas_margin", 40)
-    max_layer_h = 0
     for lvl in sorted(columns):
         col = sorted(columns[lvl], key=lambda e: order.get(e, 0))
-        x = margin + lvl * gx
+        x = x_pos[lvl]
         y = margin
         for e in col:
             w, h = _node_size(by_id[e], style)
             positions[e] = (x, y, w, h)
             y += h + style.get("node_v_gap", 34)
-        max_layer_h = max(max_layer_h, y)
-    width = margin * 2 + (max(columns) if columns else 0) * gx + style.get("min_node_w", 72)
-    height = max_layer_h + margin
+    max_x = max((p[0] + p[2]) for p in positions.values()) if positions else margin
+    max_y = max((p[1] + p[3]) for p in positions.values()) if positions else margin
+    width = max_x + margin
+    height = max_y + margin
     return positions, width, height, cycle_warn
 
 
@@ -293,7 +332,7 @@ def _compartment_layout(entities, relations, compartments, style):
         c["_bbox"] = (cx, cy, cw, max(c.get("_h", my) - cy + pad, 80))
         cx += cw + comp_gap
     # free entities (no compartment) appended below
-    free = [e for e in entities if e["id"] not in positions]
+    free = [e["id"] for e in entities if e["id"] not in positions]
     if free:
         fx = margin; fy = cy + max([c.get("_h", 0) for c in compartments] or [100]) + 40
         for eid in free:
@@ -340,7 +379,14 @@ def layout_diagram(entities, relations, style=None, layout_type=None, compartmen
         else:
             positions, width, height, warns = _concept_layout(entities, relations, s)
     positions = _resolve_overlaps(entities, positions, s)
-    _mark_feedback(relations, positions)
+    if layout_type in ("flow", "compartments"):
+        _mark_feedback(relations, positions)
+    else:
+        for r in relations:
+            r["feedback"] = False
+    # reserve bottom clearance for feedback arcs (drawn below the nodes)
+    if any(r.get("feedback") for r in relations):
+        height += 70
     canvas = {
         "width": max(220, int(width) + 40),
         "height": max(140, int(height) + 40),

@@ -11,6 +11,13 @@ import re
 from layout import estimate_text_size
 
 
+def _num(v, default):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return float(default)
+
+
 def _bbox_overlap(a, b, pad=0):
     ax, ay, aw, ah = a
     bx, by, bw, bh = b
@@ -32,7 +39,7 @@ def check_diagram(entities, relations, positions, canvas, style=None):
                                "msg": f"nodes {ids[i]} and {ids[j]} overlap",
                                "hint": "move one node or increase spacing"})
     # 2. text overflow
-    fs = float(style.get("font_size", 12))
+    fs = _num(style.get("font_size", 12), 12)
     for e in entities:
         if e["id"] in positions:
             x, y, w, h = positions[e["id"]]

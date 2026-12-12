@@ -87,28 +87,41 @@ def _marker_defs():
 def _edge_path(src_pos, dst_pos, arrow, feedback=False):
     x1, y1 = _node_center(src_pos)
     x2, y2 = _node_center(dst_pos)
-    ax, ay, bx, by = _trim_to_border(x1, y1, x2, y2, src_pos, dst_pos)
     marker = {"arrow": "url(#arrowhead)", "tee": "url(#teehead)",
               "circle": "url(#circlehead)", "diamond": "url(#arrowhead)", "none": ""}[arrow]
+    if src_pos is dst_pos:
+        # self-loop: a small arc above the node
+        cx = x1
+        top = src_pos[1]
+        w = src_pos[2]
+        return (f'M {cx - w * 0.25:.1f} {top:.1f} C {cx - w * 0.25:.1f} {top - 30:.1f}, '
+                f'{cx + w * 0.25:.1f} {top - 30:.1f}, {cx + w * 0.25:.1f} {top:.1f}'), marker
+    ax, ay, bx, by = _trim_to_border(x1, y1, x2, y2, src_pos, dst_pos)
     if feedback:
-        # dashed curved loop routed around the nodes
-        mx = (ax + bx) / 2
-        my = (ay + by) / 2
-        k = 40 if abs(by - ay) < 20 else abs(by - ay) * 0.5
-        d = (f'M {ax:.1f} {ay:.1f} C {mx:.1f} {ay - k:.1f}, '
-             f'{mx:.1f} {by + k:.1f}, {bx:.1f} {by:.1f}')
+        # dashed curved loop arcing *below* the nodes (bulges downward) so it
+        # never cuts through intermediate nodes; modest fixed clearance
+        k = 45
+        d = (f'M {ax:.1f} {ay:.1f} C {ax:.1f} {ay + k:.1f}, '
+             f'{bx:.1f} {by + k:.1f}, {bx:.1f} {by:.1f}')
     else:
         d = f'M {ax:.1f} {ay:.1f} L {bx:.1f} {by:.1f}'
     return d, marker
 
 
+def _num(v, default):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return float(default)
+
+
 def generate_svg(entities, relations, positions, canvas, style=None, legend=True, compartments=None):
     style = style or {}
     compartments = compartments or []
-    fs = float(style.get("font_size", 12))
+    fs = _num(style.get("font_size", 12), 12)
     font = style.get("font_family", 'Arial, "Noto Sans", "Noto Sans CJK SC", sans-serif')
     bg = style.get("background", "#ffffff")
-    ewidth = float(style.get("edge_width", 1.4))
+    ewidth = _num(style.get("edge_width", 1.4), 1.4)
     estroke = style.get("edge_stroke", "#33475b")
     parts = []
     parts.append('<?xml version="1.0" encoding="UTF-8"?>')
@@ -244,9 +257,11 @@ def apply_edits(svg_text, ops):
             node = _find_by_id(root, f"node-{elid}")
             if node is None:
                 rec["status"] = "not_found"; changelog.append(rec); continue
+            if "label" not in op and "text" not in op:
+                rec["status"] = "missing_field"; changelog.append(rec); continue
             text = node.find(_tag("text"))
             rec["before"] = {"label": node.get("data-label"), "text": text.text}
-            new_label = str(op["label"])
+            new_label = str(op.get("label", op.get("text", elid)))
             text.text = new_label
             node.set("data-label", new_label)
             rec["after"] = {"label": new_label, "text": new_label}
@@ -257,9 +272,16 @@ def apply_edits(svg_text, ops):
             t = node.get("transform") or "translate(0 0)"
             m = re.search(r"translate\(([-\d.]+)\s+([-\d.]+)\)", t)
             cx, cy = (float(m.group(1)), float(m.group(2))) if m else (0.0, 0.0)
-            dx = float(op.get("dx", 0)); dy = float(op.get("dy", 0))
+            try:
+                if "x" in op or "y" in op:
+                    nx = float(op.get("x", cx)); ny = float(op.get("y", cy))
+                    node.set("transform", f"translate({nx:.1f} {ny:.1f})")
+                else:
+                    dx = float(op.get("dx", 0)); dy = float(op.get("dy", 0))
+                    node.set("transform", f"translate({cx+dx:.1f} {cy+dy:.1f})")
+            except (TypeError, ValueError):
+                rec["status"] = "bad_value"; changelog.append(rec); continue
             rec["before"] = {"transform": t}
-            node.set("transform", f"translate({cx+dx:.1f} {cy+dy:.1f})")
             rec["after"] = {"transform": node.get("transform")}
         elif kind == "recolor":
             node = _find_by_id(root, f"node-{elid}")
@@ -316,11 +338,13 @@ def apply_edits(svg_text, ops):
                 parent.remove(node)
             rec["after"] = None
         elif kind == "add_node":
+            if "id" not in op:
+                rec["status"] = "missing_field"; changelog.append(rec); continue
             # append a minimal node at explicit position into layer-nodes
             layers = [el for el in root.iter(_tag("g")) if el.get("id") == "layer-nodes"]
             if layers:
-                x = float(op.get("x", 0)); y = float(op.get("y", 0))
-                w = float(op.get("w", 120)); h = float(op.get("h", 40))
+                x = _num(op.get("x", 0), 0); y = _num(op.get("y", 0), 0)
+                w = _num(op.get("w", 120), 120); h = _num(op.get("h", 40), 40)
                 fill, stroke = _cat_style(op.get("category", "concept"))
                 g = ET.Element(_tag("g"), {
                     "id": f"node-{op['id']}", "data-entity-id": op["id"],

@@ -62,18 +62,18 @@ def _png_pixels(path):
 def inspect_png(path, dpi_min=300):
     issues = []
     if not os.path.exists(path):
-        return [{"level": "error", "code": "png_missing", "msg": f"{path} not found"}]
+        return [{"level": "error", "code": "png_missing", "msg": f"{path} not found"}], {"path": path}
     meta = {"path": path, "size": os.path.getsize(path), "dpi_min_required": dpi_min}
     with open(path, "rb") as f:
         magic = f.read(8)
     if magic[:8] != b"\x89PNG\r\n\x1a\n":
         issues.append({"level": "error", "code": "png_bad_magic", "msg": "PNG magic bytes wrong"})
-        return issues
+        return issues, meta
     res = _png_pixels(path)
     if res is None:
         issues.append({"level": "unverified", "code": "png_pillow_unavailable",
                        "msg": "Pillow not available; pixel checks skipped"})
-        return issues
+        return issues, meta
     w, h, ink_frac, edge_frac = res
     meta["width"], meta["height"], meta["ink_fraction"], meta["edge_ink_fraction"] = w, h, round(ink_frac, 5), round(edge_frac, 5)
     if ink_frac < 0.0005:

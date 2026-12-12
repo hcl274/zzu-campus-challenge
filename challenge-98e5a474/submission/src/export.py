@@ -11,6 +11,7 @@ is reproducible.
 import os
 import shutil
 import subprocess
+import time
 
 
 def _which(cmd):
@@ -57,8 +58,10 @@ def _soffice_to_pdf(svg_path, pdf_path):
     if not _which("soffice"):
         return None
     outdir = os.path.dirname(pdf_path) or "."
-    rc, out, err = _run(["soffice", "--headless", "--convert-to", "pdf",
-                         "--outdir", outdir, svg_path], timeout=180)
+    # isolated user profile avoids concurrent-soffice lock contention
+    profile = f"file:///tmp/lo_profile_{os.getpid()}_{int(time.time() * 1000)}"
+    rc, out, err = _run(["soffice", "--headless", f"-env:UserInstallation={profile}",
+                         "--convert-to", "pdf", "--outdir", outdir, svg_path], timeout=180)
     if rc != 0:
         return None
     base = os.path.splitext(os.path.basename(svg_path))[0] + ".pdf"
@@ -166,10 +169,15 @@ def _matplotlib_pdf(diagram, pdf_path):
 
 
 def _draw_matplotlib(diagram):
+    import matplotlib
     import matplotlib.pyplot as plt
     from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
+    # prefer a CJK-capable font so Chinese labels survive the fallback preview
+    plt.rcParams["font.family"] = ["Noto Sans CJK SC", "WenQuanYi Micro Hei",
+                                   "WenQuanYi Zen Hei", "DejaVu Sans"]
     entities = diagram.get("entities", [])
     relations = diagram.get("relations", [])
+    compartments = diagram.get("compartments", [])
     positions = diagram.get("positions", {})
     canvas = diagram.get("canvas", {})
     fig, ax = plt.subplots(figsize=(max(6, canvas.get("width", 600) / 90),
@@ -177,6 +185,16 @@ def _draw_matplotlib(diagram):
     ax.set_xlim(0, canvas.get("width", 600))
     ax.set_ylim(canvas.get("height", 400), 0)
     ax.axis("off")
+    for c in compartments:
+        bb = c.get("_bbox")
+        if not bb:
+            continue
+        x, y, w, h = bb
+        ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0,rounding_size=8",
+                                    linewidth=1.1, edgecolor="#9aa8b8",
+                                    facecolor="#f5f8fb", linestyle=(0, (4, 3))))
+        ax.text(x + 8, y + 14, c.get("label", ""), fontsize=9, fontweight="bold",
+                color="#44566c", ha="left", va="top")
     for r in relations:
         if r["source"] in positions and r["target"] in positions:
             x1, y1, w1, h1 = positions[r["source"]]

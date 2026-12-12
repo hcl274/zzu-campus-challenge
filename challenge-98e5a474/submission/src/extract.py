@@ -52,7 +52,13 @@ def _safe_id(raw, used, prefix):
 def normalize_entities(raw_entities):
     """Return (entities, issues). Accepts list of dicts or a single dict."""
     if raw_entities is None:
-        return [], [{"level": "error", "msg": "no entities supplied"}]
+        return [], [{"level": "error", "code": "no_entities", "msg": "no entities supplied"}]
+    if isinstance(raw_entities, str):
+        return [], [{"level": "error", "code": "entities_not_list",
+                     "msg": f"entities must be a list of objects, got string: {raw_entities[:40]!r}"}]
+    if not isinstance(raw_entities, (list, tuple, dict)):
+        return [], [{"level": "error", "code": "entities_not_list",
+                     "msg": f"entities must be a list of objects, got {type(raw_entities).__name__}"}]
     if isinstance(raw_entities, dict):
         # allow {"A": {...}} keyed form
         items = []
@@ -61,17 +67,24 @@ def normalize_entities(raw_entities):
                 v = dict(v); v["label"] = k
             items.append(v)
         raw_entities = items
-    entities, issues, used = [], [], set()
+    entities, issues, used, seen_ids = [], [], set(), set()
     for i, e in enumerate(raw_entities):
         if isinstance(e, str):
             e = {"label": e}
         if not isinstance(e, dict):
-            issues.append({"level": "error", "msg": f"entity #{i} not an object"})
+            issues.append({"level": "error", "code": "entity_not_object",
+                           "msg": f"entity #{i} not an object"})
             continue
-        label = (e.get("label") or e.get("name") or "").strip()
+        label = str(e.get("label") or e.get("name") or "").strip()
         if not label:
-            issues.append({"level": "error", "msg": f"entity #{i} missing label"})
+            issues.append({"level": "error", "code": "entity_no_label",
+                           "msg": f"entity #{i} missing label"})
             continue
+        raw_id = str(e.get("id") or "").strip() if e.get("id") is not None else ""
+        if raw_id and raw_id in seen_ids:
+            issues.append({"level": "warning", "code": "duplicate_id",
+                           "msg": f"duplicate entity id '{raw_id}' (auto-renamed)"})
+        seen_ids.add(raw_id)
         eid = _safe_id(e.get("id"), used, f"e{i+1}")
         used.add(eid)
         ent = new_entity(
@@ -85,7 +98,7 @@ def normalize_entities(raw_entities):
             ent["compartment"] = str(e["compartment"])
         entities.append(ent)
     if not entities:
-        issues.append({"level": "error", "msg": "no valid entities"})
+        issues.append({"level": "error", "code": "no_valid_entities", "msg": "no valid entities"})
     return entities, issues
 
 
@@ -113,6 +126,9 @@ def normalize_relations(raw_relations, entities):
     """Return (relations, issues)."""
     if raw_relations is None:
         return [], []
+    if isinstance(raw_relations, str) or not isinstance(raw_relations, (list, tuple, dict)):
+        return [], [{"level": "error", "code": "relations_not_list",
+                     "msg": f"relations must be a list of objects, got {type(raw_relations).__name__}"}]
     if isinstance(raw_relations, dict):
         items = []
         for k, v in raw_relations.items():
@@ -131,17 +147,18 @@ def normalize_relations(raw_relations, entities):
         dst = _resolve(r.get("target") or r.get("to"), entities)
         rtype = r.get("type") or r.get("relation") or "regulates"
         if rtype not in RELATION_TYPES:
-            issues.append({"level": "warning", "msg": f"relation #{i} unknown type '{rtype}', using 'regulates'"})
+            issues.append({"level": "warning", "code": "unknown_relation_type",
+                           "msg": f"relation #{i} unknown type '{rtype}', using 'regulates'"})
             rtype = "regulates"
         if src is None or dst is None:
-            issues.append({"level": "error",
+            issues.append({"level": "error", "code": "unresolved_endpoint",
                            "msg": f"relation #{i} unresolved endpoint {r.get('source')!r}->{r.get('target')!r}"})
             continue
         rid = _safe_id(r.get("id"), used, f"r{i+1}")
         used.add(rid)
         srcs = r.get("sources") or r.get("evidence") or []
         if not srcs:
-            issues.append({"level": "warning",
+            issues.append({"level": "warning", "code": "relation_no_source",
                            "msg": f"relation {rid} ({src}->{dst}) has no source evidence"})
         relations.append(new_relation(
             rid, src, dst, rtype,
@@ -156,7 +173,7 @@ def normalize_relations(raw_relations, entities):
         linked.add(r["source"]); linked.add(r["target"])
     for e in entities:
         if e["id"] not in linked:
-            issues.append({"level": "warning",
+            issues.append({"level": "warning", "code": "isolated_entity",
                            "msg": f"entity {e['id']} ({e['label']}) is isolated (no relations)"})
     return relations, issues
 
@@ -181,10 +198,16 @@ def normalize_compartments(raw_compartments, entities):
         members = c.get("members") or []
         # also collect entities that declared this compartment
         members += [e["id"] for e in entities if e.get("compartment") == cid]
+        requested = set(str(m) for m in members)
         members = [m for m in dict.fromkeys(members) if m in ids]
-        label = (c.get("label") or cid).strip()
+        unknown = requested - set(members)
+        if unknown:
+            issues.append({"level": "warning", "code": "compartment_unknown_member",
+                           "msg": f"compartment {cid} references unknown member(s): {sorted(unknown)}"})
+        label = str(c.get("label") or cid).strip()
         if not members:
-            issues.append({"level": "warning", "msg": f"compartment {cid} has no members"})
+            issues.append({"level": "warning", "code": "compartment_no_members",
+                           "msg": f"compartment {cid} has no members"})
         comps.append(new_compartment(cid, label, members, c.get("style"), c.get("sources")))
     # entities declaring a compartment not in the list -> auto-create
     known = {c["id"] for c in comps}
@@ -207,6 +230,8 @@ def detect_contradictions(relations):
     contradictions = []
     keyed = {}
     for r in relations:
+        if r["source"] == r["target"]:
+            continue   # self-loops are not sign contradictions
         key = (r["source"], r["target"])
         keyed.setdefault(key, []).append(r)
     for (a, b), rs in keyed.items():
@@ -215,7 +240,7 @@ def detect_contradictions(relations):
             contradictions.append({"pair": (a, b), "kind": "opposite_sign",
                                    "msg": f"{a}->{b} marked both activates and inhibits"})
     for r in relations:
-        if r["type"] in ("causes", "precedes", "activates", "inhibits"):
+        if r["type"] in ("causes", "precedes", "activates", "inhibits") and r["source"] != r["target"]:
             rev = [o for o in relations
                    if o["source"] == r["target"] and o["target"] == r["source"]
                    and o["type"] in ("causes", "precedes", "activates", "inhibits")]
