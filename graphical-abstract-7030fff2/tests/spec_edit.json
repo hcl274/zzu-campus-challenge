@@ -1,0 +1,29 @@
+{
+  "title": "X 蛋白信号通路（编辑测试）",
+  "layout": "flow",
+  "canvas": {"width": 1200, "height": 800, "dpi": 200},
+  "question": {"heading": "研究问题", "text": "X 蛋白是否通过抑制 Y 激酶降低 Z 细胞增殖？",
+    "sources": [{"quote": "X 蛋白是否通过抑制 Y 激酶活性", "locator": "material_signal.txt"}]},
+  "method": {"heading": "方法", "text": "Z 细胞系中调控 X 蛋白，EdU 与免疫印迹检测。",
+    "sources": [{"quote": "用 EdU 掺入法测定细胞增殖率", "locator": "material_signal.txt"}]},
+  "results": {"heading": "核心结果",
+    "findings": [{"label": "增殖率下降", "value": "18", "unit": "%", "baseline": "对照 42%",
+      "sources": [{"quote": "增殖率由 42% 降至 18%", "locator": "material_signal.txt"}]}],
+    "sources": [{"quote": "增殖率由 42% 降至 18%", "locator": "material_signal.txt"}]},
+  "conclusion": {"heading": "结论", "text": "X 通过抑制 Y 降低 Z 增殖。",
+    "sources": [{"quote": "X 蛋白通过抑制 Y 激酶降低 Z 细胞的体外增殖", "locator": "material_signal.txt"}]},
+  "entities": [
+    {"id": "X", "label": "X 蛋白", "role": "蛋白", "sources": [{"quote": "X 蛋白", "locator": "material_signal.txt"}]},
+    {"id": "Y", "label": "Y 激酶", "role": "激酶", "sources": [{"quote": "Y 激酶", "locator": "material_signal.txt"}]}
+  ],
+  "relations": [
+    {"id": "r1", "source": "X", "target": "Y", "kind": "inhibits", "label": "抑制",
+      "sources": [{"quote": "抑制 Y 激酶", "locator": "material_signal.txt"}]}
+  ],
+  "edits": [
+    {"op": "set_label", "id": "Y", "value": "Y 激酶（磷酸化）"},
+    {"op": "recolor", "id": "X", "value": "#9467bd"},
+    {"op": "move", "id": "Y", "dx": 20, "dy": 0}
+  ],
+  "materials": ["material_signal.txt"]
+}

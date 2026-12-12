@@ -1,0 +1,462 @@
+"""Generate the editable SVG, apply source-preserving edits, and diff.
+
+The SVG is hand-written (no raster images), uses selectable <text>, stable
+object ids, semantic layers, and explicit polygon arrowheads (LibreOffice-safe).
+Every scientific object carries data-* provenance attributes so a reviewer can
+re-anchor it to the spec.json / source material.
+"""
+
+import math
+import re
+import xml.etree.ElementTree as ET
+
+import model
+
+
+def esc(s):
+    return (str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace('"', "&quot;"))
+
+
+def _fmt(v):
+    if v is None:
+        return ""
+    if isinstance(v, float):
+        return (f"{v:.4f}").rstrip("0").rstrip(".")
+    return str(v)
+
+
+# --------------------------------------------------------------------------
+# drawing helpers
+# --------------------------------------------------------------------------
+def _rect(x, y, w, h, fill, stroke, stroke_w=1.0, rx=0, cls="", ident="", extra=""):
+    a = f'class="{cls}" ' if cls else ""
+    i = f'id="{ident}" ' if ident else ""
+    rx = f'rx="{rx}" ' if rx else ""
+    return (f'<rect {i}{a}x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" '
+            f'{rx}fill="{fill}" stroke="{stroke}" stroke-width="{stroke_w}" {extra}/>')
+
+
+def _text(x, y, s, fs, fill, weight="normal", anchor="start", cls="", ident="", extra=""):
+    a = f'class="{cls}" ' if cls else ""
+    i = f'id="{ident}" ' if ident else ""
+    w = f'font-weight="{weight}" ' if weight != "normal" else ""
+    return (f'<text {i}{a}x="{x:.1f}" y="{y:.1f}" font-size="{fs}" fill="{fill}" '
+            f'text-anchor="{anchor}" {w}{extra}>{esc(s)}</text>')
+
+
+def _line(x1, y1, x2, y2, stroke, width, dash=None, cls="", ident="", extra=""):
+    a = f'class="{cls}" ' if cls else ""
+    i = f'id="{ident}" ' if ident else ""
+    d = f'stroke-dasharray="{dash}" ' if dash else ""
+    return (f'<line {i}{a}x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" '
+            f'stroke="{stroke}" stroke-width="{width}" {d}{extra}/>')
+
+
+def _polygon(points, fill, stroke, stroke_w=1.0, cls="", ident="", extra=""):
+    a = f'class="{cls}" ' if cls else ""
+    i = f'id="{ident}" ' if ident else ""
+    pts = " ".join(f"{x:.1f},{y:.1f}" for x, y in points)
+    return (f'<polygon {i}{a}points="{pts}" fill="{fill}" stroke="{stroke}" '
+            f'stroke-width="{stroke_w}" {extra}/>')
+
+
+def _group(ident, children, extra=""):
+    return f'<g id="{ident}" {extra}>{"".join(children)}</g>'
+
+
+# --------------------------------------------------------------------------
+# edges
+# --------------------------------------------------------------------------
+def _edge_geometry(src, dst, style):
+    """Center-to-center edge clipped to box borders + arrowhead triangle."""
+    x1, y1, w1, h1 = src
+    x2, y2, w2, h2 = dst
+    c1x, c1y = x1 + w1 / 2, y1 + h1 / 2
+    c2x, c2y = x2 + w2 / 2, y2 + h2 / 2
+    dx, dy = c2x - c1x, c2y - c1y
+    length = (dx * dx + dy * dy) ** 0.5 or 1.0
+    ux, uy = dx / length, dy / length
+    # shrink endpoints to the box boundaries
+    def clip(cx, cy, w, h, ux, uy):
+        # half-extents along the unit direction
+        tx = (w / 2) / (abs(ux) or 1e-9)
+        ty = (h / 2) / (abs(uy) or 1e-9)
+        t = min(tx, ty)
+        return cx + ux * t, cy + uy * t
+    ax1, ay1 = clip(c1x, c1y, w1, h1, ux, uy)
+    ax2, ay2 = clip(c2x, c2y, w2, h2, -ux, -uy)
+    return ax1, ay1, ax2, ay2
+
+
+def _arrow_head(x2, y2, ux, uy, size, fill):
+    # triangle pointing along (ux,uy) at the target endpoint
+    px, py = -uy, ux
+    tip = (x2, y2)
+    base = (x2 - ux * size, y2 - uy * size)
+    a = (base[0] + px * size * 0.5, base[1] + py * size * 0.5)
+    b = (base[0] - px * size * 0.5, base[1] - py * size * 0.5)
+    return _polygon([tip, a, b], fill, fill)
+
+
+def _tee_head(x2, y2, ux, uy, size, fill):
+    px, py = -uy, ux
+    a = (x2 + px * size * 0.6, y2 + py * size * 0.6)
+    b = (x2 - px * size * 0.6, y2 - py * size * 0.6)
+    return _line(a[0], a[1], b[0], b[1], fill, 2.4)
+
+
+def _open_head(x2, y2, ux, uy, size, fill):
+    px, py = -uy, ux
+    tip = (x2, y2)
+    base = (x2 - ux * size, y2 - uy * size)
+    a = (base[0] + px * size * 0.5, base[1] + py * size * 0.5)
+    b = (base[0] - px * size * 0.5, base[1] - py * size * 0.5)
+    seg = f'<polyline points="{tip[0]:.1f},{tip[1]:.1f} {a[0]:.1f},{a[1]:.1f} {b[0]:.1f},{b[1]:.1f}" '
+    return (seg + f'fill="none" stroke="{fill}" stroke-width="1.6"/>')
+
+
+def _relation_svg(rel, pos, style):
+    src, dst = rel["source"], rel["target"]
+    if src not in pos or dst not in pos:
+        return ""
+    ax1, ay1, ax2, ay2 = _edge_geometry(pos[src], pos[dst], style)
+    spec = model.RELATION_KINDS.get(rel["kind"], {"arrow": None, "dash": None})
+    stroke = style["ink"]
+    width = float(style["arrow_width"])
+    dash = spec.get("dash")
+    parts = []
+    line = _line(ax1, ay1, ax2, ay2, stroke, width, dash=dash,
+                 ident=f"rel-{rel['id']}",
+                 extra=f'data-relation-id="{esc(rel["id"])}" data-kind="{esc(rel["kind"])}"')
+    parts.append(line)
+    dx, dy = ax2 - ax1, ay2 - ay1
+    L = (dx * dx + dy * dy) ** 0.5 or 1.0
+    ux, uy = dx / L, dy / L
+    size = 10.0
+    arrow = spec.get("arrow")
+    if arrow == "arrow":
+        parts.append(_arrow_head(ax2, ay2, ux, uy, size, stroke))
+    elif arrow == "tee":
+        parts.append(_tee_head(ax2, ay2, ux, uy, size, stroke))
+    elif arrow == "open":
+        parts.append(_open_head(ax2, ay2, ux, uy, size, stroke))
+    # optional label
+    if rel.get("label"):
+        mx, my = (ax1 + ax2) / 2, (ay1 + ay2) / 2
+        parts.append(_text(mx, my - 6, rel["label"], float(style["small_size"]),
+                           style["muted"], anchor="middle"))
+    return "".join(parts)
+
+
+# --------------------------------------------------------------------------
+# charts
+# --------------------------------------------------------------------------
+def _chart_svg(ch, x, y, w, h, style, ident=""):
+    kind = (ch.get("kind") or ch.get("type") or "bar")
+    cats = [str(c) for c in (ch.get("categories") or [])]
+    series = [s for s in (ch.get("series") or []) if isinstance(s, dict)]
+    title = ch.get("title") or ""
+    x_label = ch.get("x_label") or ch.get("xlabel") or ""
+    y_label = ch.get("y_label") or ch.get("ylabel") or ""
+    unit = (series[0].get("unit") if series else "") or ch.get("unit") or ""
+
+    fs = float(style["small_size"])
+    title_h = fs * 1.5 + 6
+    legend_h = fs * 1.7 + 6
+    xlabel_h = fs * 1.5 + 4
+    ax_top = y + title_h
+    ax_bottom = y + h - legend_h - xlabel_h
+    ax_left = x + 54
+    ax_right = x + w - 12
+    plot_w = ax_right - ax_left
+    plot_h = ax_bottom - ax_top
+
+    parts = []
+    if title:
+        parts.append(_text(x, y + title_h - 8, title, fs, style["ink"], weight="bold",
+                           ident=f"chart-title-{ident}", extra=f'data-chart-id="{esc(ident)}"'))
+    parts.append(_line(ax_left, ax_top, ax_left, ax_bottom, style["ink"], 1.2))  # y axis
+    parts.append(_line(ax_left, ax_bottom, ax_right, ax_bottom, style["ink"], 1.2))  # x axis
+
+    vals = []
+    for s in series:
+        for v in s.get("values", []):
+            if isinstance(v, (int, float)):
+                vals.append(float(v))
+    vmin = min(vals) if vals else 0.0
+    vmax = max(vals) if vals else 1.0
+    if vmin == vmax:
+        vmax = vmin + 1.0
+    pad_r = (vmax - vmin) * 0.08 or 0.1
+    lo = min(0.0, vmin) if kind == "bar" else vmin - pad_r
+    hi = vmax + pad_r
+    span = (hi - lo) or 1.0
+
+    def ypos(v):
+        return ax_bottom - (float(v) - lo) / span * plot_h
+
+    for v in _nice_ticks(lo, hi, 4):
+        yy = ypos(v)
+        parts.append(_line(ax_left - 3, yy, ax_left, yy, style["muted"], 1.0))
+        parts.append(_text(ax_left - 6, yy + fs * 0.34, _fmt(v), fs, style["muted"],
+                           anchor="end"))
+    if y_label:
+        parts.append(_text(ax_left - 44, ax_top + plot_h / 2, y_label, fs, style["ink"],
+                           anchor="middle",
+                           extra='transform="rotate(-90 ' + f'{ax_left - 44:.1f},{ax_top + plot_h / 2:.1f}' + ')"'))
+
+    ncat = len(cats) or 1
+    nser = len(series) or 1
+    group_w = plot_w / ncat
+    bar_w = min(34, group_w * 0.8 / nser)
+    for ci, cat in enumerate(cats):
+        cx = ax_left + group_w * ci + group_w / 2
+        parts.append(_text(cx, ax_bottom + xlabel_h - 4, cat, fs, style["ink"], anchor="middle"))
+        for si, s in enumerate(series):
+            color = model.palette_hex(si)
+            vals_s = s.get("values", [])
+            v = float(vals_s[ci]) if ci < len(vals_s) and isinstance(vals_s[ci], (int, float)) else None
+            bx = cx - group_w * 0.4 + (si + 0.5) * (group_w * 0.8 / nser)
+            if kind == "bar" and v is not None:
+                y0 = ypos(0.0 if lo <= 0 <= hi else lo)
+                yv = ypos(v)
+                yy = min(y0, yv)
+                hh = abs(yv - y0)
+                parts.append(_rect(bx - bar_w / 2, yy, bar_w, hh, color, style["ink"], 0.8,
+                                   cls="bar", ident=f"chart-{ident}-{si}-{ci}",
+                                   extra=f'data-series="{esc(s.get("label", ""))}" data-cat="{esc(cat)}" data-value="{_fmt(v)}"'))
+                err = s.get("error")
+                if err and ci < len(err) and isinstance(err[ci], (int, float)):
+                    e = float(err[ci])
+                    ey_top = ypos(v + e); ey_bot = ypos(v - e)
+                    parts.append(_line(bx, ey_top, bx, ey_bot, style["ink"], 1.0))
+            elif kind in ("line", "points") and v is not None:
+                pts = [(ax_left + group_w * j + group_w / 2, ypos(float(series[si]["values"][j])))
+                       for j in range(ncat) if j < len(series[si].get("values", []))
+                       and isinstance(series[si]["values"][j], (int, float))]
+                if kind == "line" and len(pts) > 1:
+                    p = " ".join(f"{px:.1f},{py:.1f}" for px, py in pts)
+                    parts.append(f'<polyline points="{p}" fill="none" stroke="{color}" stroke-width="2.2"/>')
+                for px, py in pts:
+                    parts.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="3.6" fill="{color}" stroke="{style["ink"]}" stroke-width="0.7"/>')
+
+    # legend + unit on a clean bottom line
+    lx = ax_left
+    ly = y + h - legend_h + fs * 0.9
+    for si, s in enumerate(series):
+        color = model.palette_hex(si)
+        parts.append(_rect(lx, ly - fs * 0.7, 14, 14, color, style["ink"], 0.8,
+                           cls="legend-swatch", ident=f"legend-{ident}-{si}"))
+        parts.append(_text(lx + 19, ly + 4, s.get("label", ""), fs, style["ink"]))
+        lx += 19 + text_w(s.get("label", "") or "", fs) + 20
+    if unit:
+        parts.append(_text(ax_right, ly + 4, f"单位: {unit}", fs, style["muted"], anchor="end"))
+    if x_label:
+        parts.append(_text((ax_left + ax_right) / 2, y + h - 4, x_label, fs, style["muted"], anchor="middle"))
+    return "".join(parts)
+
+
+def text_w(t, fs):
+    from layout import text_w as _tw
+    return _tw(t, fs)
+
+
+def _nice_ticks(lo, hi, n=5):
+    """Return n round tick values covering [lo, hi]."""
+    span = (hi - lo) or 1.0
+    raw_step = span / max(1, n - 1)
+    mag = 10 ** math.floor(math.log10(raw_step))
+    for mult in (1.0, 2.0, 5.0, 10.0):
+        step = mult * mag
+        if raw_step <= step:
+            break
+    start = math.floor(lo / step) * step
+    ticks = []
+    v = start
+    while v <= hi + 1e-9 and len(ticks) <= n + 2:
+        if v >= lo - 1e-9:
+            ticks.append(round(v, 6))
+        v += step
+    if not ticks:
+        ticks = [lo, hi]
+    return ticks
+
+
+# --------------------------------------------------------------------------
+# main SVG
+# --------------------------------------------------------------------------
+def generate_svg(norm, scene, style):
+    W = scene["canvas"]["width"]
+    H = scene["canvas"]["height"]
+    dpi = scene["canvas"].get("dpi", 300)
+    ink = style["ink"]
+    parts = []
+
+    # background
+    parts.append(_rect(0, 0, W, H, style["background"], "none", 0, cls="layer-background"))
+
+    # title
+    if scene["title"]["text"]:
+        t = _text(scene["title"]["x"], scene["title"]["y"] + float(style["title_size"]) * 0.85,
+                  scene["title"]["text"], float(style["title_size"]), ink, weight="bold",
+                  ident="title")
+        parts.append(_group("layer-title", [t]))
+
+    # mechanism
+    if scene["mechanism"]:
+        m = scene["mechanism"]
+        g = []
+        g.append(_rect(m["x"], m["y"], m["w"], m["h"], "#f4f7fb", style["grid"], 1.0,
+                       cls="layer-mechanism", ident="mechanism-area"))
+        pos = m["nodes"]
+        for rel in m["edges"]:
+            g.append(_relation_svg(rel, pos, style))
+        for eid, (x, y, w, h) in pos.items():
+            label = next((e["label"] for e in norm["entities"] if e["id"] == eid), eid)
+            g.append(_rect(x, y, w, h, style["panel_fill"], ink, 1.2, rx=6,
+                           cls="entity", ident=f"ent-{eid}",
+                           extra=f'data-entity-id="{esc(eid)}"'))
+            g.append(_text(x + w / 2, y + h / 2 + float(style["body_size"]) * 0.35,
+                           label, float(style["body_size"]), ink, anchor="middle",
+                           ident=f"ent-label-{eid}"))
+        parts.append(_group("layer-mechanism", g))
+
+    # center charts (for the 'center' template)
+    if scene.get("center_charts"):
+        g = []
+        for ch, rect in scene["center_charts"]:
+            x, y, w, h = rect
+            g.append(_chart_svg(ch, x, y, w, h, style, ident=ch.get("id") or "center-chart"))
+        parts.append(_group("layer-charts", g))
+
+    # panels
+    g = []
+    for p in scene["panels"]:
+        x, y, w, h = p["x"], p["y"], p["w"], p["h"]
+        g.append(_rect(x, y, w, h, style["panel_fill"], style["panel_stroke"], 1.4,
+                       rx=style["panel_radius"], cls="panel", ident=f"panel-{p['role']}",
+                       extra=f'data-role="{esc(p["role"])}"'))
+        # reading-order badge
+        g.append(_text(x + 12, y + 18, str(p["reading_order"]), float(style["small_size"]),
+                       style["accent"], weight="bold", anchor="middle"))
+        g.append(_text(x + 30, y + float(style["heading_size"]) * 0.78, p["heading"],
+                       float(style["heading_size"]), ink, weight="bold",
+                       ident=f"heading-{p['role']}"))
+        yy = y + float(style["heading_size"]) + 26
+        for ln in p["lines"]:
+            if not ln:
+                yy += style["body_size"] * 0.6
+                continue
+            is_item = ln.startswith(("•", "限定:"))
+            fs = float(p["fs_small"] if is_item else p["fs_body"])
+            g.append(_text(x + 14, yy + fs * 0.8, ln, fs, ink if not is_item else style["muted"]))
+            yy += style["body_size"] * 1.38 if not is_item else style["small_size"] * 1.38
+        for ch in p["charts"]:
+            g.append(_chart_svg(ch, x + 10, yy + 4, w - 20, _chart_h(ch, w - 20), style,
+                                ident=ch.get("id") or f"{p['role']}-chart"))
+            yy += _chart_h(ch, w - 20) + 10
+    parts.append(_group("layer-panels", g))
+
+    # footer: legend of relation kinds + scale/size note
+    f = scene["footer"]
+    foot = []
+    foot.append(_text(f["x"], f["y"] + 12, "箭头: 实线箭头=有证据的因果/时序, T=抑制, 虚线=相关/关联(非因果), 空心=调控方向未明",
+                      float(style["caption_size"]), style["muted"], cls="layer-footer"))
+    foot.append(_text(f["x"] + f["w"], f["y"] + 12,
+                      f"画布 {W}×{H}px · {scene['canvas']['dpi']}dpi · 可编辑 SVG",
+                      float(style["caption_size"]), style["muted"], anchor="end"))
+    parts.append(_group("layer-footer", foot))
+
+    svg = (f'<?xml version="1.0" encoding="UTF-8"?>\n'
+           f'<svg xmlns="http://www.w3.org/2000/svg" '
+           f'width="{W / dpi * 25.4:.3f}mm" height="{H / dpi * 25.4:.3f}mm" '
+           f'viewBox="0 0 {W} {H}" font-family="{esc(style["font_family"])}" '
+           f'data-spec-hash="sha256-unset" data-status="generated">\n'
+           + "\n".join(parts) + "\n</svg>\n")
+    return svg
+
+
+def _chart_h(ch, avail_w):
+    from layout import _chart_height
+    return _chart_height(ch, avail_w)
+
+
+def save_svg(path, text):
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    return path
+
+
+# --------------------------------------------------------------------------
+# edits + diff
+# --------------------------------------------------------------------------
+def _find_entity_label(root, eid):
+    for el in root.iter():
+        if el.tag.endswith("text") and el.get("id") == f"ent-label-{eid}":
+            return el
+    return None
+
+
+def apply_edits(svg_text, edits):
+    """Apply spec edits; returns (new_svg, changelog)."""
+    if not edits:
+        return svg_text, []
+    try:
+        root = ET.fromstring(svg_text)
+    except ET.ParseError:
+        return svg_text, [{"op": "noop", "id": None, "error": "svg unparsable"}]
+    log = []
+    for ed in edits:
+        if not isinstance(ed, dict):
+            continue
+        op = ed.get("op")
+        eid = ed.get("id")
+        if op == "set_label" and eid:
+            el = _find_entity_label(root, eid)
+            if el is not None:
+                old = el.text or ""
+                el.text = str(ed.get("value", ""))
+                log.append({"op": op, "id": eid, "before": old, "after": el.text, "changed": True})
+            else:
+                log.append({"op": op, "id": eid, "changed": False, "reason": "entity not found"})
+        elif op == "recolor" and eid:
+            el = root.find(f".//*[@id='ent-{eid}']")
+            if el is not None:
+                old = el.get("fill")
+                el.set("fill", str(ed.get("value", old)))
+                log.append({"op": op, "id": eid, "before": old, "after": el.get("fill"), "changed": True})
+            else:
+                log.append({"op": op, "id": eid, "changed": False, "reason": "entity not found"})
+        elif op == "move" and eid:
+            el = root.find(f".//*[@id='ent-{eid}']")
+            if el is not None:
+                dx = float(ed.get("dx", 0)); dy = float(ed.get("dy", 0))
+                el.set("x", f"{float(el.get('x', 0)) + dx:.1f}")
+                el.set("y", f"{float(el.get('y', 0)) + dy:.1f}")
+                lbl = _find_entity_label(root, eid)
+                if lbl is not None:
+                    lbl.set("x", f"{float(lbl.get('x', 0)) + dx:.1f}")
+                    lbl.set("y", f"{float(lbl.get('y', 0)) + dy:.1f}")
+                log.append({"op": op, "id": eid, "dx": dx, "dy": dy, "changed": True})
+            else:
+                log.append({"op": op, "id": eid, "changed": False, "reason": "entity not found"})
+        else:
+            log.append({"op": op, "id": eid, "changed": False, "reason": "unsupported op"})
+    return ET.tostring(root, encoding="unicode"), log
+
+
+def diff_svg(before, after):
+    """Report removed/changed object ids; removed non-empty is a failure signal."""
+    def ids(text):
+        try:
+            root = ET.fromstring(text)
+        except ET.ParseError:
+            return set()
+        return {el.get("id") for el in root.iter() if el.get("id")}
+    a, b = ids(before), ids(after)
+    removed = sorted(a - b)
+    added = sorted(b - a)
+    return {"removed": removed, "added": added,
+            "changed_objects": removed or added,
+            "preserved": sorted(a & b)}

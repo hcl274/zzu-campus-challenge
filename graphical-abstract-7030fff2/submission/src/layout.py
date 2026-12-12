@@ -1,0 +1,322 @@
+"""Deterministic layout for a one-page graphical abstract.
+
+The agent supplies the science (spec.json); this module turns it into fixed
+geometry: a title band, an optional entity/relation mechanism strip, and the
+four panels (question / method / result / conclusion) in a reading-order
+template.  The same spec always yields the same geometry.
+"""
+
+import math
+import re
+
+import model
+
+
+# --------------------------------------------------------------------------
+# text metrics (deterministic approximation; CJK-aware)
+# --------------------------------------------------------------------------
+def char_w(ch, fs):
+    o = ord(ch)
+    if ch in " ":
+        return fs * 0.30
+    if ch in ".,:;!?'\"()[]{}|/-_+=<>~^·•":
+        return fs * 0.42
+    if 0x2E80 <= o <= 0x9FFF or 0xF900 <= o <= 0xFAFF or 0x3040 <= o <= 0x30FF:
+        return fs * 1.0  # CJK full-width
+    if o >= 0xAC00 and o <= 0xD7AF:
+        return fs * 1.0  # Hangul
+    if ch.isdigit():
+        return fs * 0.58
+    if ch.isupper():
+        return fs * 0.62
+    return fs * 0.52
+
+
+def text_w(text, fs):
+    return sum(char_w(c, fs) for c in str(text))
+
+
+def wrap(text, fs, max_w):
+    """Greedy wrap respecting explicit newlines."""
+    text = str(text)
+    lines = []
+    for para in text.split("\n"):
+        if para.strip() == "":
+            lines.append("")
+            continue
+        cur = ""
+        for ch in para:
+            if ch == " ":
+                nxt = cur + ch
+            else:
+                nxt = cur + ch
+            if cur and text_w(nxt, fs) > max_w:
+                lines.append(cur.rstrip())
+                cur = ch.lstrip()
+            else:
+                cur = nxt
+        lines.append(cur.rstrip())
+    return lines
+
+
+def line_h(fs):
+    return fs * 1.38
+
+
+# --------------------------------------------------------------------------
+# panel content assembly
+# --------------------------------------------------------------------------
+def build_panels(norm, style):
+    fs_body = float(style["body_size"])
+    fs_small = float(style["small_size"])
+
+    def panel(role, heading, body_text, items=None, charts=None, sources=None, extra=None):
+        return {
+            "role": role, "heading": heading, "body_text": body_text or "",
+            "items": items or [], "charts": charts or [],
+            "sources": sources or [], "extra": extra or "",
+        }
+
+    q = norm["question"]
+    m = norm["method"]
+    r = norm["results"]
+    c = norm["conclusion"]
+
+    panels = [
+        panel("question", q["heading"], q["text"], sources=q["sources"]),
+        panel("method", m["heading"], m["text"], items=m["steps"], sources=m["sources"]),
+    ]
+
+    findings = [{"label": f["label"], "value": f["value"], "unit": f["unit"],
+                 "baseline": f["baseline"], "sources": f["sources"]}
+                for f in r["findings"]]
+    panels.append(panel("result", r["heading"], r["text"], items=findings,
+                        charts=r["charts"], sources=r["sources"]))
+    panels.append(panel("conclusion", c["heading"], c["text"],
+                        sources=c["sources"], extra=c["qualification"]))
+    return panels
+
+
+def _panel_body_lines(panel, style, width):
+    fs_body = float(style["body_size"])
+    fs_small = float(style["small_size"])
+    pad = float(style["padding"])
+    avail = max(20, width - 2 * pad)
+    lines = wrap(panel["body_text"], fs_body, avail) if panel["body_text"] else []
+    for it in panel["items"]:
+        label = str(it.get("label") or "")
+        if it.get("value") is not None:
+            label += f"  {it['value']}"
+        unit = str(it.get("unit") or "")
+        if unit:
+            label += unit if unit in ("%", "°", "‰", "℃", "°C") else f" {unit}"
+        if it.get("baseline"):
+            label += f"  (对照: {it['baseline']})"
+        lines += wrap("• " + label, fs_small, avail)
+    extra = panel.get("extra")
+    if extra:
+        lines += wrap("限定: " + extra, fs_small, avail)
+    return lines, fs_body, fs_small
+
+
+def _estimate_panel_height(panel, style, width):
+    """Estimate the height needed for a panel's text + charts."""
+    lines, fs_body, fs_small = _panel_body_lines(panel, style, width)
+    h = float(style["padding"]) * 2
+    h += line_h(float(style["heading_size"])) + 6
+    for ln in lines:
+        h += line_h(fs_small if ln.startswith(("•", "限定:")) else fs_body)
+    for ch in panel["charts"]:
+        h += _chart_height(ch, width - 2 * float(style["padding"]))
+    return h
+
+
+def _chart_height(ch, avail_w):
+    kind = (ch.get("kind") or ch.get("type") or "bar")
+    ncat = len(ch.get("categories") or [])
+    if kind == "bar":
+        return max(170, 80 + 36 * max(1, ncat))
+    return 200
+
+
+# --------------------------------------------------------------------------
+# templates
+# --------------------------------------------------------------------------
+def _grid_rects(n, W, H, pad, gap, cols, rows):
+    """Split the content area into a cols x rows grid of equal cells."""
+    aw = W - 2 * pad - (cols - 1) * gap
+    ah = H - 2 * pad - (rows - 1) * gap
+    cw = aw / cols
+    ch = ah / rows
+    rects = []
+    for i in range(n):
+        r, c = divmod(i, cols)
+        rects.append((pad + c * (cw + gap), pad + r * (ch + gap), cw, ch))
+    return rects
+
+
+def layout_abstract(norm, style, canvas):
+    W = float(canvas["width"])
+    H = float(canvas["height"])
+    pad = float(style["padding"])
+    gap = float(style["panel_gap"])
+    title_h = line_h(float(style["title_size"])) + 14
+    mech_h = 0.0
+    footer_h = 30.0
+
+    layout = norm["layout"]
+    if layout not in model.TEMPLATES:
+        layout = "flow"
+
+    panels = build_panels(norm, style)
+
+    # optional mechanism strip consumes a band of its own (except 'center')
+    entities = norm["entities"]
+    relations = norm["relations"]
+    has_mech = bool(entities)
+
+    # In 'center', charts live in the central visual area, not inside the
+    # result panel (the corner panels stay compact text blocks).
+    center_charts = []
+    if layout == "center":
+        for p in panels:
+            if p["role"] == "result":
+                center_charts = list(p["charts"])
+                p["charts"] = []
+
+    # reserve height for mechanism band (adaptive to entity count)
+    content_top = pad + title_h
+    if has_mech and layout != "center":
+        fs = float(style["body_size"])
+        rows = mechanism_rows(entities, W - 2 * pad - 16, fs)
+        mech_h = rows * (line_h(fs) + 16) + 16
+        content_top += mech_h + gap
+
+    content_H = H - content_top - pad - footer_h
+    chart_rects = []
+
+    if layout == "flow":
+        rects = _grid_rects(4, W, content_H, pad, gap, 4, 1)
+        x0 = pad
+        # shift rects to start at content_top
+        rects = [(pad + c * (W - 2 * pad - 3 * gap) / 4, content_top,
+                  (W - 2 * pad - 3 * gap) / 4, content_H)
+                 for c in range(4)]
+    elif layout == "staged":
+        rects = [(pad, content_top + r * (content_H - 3 * gap) / 4,
+                  W - 2 * pad, (content_H - 3 * gap) / 4) for r in range(4)]
+    elif layout == "panel":
+        rects = _grid_rects(4, W, content_H, pad, gap, 2, 2)
+        rects = [(x, y + content_top, w, h) for (x, y, w, h) in rects]
+    elif layout == "comparison":
+        colw = (W - 2 * pad - gap) / 2
+        rects = []
+        for arm in range(2):
+            x = pad + arm * (colw + gap)
+            for r in range(4):
+                rects.append((x, content_top + r * (content_H - 3 * gap) / 4,
+                              colw, (content_H - 3 * gap) / 4))
+    else:  # center
+        # Q top-left, M bottom-left, R top-right, C bottom-right around a center visual
+        mw = min(W * 0.46, 560)
+        mh = min(content_H * 0.62, 400)
+        cx = (W - mw) / 2
+        cy = content_top + (content_H - mh) / 2
+        rects = [
+            (pad, content_top, W * 0.36, cy - content_top - gap / 2),          # Q
+            (pad, cy + mh + gap / 2, W * 0.36, content_top + content_H - cy - mh - gap / 2),  # M
+            (W - pad - W * 0.36, content_top, W * 0.36, cy - content_top - gap / 2),          # R
+            (W - pad - W * 0.36, cy + mh + gap / 2, W * 0.36, content_top + content_H - cy - mh - gap / 2),  # C
+        ]
+        center_rect = (cx, cy, mw, mh)
+        # split the center area among mechanism and charts
+        center_slots = []
+        if has_mech:
+            center_slots.append(("mech", None))
+        center_slots += [("chart", ch) for ch in center_charts]
+        n = len(center_slots)
+        if n:
+            item_h = (mh - (n - 1) * gap) / n
+            for i, (kind, ch) in enumerate(center_slots):
+                center_slots[i] = (kind, ch, (cx, cy + i * (item_h + gap), mw, item_h))
+        mech_rect = next((r for k, _, r in center_slots if k == "mech"), None)
+        chart_rects = [(ch, r) for k, ch, r in center_slots if k == "chart"]
+
+    # order panels: Q, M, R, C regardless of template
+    panel_rects = {p["role"]: rects[i] for i, p in enumerate(panels)}
+
+    # mechanism band geometry (non-center templates)
+    if has_mech and layout != "center":
+        mech_rect = (pad, pad + title_h, W - 2 * pad, mech_h)
+
+    # position entities inside the mechanism band
+    mech_scene = layout_mechanism(entities, relations, mech_rect, style) if mech_rect else None
+
+    scene = {
+        "canvas": canvas,
+        "title": {"x": pad, "y": pad, "w": W - 2 * pad, "h": title_h,
+                  "text": norm["title"]},
+        "mechanism": mech_scene,
+        "center_charts": chart_rects,
+        "panels": [],
+        "footer": {"x": pad, "y": H - pad - footer_h + 6, "w": W - 2 * pad, "h": footer_h - 6},
+    }
+
+    for p in panels:
+        x, y, w, h = panel_rects[p["role"]]
+        lines, fs_body, fs_small = _panel_body_lines(p, style, w)
+        scene["panels"].append({
+            "role": p["role"], "heading": p["heading"], "body_text": p["body_text"],
+            "items": p["items"], "charts": p["charts"], "sources": p["sources"],
+            "extra": p["extra"],
+            "x": round(x, 1), "y": round(y, 1), "w": round(w, 1), "h": round(h, 1),
+            "lines": lines, "fs_body": fs_body, "fs_small": fs_small,
+            "reading_order": {"question": 1, "method": 2, "result": 3, "conclusion": 4}[p["role"]],
+        })
+    scene["layout"] = layout
+    return scene
+
+
+# --------------------------------------------------------------------------
+# mechanism (entities + relations) layout
+# --------------------------------------------------------------------------
+def _pack_rows(entities, avail_w, fs, pad=8.0):
+    """Greedy row packing of entity boxes; returns list of rows (entity, w)."""
+    rows, cur, cur_w = [], [], 0.0
+    for e in entities:
+        lw = text_w(e["label"], fs) + 2 * pad
+        if cur and cur_w + lw + 16.0 > avail_w:
+            rows.append(cur)
+            cur, cur_w = [], 0.0
+        cur.append((e, lw))
+        cur_w += lw + (16.0 if len(cur) > 1 else 0.0)
+    if cur:
+        rows.append(cur)
+    return rows
+
+
+def mechanism_rows(entities, avail_w, fs):
+    return len(_pack_rows(entities, avail_w, fs))
+
+
+def layout_mechanism(entities, relations, rect, style):
+    if not entities:
+        return None
+    x, y, w, h = rect
+    fs = float(style["body_size"])
+    pad = 8.0
+    avail = w - 2 * pad
+    rows = _pack_rows(entities, avail, fs, pad)
+    nrows = len(rows)
+    row_h = (h - 2 * pad) / nrows if nrows else 0
+    pos = {}
+    for r, row in enumerate(rows):
+        total = sum(lw for _, lw in row) + 16.0 * (len(row) - 1)
+        cx = x + pad + (avail - total) / 2  # center the row horizontally
+        lh = line_h(fs)
+        for e, lw in row:
+            ey = y + pad + r * row_h + (row_h - lh) / 2
+            pos[e["id"]] = (round(cx, 1), round(ey, 1), round(lw, 1), round(lh, 1))
+            cx += lw + 16.0
+    return {"x": round(x, 1), "y": round(y, 1), "w": round(w, 1), "h": round(h, 1),
+            "nodes": pos, "edges": relations}
