@@ -1,0 +1,287 @@
+---
+name: apparatus-route-diagram
+description: >
+  Turn real experimental material into an editable, source-grounded apparatus
+  diagram (parts with ports and material/energy/signal connections) or a
+  technical-route diagram (stages, steps, branches, merges and feedback) as
+  native SVG with selectable text, stable object IDs, explicit provenance,
+  orthogonal pipe routing, automated consistency checks, and verified PNG/PDF
+  export. Trigger when the task asks to draw, revise or export an experimental
+  setup, equipment/装置图, process flow, 工艺路线 or 技术路线图 from actual
+  research material. Not for statistical data charts, poster art, or writing
+  the paper text itself.
+---
+
+# Apparatus & Technical-Route Diagram Skill
+
+This Skill turns real experimental material into an **editable, checkable,
+export-ready apparatus or route diagram** — not a decorative illustration.
+The pipeline is:
+
+```
+material → part/step & connection extraction → layout →
+  editable SVG (ports + orthogonal routing) → checks → PNG/PDF → result.json
+```
+
+A small deterministic Python toolkit (`src/`) does layout, SVG generation /
+editing, validation and export. The agent's job is the *semantic* part: read
+the actual source files and extract the parts, steps, ports and connections
+that the material **actually supports**. Never invent a part name, a quantity,
+a port, an arrow direction, a numeric value or a unit.
+
+## 1. Runtime contract (do not change)
+
+- Input: `/input/case.json` and `/input/task.md`, plus material files listed in
+  `case.json` (PDFs are the real sources; parse them, do not trust filenames).
+- Work dir: `/app/work` (intermediate files, `spec.json`).
+- Output dir: `/app/output` (final editable SVG + PNG/PDF + `result.json`).
+- Budget: 64 model requests, 900 s wall time, 16384 tokens/response.
+  Save the spec and SVG **early**, then improve incrementally.
+- The Skill scripts are installed under `/skills/weekly-skill/src/`. If that
+  path differs, locate them with:
+  `find /skills -name runner.py -path '*weekly-skill*' 2>/dev/null`.
+
+## 2. Two diagram kinds
+
+Decide once, from `task.md` and the material, which kind is needed:
+
+| kind | what it draws | key objects |
+|---|---|---|
+| `apparatus` | 实验装置图 — equipment + pipes/tubes | parts, ports, connections with flow type |
+| `route` | 技术路线图 / 工艺流程图 — stages & steps | stages, steps, precedence / branch / merge / feedback |
+| `flow` | plain process flow (no ports, no stages) | steps, precedence / parallel links |
+
+`kind` can be written in `spec.json`; otherwise it is auto-detected from the
+presence of ports / quantities (→ apparatus) or stages / branch-merge links
+(→ route).
+
+## 3. Pipeline, step by step
+
+### Step A — Read the source material
+
+1. Read `/input/case.json` (find `case_id`, `output_contract`, the list of
+   material files) and `/input/task.md`.
+2. Read every material file. For PDFs use the platform PDF text/render/OCR
+   tools; read the actual pages, not the filename. Record each finding's
+   **locator** (file + page/section/line) and a short verbatim quote.
+3. Identify what the diagram must show: which parts/steps, which connections,
+   and whether this is a *new diagram* or an *edit* of an existing draft SVG
+   (if a draft is provided, edit it — do not redraw).
+
+### Step B — Extract parts / steps (nodes)
+
+Every node carries `sources` (locator + quote) and an optional `uncertainty`.
+Apparatus parts additionally carry `ports` and `qty`; route steps carry
+`stage`, `inputs`, `outputs`.
+
+```json
+{"id": "reactor", "label": "反应器", "category": "reactor", "qty": 1,
+ "ports": [
+   {"id": "reactor.in", "side": "left", "label": "进料口", "kind": "material"},
+   {"id": "reactor.out", "side": "right", "label": "出料口", "kind": "material"}],
+ "attrs": {"T": {"value": 300, "unit": "K",
+                 "source": {"locator": "fig3.pdf p2", "quote": "300 K"}}},
+ "sources": [{"locator": "fig3.pdf p1", "quote": "反应器 ..."}],
+ "uncertainty": null}
+```
+
+Rules:
+- `id` — unique, stable, ASCII (`feed`, `pump1`, `reactor`). Do not renumber.
+- `label` — the exact term from the source; keep units where the source does.
+- `category` — apparatus: `vessel/reactor/tank/pump/valve/mixer/heater/cooler/
+  exchanger/separator/column/filter/sensor/controller/source/sink/instrument/
+  unit`; route: `process/stage/decision/start/end/concept`. Drives colour +
+  legend; keep it faithful to the source.
+- `qty` — the number of identical units the source states (default 1). A
+  `qty > 1` is drawn as one symbol with a `×N` suffix and flagged in checks —
+  never draw extra units the source does not place explicitly.
+- `ports` — only ports the material states. `side` ∈ `left/right/top/bottom`;
+  `kind` ∈ `material/energy/signal/mechanical/unspecified`.
+- `attrs` — measured values with `value` + `unit` + `source`. **Never fill a
+  value you did not read.**
+- `stage` (route) — the phase name; steps in the same stage share a vertical
+  band in the drawing.
+- `inputs` / `outputs` (route) — material/data in and out of the step, verbatim.
+
+### Step C — Extract connections / links (edges)
+
+Apparatus connections are anchored to ports and carry a **flow type**:
+
+```json
+{"id": "c1", "source": "reactor", "target": "separator",
+ "from_port": "reactor.out", "to_port": "separator.in",
+ "type": "material",
+ "sources": [{"locator": "fig3.pdf p2", "quote": "产物进入分离器"}]}
+```
+
+| flow type | meaning | line / arrow |
+|---|---|---|
+| `material` | 物料流 | solid, → |
+| `energy` | 能量流 (heat/cooling) | dashed, → |
+| `signal` | 信号/信息流 | dotted, → |
+| `mechanical` | 机械连接 | dash-dot, → |
+| `unspecified` | connection, flow type not stated | solid, no arrow |
+
+Route links use `precedes` (→), `parallel` (dashed —), `branch` (→, fan-out),
+`merge` (→, fan-in), `feedback` (dashed →, routed backward), `depends_on`
+(dotted →). Direction rules (the most common failure — check every arrow):
+- "A 进入 B" / "A flows into B" ⇒ `source=A, target=B`.
+- "B receives from A" ⇒ still `source=A, target=B`.
+- If the source does not state a direction, use `unspecified` and record
+  `uncertainty` — do not guess the arrow.
+- A branch must have ≥2 outgoing; a merge must have ≥2 incoming. Missing
+  partners are flagged by the checks, never silently invented.
+
+### Step D — Write the spec and generate
+
+Write `/app/work/spec.json`:
+
+```json
+{
+  "kind": "apparatus",           // apparatus | route | flow | null (auto)
+  "nodes": [ ...as above... ],
+  "edges": [ ...as above... ],
+  "edits": [],                   // optional local edits, see §4
+  "style": {}                    // optional overrides, see §6
+}
+```
+
+Then run:
+
+```bash
+python3 /skills/weekly-skill/src/runner.py \
+  --case /input/case.json --task /input/task.md \
+  --spec /app/work/spec.json --work /app/work --out /app/output
+```
+
+This writes `/app/output/diagram.svg`, `diagram.png`, `diagram.pdf` and
+`result.json`. Read `result.json`; if `status` is `partial` or `failed`, fix
+the issues in `checks.issues` and re-run (idempotent).
+
+### Step E — Verify (always)
+
+Open `diagram.svg` (or read it) and check every part name, quantity, port,
+connection direction, flow type, stage, number and unit against the source.
+Then confirm `result.json`: `files.svg/png/pdf` exist, `exports.*.valid==true`,
+and `checks.summary.errors == 0`. Fix or justify anything flagged.
+
+## 4. Editable SVG rules (enforced by the toolkit)
+
+- Text is real `<text>` (selectable); labels are never rasterized.
+- Layers: `layer-lanes`, `layer-edges`, `layer-nodes`, `layer-ports`,
+  `layer-legend`.
+- Nodes: `<g id="node-<id>" data-entity-id data-category data-label
+  data-qty data-sources>`.
+- Ports: `<g id="port-<node>-<port>" data-port-id data-node data-side>`.
+- Edges: `<g id="edge-<id>" data-edge-id data-type data-flow-type
+  data-sources>`; apparatus edges are orthogonal polylines between the exact
+  ports; route edges run from source border to target border.
+- Never embed a base64 `<image>` to fake editability — that fails validation.
+
+## 5. Local edits with source preservation
+
+For an *edit* task, put operations in `spec.json.edits` and re-run; the
+pipeline edits the SVG in place and reports a before/after diff.
+
+```json
+{"edits": [
+  {"op": "set_label", "id": "reactor", "label": "固定床反应器"},
+  {"op": "move", "id": "pump1", "dx": 0, "dy": 40},
+  {"op": "recolor", "id": "reactor", "fill": "#ffe0e0", "stroke": "#c0392b"},
+  {"op": "set_edge", "id": "c2", "type": "energy"},
+  {"op": "add_node", "id": "e9", "label": "新节点", "x": 120, "y": 200, "category": "unit"},
+  {"op": "remove", "id": "e3"}
+]}
+```
+
+Each op is recorded in `result.json.changelog`; the change set is in
+`result.json.diff` (`changed`/`added`/`removed`).
+
+## 6. Style overrides (optional)
+
+```json
+{"style": {
+  "font_family": "Arial, 'Noto Sans', 'Noto Sans CJK SC', sans-serif",
+  "font_size": 12, "node_fill": "#eef3f8", "node_stroke": "#33475b",
+  "edge_width": 1.4, "grid_x": 190, "grid_y": 110, "background": "#ffffff"}}
+```
+
+Category and flow-type colours are fixed in `src/svg.py`; change them only
+with a documented reason.
+
+## 7. Export & quality checks
+
+The runner performs, and `result.json.exports` records:
+
+- **SVG**: exists, has `<svg>`, `<text>`, layers, provenance attributes, no
+  raster smuggling.
+- **PNG/PDF**: real rendering (cairosvg → rsvg-convert → inkscape →
+  LibreOffice(+poppler/ghostscript) → matplotlib fallback). Verifies magic
+  bytes, dimensions (PNG) and page count (PDF).
+- **Diagram checks** (`checks.issues`): node overlap, text overflow, self-loop,
+  out-of-canvas, missing source, missing unit, dangling edge, port mismatch,
+  unported connection, unmerged branch, isolated node, quantity-noted.
+
+Read `result.json.checks.summary` after every run; fix `error` items first.
+
+## 8. Error handling
+
+| Situation | Action |
+|---|---|
+| material missing / unreadable | record in `uncertainty`, continue with what is available, `status: "partial"` |
+| contradictory description (opposite direction, both A→B and B→A) | extract both, keep `uncertainty`, `checks.contradictions` flags it |
+| port on a part not stated | do not invent the port; leave the connection unported and note it |
+| renderer unavailable | PNG/PDF noted as missing with the reason; SVG still delivered |
+| font missing (CJK) | fall back to generic `sans-serif`; note it in `human_confirm` |
+| no parts/steps extracted | do not fabricate; `status: "failed"` and explain |
+
+## 9. Scope & limitations
+
+In scope: **experimental apparatus / setup diagrams** (parts, ports, material
+/ energy / signal / mechanical connections), **process flows** and **technical
+routes** (stages, steps, precedence, parallel, branch, merge, feedback) as
+editable SVG with PNG/PDF previews and full provenance. Out of scope:
+statistical data charts and numerical fitting, judging whether the experimental
+design is scientifically sound, poster/cover art aesthetics, and article
+writing. Layout is automatic and deterministic; unusual topologies may need one
+manual `move` edit, which the edit ops support.
+
+## 10. Minimal example (illustrative — not a graded answer)
+
+`/app/work/spec.json`:
+
+```json
+{"kind": "apparatus",
+ "nodes": [
+   {"id":"feed","label":"原料罐","category":"tank",
+    "ports":[{"id":"feed.out","side":"right","kind":"material"}],
+    "sources":[{"locator":"material p1","quote":"原料罐"}]},
+   {"id":"pump1","label":"进料泵","category":"pump",
+    "ports":[{"id":"pump1.in","side":"left","kind":"material"},
+             {"id":"pump1.out","side":"right","kind":"material"}],
+    "sources":[{"locator":"material p1","quote":"进料泵"}]},
+   {"id":"reactor","label":"反应器","category":"reactor",
+    "ports":[{"id":"reactor.in","side":"left","kind":"material"}],
+    "sources":[{"locator":"material p1","quote":"反应器"}]}],
+ "edges": [
+   {"id":"c1","source":"feed","target":"pump1","type":"material",
+    "from_port":"feed.out","to_port":"pump1.in",
+    "sources":[{"locator":"material p1","quote":"原料经进料泵"}]},
+   {"id":"c2","source":"pump1","target":"reactor","type":"material",
+    "from_port":"pump1.out","to_port":"reactor.in",
+    "sources":[{"locator":"material p1","quote":"进入反应器"}]}]}
+```
+
+```bash
+python3 /skills/weekly-skill/src/runner.py --case /input/case.json \
+  --task /input/task.md --spec /app/work/spec.json --work /app/work --out /app/output
+```
+
+Illustrative `result.json` excerpt (not real scores):
+
+```json
+{"case_id": "case-1", "status": "success", "diagram_kind": "apparatus",
+ "files": {"svg": "diagram.svg", "png": "diagram.png", "pdf": "diagram.pdf"},
+ "checks": {"summary": {"errors": 0, "warnings": 0, "info": 0}},
+ "exports": {"png": {"valid": true}, "pdf": {"valid": true}, "svg": {"valid": true}}}
+```

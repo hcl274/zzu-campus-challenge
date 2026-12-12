@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""Synthetic (non-official) test suite for the apparatus-route-diagram Skill.
+
+Every fixture here is an *abstract, synthetic* case — none of them use the
+platform's fixed cases, and none are submitted as answers.  They exercise the
+failure modes the Skill must handle: dual-branch merge, multi-stage flow,
+parallel tasks, edits that keep connections, port conflicts, missing sources,
+long labels, canvas overflow, and export failures.
+"""
+
+import json
+import os
+import shutil
+import sys
+import tempfile
+import traceback
+
+SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "submission", "src")
+sys.path.insert(0, SRC)
+
+import runner  # noqa: E402
+import export as export_mod  # noqa: E402
+
+PASS, FAIL = [], []
+
+
+def check(name, cond, detail=""):
+    (PASS if cond else FAIL).append(name)
+    print(("PASS" if cond else "FAIL"), name, ("- " + detail if detail else ""))
+
+
+def _case(case_id, kind, nodes, edges, contract_fields=("editable_source", "exports",
+                                                        "provenance_and_changes", "case_id", "status")):
+    return {
+        "case_id": case_id, "example": True, "synthetic_data": True,
+        "task_instruction": "synthetic test",
+        "materials": ["material.md"],
+        "output_contract": {k: "" for k in contract_fields},
+    }, kind, nodes, edges
+
+
+def _run(spec, case):
+    tmp = tempfile.mkdtemp(prefix="art_")
+    work, out = os.path.join(tmp, "work"), os.path.join(tmp, "out")
+    case_path = os.path.join(tmp, "case.json")
+    with open(case_path, "w", encoding="utf-8") as f:
+        json.dump(case, f)
+    with open(os.path.join(tmp, "task.md"), "w", encoding="utf-8") as f:
+        f.write("synthetic")
+    spec_path = os.path.join(tmp, "spec.json")
+    with open(spec_path, "w", encoding="utf-8") as f:
+        json.dump(spec, f)
+    res = runner.run(spec, case["case_id"], case["output_contract"], work, out,
+                     kind=spec.get("kind"))
+    return res, out
+
+
+def test_apparatus_basic():
+    case, kind, nodes, edges = _case("SYN-app-001", "apparatus", [
+        {"id": "feed", "label": "原料罐", "category": "tank",
+         "ports": [{"id": "feed.out", "side": "right", "kind": "material"}],
+         "sources": [{"locator": "m p1", "quote": "原料罐"}]},
+        {"id": "pump1", "label": "进料泵", "category": "pump",
+         "ports": [{"id": "pump1.in", "side": "left", "kind": "material"},
+                   {"id": "pump1.out", "side": "right", "kind": "material"}],
+         "sources": [{"locator": "m p1", "quote": "进料泵"}]},
+        {"id": "reactor", "label": "反应器", "category": "reactor",
+         "ports": [{"id": "reactor.in", "side": "left", "kind": "material"},
+                   {"id": "reactor.cool", "side": "top", "kind": "energy"}],
+         "sources": [{"locator": "m p1", "quote": "反应器"}]},
+        {"id": "cooler", "label": "冷却器", "category": "cooler",
+         "ports": [{"id": "cooler.in", "side": "left", "kind": "energy"}],
+         "sources": [{"locator": "m p1", "quote": "冷却器"}]},
+    ], [
+        {"id": "c1", "source": "feed", "target": "pump1", "type": "material",
+         "from_port": "feed.out", "to_port": "pump1.in",
+         "sources": [{"locator": "m p1", "quote": "原料经进料泵"}]},
+        {"id": "c2", "source": "pump1", "target": "reactor", "type": "material",
+         "from_port": "pump1.out", "to_port": "reactor.in",
+         "sources": [{"locator": "m p1", "quote": "进入反应器"}]},
+        {"id": "c3", "source": "cooler", "target": "reactor", "type": "energy",
+         "from_port": "cooler.in", "to_port": "reactor.cool",
+         "sources": [{"locator": "m p1", "quote": "冷却器连接反应器"}]},
+    ])
+    res, out = _run({"kind": kind, "nodes": nodes, "edges": edges}, case)
+    check("apparatus_basic_success", res["status"] == "success", res["status"])
+    check("apparatus_basic_export", os.path.exists(os.path.join(out, "diagram.png"))
+          and os.path.exists(os.path.join(out, "diagram.pdf")))
+    check("apparatus_basic_no_errors", res["checks"]["summary"]["errors"] == 0,
+          str(res["checks"]["summary"]))
+
+
+def test_route_branch_merge():
+    case, kind, nodes, edges = _case("SYN-route-001", "route", [
+        {"id": "s1", "label": "材料准备", "stage": "阶段一", "category": "process",
+         "sources": [{"locator": "m p1", "quote": "材料准备"}]},
+        {"id": "s2", "label": "样品合成", "stage": "阶段一", "category": "process",
+         "sources": [{"locator": "m p1", "quote": "样品合成"}]},
+        {"id": "s3", "label": "表征A", "stage": "阶段二", "category": "process",
+         "sources": [{"locator": "m p1", "quote": "表征A"}]},
+        {"id": "s4", "label": "表征B", "stage": "阶段二", "category": "process",
+         "sources": [{"locator": "m p1", "quote": "表征B"}]},
+        {"id": "s5", "label": "数据分析", "stage": "阶段三", "category": "process",
+         "sources": [{"locator": "m p1", "quote": "数据分析"}]},
+        {"id": "s6", "label": "结论", "stage": "阶段三", "category": "end",
+         "sources": [{"locator": "m p1", "quote": "结论"}]},
+    ], [
+        {"id": "e1", "source": "s1", "target": "s2", "type": "precedes",
+         "sources": [{"locator": "m p1", "quote": "先材料后合成"}]},
+        {"id": "e2", "source": "s2", "target": "s3", "type": "branch",
+         "sources": [{"locator": "m p1", "quote": "分A/B"}]},
+        {"id": "e3", "source": "s2", "target": "s4", "type": "branch",
+         "sources": [{"locator": "m p1", "quote": "分A/B"}]},
+        {"id": "e4", "source": "s3", "target": "s5", "type": "merge",
+         "sources": [{"locator": "m p1", "quote": "合并"}]},
+        {"id": "e5", "source": "s4", "target": "s5", "type": "merge",
+         "sources": [{"locator": "m p1", "quote": "合并"}]},
+        {"id": "e6", "source": "s5", "target": "s6", "type": "precedes",
+         "sources": [{"locator": "m p1", "quote": "得出结论"}]},
+    ])
+    res, out = _run({"kind": kind, "nodes": nodes, "edges": edges}, case)
+    check("route_branch_merge_success", res["status"] == "success", res["status"])
+    check("route_has_3_lanes", len(res.get("lanes", [])) == 3, str(res.get("lanes")))
+
+
+def test_parallel_tasks():
+    case, kind, nodes, edges = _case("SYN-par-001", "route", [
+        {"id": "a", "label": "任务A", "category": "process",
+         "sources": [{"locator": "m p1", "quote": "A"}]},
+        {"id": "b", "label": "任务B", "category": "process",
+         "sources": [{"locator": "m p1", "quote": "B"}]},
+        {"id": "c", "label": "汇总", "category": "process",
+         "sources": [{"locator": "m p1", "quote": "C"}]},
+    ], [
+        {"id": "p1", "source": "a", "target": "b", "type": "parallel",
+         "sources": [{"locator": "m p1", "quote": "并行"}]},
+        {"id": "p2", "source": "a", "target": "c", "type": "precedes",
+         "sources": [{"locator": "m p1", "quote": "A后汇总"}]},
+        {"id": "p3", "source": "b", "target": "c", "type": "precedes",
+         "sources": [{"locator": "m p1", "quote": "B后汇总"}]},
+    ])
+    res, out = _run({"kind": kind, "nodes": nodes, "edges": edges}, case)
+    check("parallel_success", res["status"] == "success", res["status"])
+
+
+def test_edit_move_keeps_connections():
+    case, kind, nodes, edges = _case("SYN-edit-001", "apparatus", [
+        {"id": "a", "label": "A", "category": "tank",
+         "ports": [{"id": "a.out", "side": "right", "kind": "material"}],
+         "sources": [{"locator": "m p1", "quote": "A"}]},
+        {"id": "b", "label": "B", "category": "tank",
+         "ports": [{"id": "b.in", "side": "left", "kind": "material"}],
+         "sources": [{"locator": "m p1", "quote": "B"}]},
+    ], [
+        {"id": "c1", "source": "a", "target": "b", "type": "material",
+         "from_port": "a.out", "to_port": "b.in",
+         "sources": [{"locator": "m p1", "quote": "A到B"}]},
+    ])
+    spec = {"kind": kind, "nodes": nodes, "edges": edges,
+            "edits": [{"op": "move", "id": "b", "dx": 0, "dy": 30}]}
+    res, out = _run(spec, case)
+    check("edit_move_success", res["status"] == "success", res["status"])
+    check("edit_move_diff", res.get("diff") and "node-b" in (res["diff"].get("changed") or []),
+          str(res.get("diff")))
+    # edited SVG must still contain the edge
+    if res["files"].get("svg_edited"):
+        with open(os.path.join(out, res["files"]["svg_edited"]), encoding="utf-8") as f:
+            txt = f.read()
+        check("edit_keeps_edge", "edge-c1" in txt)
+
+
+def test_port_conflict():
+    case, kind, nodes, edges = _case("SYN-portconf-001", "apparatus", [
+        {"id": "a", "label": "A", "category": "tank",
+         "ports": [{"id": "a.out", "side": "right", "kind": "material"}],
+         "sources": [{"locator": "m p1", "quote": "A"}]},
+        {"id": "b", "label": "B", "category": "tank",
+         "ports": [{"id": "b.in", "side": "left", "kind": "material"}],
+         "sources": [{"locator": "m p1", "quote": "B"}]},
+    ], [
+        {"id": "c1", "source": "a", "target": "b", "type": "material",
+         "from_port": "a.NOTEXIST", "to_port": "b.in",
+         "sources": [{"locator": "m p1", "quote": "A到B"}]},
+    ])
+    res, out = _run({"kind": kind, "nodes": nodes, "edges": edges}, case)
+    codes = {i.get("code") for i in res["checks"]["issues"]}
+    check("port_conflict_flagged", "port_mismatch" in codes or "unknown port" in
+          " ".join(str(i.get("msg")) for i in res["checks"]["issues"]), str(codes))
+
+
+def test_missing_source():
+    case, kind, nodes, edges = _case("SYN-nosrc-001", "route", [
+        {"id": "a", "label": "A", "category": "process"},  # no sources
+    ], [
+        {"id": "e1", "source": "a", "target": "a", "type": "precedes"},  # no sources + self-loop
+    ])
+    res, out = _run({"kind": kind, "nodes": nodes, "edges": edges}, case)
+    codes = {i.get("code") for i in res["checks"]["issues"]}
+    check("missing_source_flagged", "missing_source" in codes, str(codes))
+    check("self_loop_flagged", "self_loop" in codes, str(codes))
+
+
+def test_long_label():
+    case, kind, nodes, edges = _case("SYN-long-001", "route", [
+        {"id": "a", "label": "这是一个非常非常非常非常非常非常长的中文标签用来测试文字溢出情况",
+         "category": "process", "sources": [{"locator": "m p1", "quote": "long"}]},
+        {"id": "b", "label": "B", "category": "process",
+         "sources": [{"locator": "m p1", "quote": "B"}]},
+    ], [
+        {"id": "e1", "source": "a", "target": "b", "type": "precedes",
+         "sources": [{"locator": "m p1", "quote": "A到B"}]},
+    ])
+    res, out = _run({"kind": kind, "nodes": nodes, "edges": edges}, case)
+    codes = {i.get("code") for i in res["checks"]["issues"]}
+    check("long_label_no_crash", res["status"] in ("success", "partial"), res["status"])
+    # a very long label widens its node past the canvas; the pipeline must flag it
+    check("long_label_overflow_flagged", "out_of_canvas" in codes or "text_overflow" in codes, str(codes))
+
+
+def test_export_failure():
+    # render_png/pdf must return (False, None, note) for a missing SVG
+    ok, renderer, note = export_mod.render_png("/nonexistent/never.svg", "/tmp/never.png", None)
+    check("export_missing_svg_fails", ok is False and renderer is None)
+    check("export_missing_svg_verify", export_mod.verify_png("/tmp/never.png") == {"exists": False})
+
+
+def test_selfcheck():
+    cks = runner.selfcheck()
+    check("selfcheck_importable", any(c.get("file") == "src/*.py" and c.get("importable") for c in cks))
+    check("selfcheck_frontmatter", any(c.get("file") == "SKILL.md" and c.get("frontmatter") for c in cks))
+
+
+def main():
+    tests = [test_apparatus_basic, test_route_branch_merge, test_parallel_tasks,
+             test_edit_move_keeps_connections, test_port_conflict, test_missing_source,
+             test_long_label, test_export_failure, test_selfcheck]
+    for t in tests:
+        try:
+            t()
+        except Exception:
+            FAIL.append(t.__name__)
+            print("ERROR", t.__name__)
+            traceback.print_exc()
+    print("\n=== summary ===")
+    print(f"passed {len(PASS)}/{len(PASS) + len(FAIL)}")
+    for f in FAIL:
+        print("  failed:", f)
+    return 1 if FAIL else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

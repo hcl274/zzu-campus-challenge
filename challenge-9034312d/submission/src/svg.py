@@ -1,0 +1,403 @@
+"""Generate and edit editable apparatus / technical-route SVGs.
+
+Design rules enforced here:
+  * labels are real <text> elements (selectable), never rasterized,
+  * every node / edge has a stable id and data-* provenance attributes,
+  * layers are explicit (<g id="layer-...">) so a human can hide/show them,
+  * apparatus connections are orthogonal polylines between exact ports,
+  * flow type drives line style and colour, and is reflected in the legend,
+  * editing re-serializes the same XML so unchanged objects stay intact.
+"""
+
+import json
+import re
+import xml.etree.ElementTree as ET
+
+from layout import estimate_text_size
+
+SVG_NS = "http://www.w3.org/2000/svg"
+ET.register_namespace("", SVG_NS)
+
+PALETTE = {
+    # category -> (fill, stroke)
+    "vessel":    ("#e8f0fb", "#3d6db5"),
+    "reactor":   ("#e8f0fb", "#3d6db5"),
+    "tank":      ("#e8f0fb", "#3d6db5"),
+    "pump":      ("#fdf3e3", "#c07c1f"),
+    "valve":     ("#fdf3e3", "#c07c1f"),
+    "mixer":     ("#fdf3e3", "#c07c1f"),
+    "heater":    ("#fbe9e7", "#c0392b"),
+    "cooler":    ("#e0f2f7", "#1f6f8b"),
+    "exchanger": ("#e0f2f7", "#1f6f8b"),
+    "separator": ("#f0ecfb", "#6b4fb5"),
+    "column":    ("#f0ecfb", "#6b4fb5"),
+    "filter":    ("#f0ecfb", "#6b4fb5"),
+    "sensor":    ("#e9f6ea", "#3d8b4f"),
+    "controller":("#e9f6ea", "#3d8b4f"),
+    "source":    ("#e9f6ea", "#3d8b4f"),
+    "sink":      ("#fbe9e7", "#c0392b"),
+    "instrument":("#eef3f8", "#33475b"),
+    "unit":      ("#eef3f8", "#33475b"),
+    "process":   ("#eef3f8", "#33475b"),
+    "stage":     ("#f4f0ec", "#8a6d3b"),
+    "decision":  ("#fdf6e3", "#b58a1f"),
+    "start":     ("#e9f6ea", "#3d8b4f"),
+    "end":       ("#fbe9e7", "#c0392b"),
+    "concept":   ("#eef3f8", "#33475b"),
+    "group":     ("#f4f4f4", "#777777"),
+    "other":     ("#eef3f8", "#33475b"),
+}
+DEFAULT_FILL, DEFAULT_STROKE = "#eef3f8", "#33475b"
+
+FLOW_COLORS = {
+    "material":   "#1f6f8b",
+    "energy":     "#c0392b",
+    "signal":     "#2e7d32",
+    "mechanical": "#6c3483",
+    "unspecified":"#555555",
+}
+LINK_COLORS = {
+    "precedes": "#33475b", "follows": "#33475b", "parallel": "#777777",
+    "branch": "#33475b", "merge": "#33475b", "feedback": "#b58a1f",
+    "depends_on": "#777777",
+}
+DASH = {"solid": "", "dashed": "6 4", "dotted": "2 3", "dashdot": "8 4 2 4"}
+
+
+def _esc(s):
+    return (str(s).replace("&", "&amp;").replace("<", "&lt;")
+            .replace(">", "&gt;").replace('"', "&quot;"))
+
+
+def _cat_style(category):
+    return PALETTE.get(category, (DEFAULT_FILL, DEFAULT_STROKE))
+
+
+def _marker_defs(colors):
+    colors = colors or ["#33475b"]
+    parts = ['<defs>']
+    for c in colors:
+        key = c.replace("#", "")
+        parts.append(
+            f'<marker id="arrowhead-{key}" viewBox="0 0 10 10" refX="9" refY="5" '
+            'markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
+            f'<path d="M0,0 L10,5 L0,10 z" fill="{c}"/></marker>'
+            f'<marker id="teehead-{key}" viewBox="0 0 10 10" refX="9" refY="5" '
+            'markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
+            f'<path d="M9,0 L9,10" stroke="{c}" stroke-width="2"/></marker>'
+        )
+    parts.append('</defs>')
+    return "".join(parts)
+
+
+def _polyline(pts):
+    d = "M " + " L ".join(f"{x:.1f} {y:.1f}" for x, y in pts)
+    return d
+
+
+def _edge_visual(edge):
+    """Return (color, dash, marker) for an edge."""
+    t = edge["type"]
+    if t in FLOW_COLORS:
+        color = FLOW_COLORS[t]
+    elif t in LINK_COLORS:
+        color = LINK_COLORS[t]
+    else:
+        color = "#555555"
+    dash = DASH.get(edge.get("line", "solid"), "")
+    key = color.replace("#", "")
+    marker = f"url(#arrowhead-{key})" if edge.get("arrow") == "arrow" else (
+        f"url(#teehead-{key})" if edge.get("arrow") == "tee" else "")
+    return color, dash, marker
+
+
+def generate_svg(nodes, edges, positions, anchors, routes, canvas, style=None,
+                 lanes=None, kind="route"):
+    style = style or {}
+    fs = float(style.get("font_size", 12))
+    font = style.get("font_family", STYLE_DEFAULT_FONT)
+    bg = style.get("background", "#ffffff")
+    ewidth = float(style.get("edge_width", 1.4))
+    ps = float(style.get("port_size", 7))
+    edge_colors = []
+    seen_c = set()
+    for e in edges:
+        color, _, _ = _edge_visual(e)
+        if color not in seen_c:
+            seen_c.add(color); edge_colors.append(color)
+    parts = ['<?xml version="1.0" encoding="UTF-8"?>']
+    parts.append(f'<svg xmlns="http://www.w3.org/2000/svg" width="{canvas["width"]}" '
+                 f'height="{canvas["height"]}" viewBox="0 0 {canvas["width"]} {canvas["height"]}">')
+    parts.append(_marker_defs(edge_colors))
+    parts.append(f'<rect x="0" y="0" width="{canvas["width"]}" height="{canvas["height"]}" fill="{bg}"/>')
+
+    # lanes (vertical phase bands for route diagrams)
+    if lanes:
+        parts.append('<g id="layer-lanes">')
+        for ln in lanes:
+            parts.append(
+                f'<g id="lane-{_esc(ln["id"])}" data-lane-id="{_esc(ln["id"])}">'
+                f'<rect x="{ln["x"]:.1f}" y="10" width="{ln["w"]:.1f}" '
+                f'height="{max(0, canvas["height"] - 20):.1f}" '
+                f'fill="#fafbfc" stroke="#d0d7df" stroke-dasharray="4 4"/>'
+                f'<text x="{ln["x"] + 4:.1f}" y="24" '
+                f'font-family="{_esc(font)}" font-size="11" fill="#666">{_esc(ln["label"])}</text>'
+                f'</g>')
+        parts.append('</g>')
+
+    # edges
+    parts.append('<g id="layer-edges">')
+    for e in edges:
+        pts = routes.get(e["id"])
+        if not pts or len(pts) < 2:
+            continue
+        color, dash, marker = _edge_visual(e)
+        dashattr = f' stroke-dasharray="{dash}"' if dash else ""
+        lab = f'<text x="{(pts[0][0]+pts[-1][0])/2:.1f}" y="{(pts[0][1]+pts[-1][1])/2 - 4:.1f}" ' \
+              f'font-family="{_esc(font)}" font-size="10" fill="{color}" text-anchor="middle">{_esc(e["label"])}</text>' \
+              if e.get("label") else ""
+        parts.append(
+            f'<g id="edge-{_esc(e["id"])}" data-edge-id="{_esc(e["id"])}" '
+            f'data-type="{_esc(e["type"])}" data-flow-type="{_esc(e.get("flow_type", e["type"]))}" '
+            f'data-sources="{_esc(json.dumps(e.get("sources", []), ensure_ascii=False))}">'
+            f'<path d="{_polyline(pts)}" fill="none" stroke="{color}" stroke-width="{ewidth}"'
+            f'{dashattr} marker-end="{marker}"/>{lab}'
+            f'</g>'
+        )
+    parts.append('</g>')
+
+    # nodes
+    parts.append('<g id="layer-nodes">')
+    for n in nodes:
+        pos = positions.get(n["id"])
+        if not pos:
+            continue
+        x, y, w, h = pos
+        fill, stroke = _cat_style(n.get("category"))
+        if n.get("style", {}).get("fill"):
+            fill = n["style"]["fill"]
+        if n.get("style", {}).get("stroke"):
+            stroke = n["style"]["stroke"]
+        label = n["label"]
+        qty_suffix = f" ×{n['qty']}" if (n.get("qty") or 1) != 1 else ""
+        tw, _ = estimate_text_size(label + qty_suffix, fs)
+        fs_used = fs if tw <= w - 8 else max(8, int(fs * (w - 8) / tw))
+        shape = "diamond" if n.get("category") == "decision" else (
+            "round" if n.get("category") in ("start", "end") else "rect")
+        if shape == "diamond":
+            body = (f'<polygon points="{w/2:.1f},0 {w:.1f},{h/2:.1f} {w/2:.1f},{h:.1f} 0,{h/2:.1f}" '
+                    f'fill="{fill}" stroke="{stroke}" stroke-width="1.3"/>')
+        elif shape == "round":
+            body = (f'<rect x="0" y="0" width="{w:.1f}" height="{h:.1f}" rx="{h/2:.1f}" '
+                    f'fill="{fill}" stroke="{stroke}" stroke-width="1.3"/>')
+        else:
+            body = (f'<rect x="0" y="0" width="{w:.1f}" height="{h:.1f}" rx="6" '
+                    f'fill="{fill}" stroke="{stroke}" stroke-width="1.3"/>')
+        parts.append(
+            f'<g id="node-{_esc(n["id"])}" data-entity-id="{_esc(n["id"])}" '
+            f'data-category="{_esc(n.get("category", "unit"))}" '
+            f'data-label="{_esc(label)}" data-qty="{n.get("qty", 1)}" '
+            f'data-sources="{_esc(json.dumps(n.get("sources", []), ensure_ascii=False))}" '
+            f'transform="translate({x:.1f} {y:.1f})">'
+            f'{body}'
+            f'<text x="{w/2:.1f}" y="{h/2 + fs_used*0.35:.1f}" text-anchor="middle" '
+            f'font-family="{_esc(font)}" font-size="{fs_used:.1f}" fill="#111111">{_esc(label + qty_suffix)}</text>'
+            f'</g>'
+        )
+    parts.append('</g>')
+
+    # ports
+    parts.append('<g id="layer-ports">')
+    for n in nodes:
+        pos = positions.get(n["id"])
+        if not pos:
+            continue
+        for p in n.get("ports") or []:
+            key = (n["id"], p["id"])
+            if key not in anchors:
+                continue
+            ax, ay, aside = anchors[key]
+            parts.append(
+                f'<g id="port-{_esc(n["id"])}-{_esc(p["id"])}" data-port-id="{_esc(p["id"])}" '
+                f'data-node="{_esc(n["id"])}" data-side="{aside}">'
+                f'<circle cx="{ax:.1f}" cy="{ay:.1f}" r="{ps}" fill="#ffffff" stroke="#33475b" stroke-width="1.2"/>'
+                f'</g>')
+    parts.append('</g>')
+
+    # legend
+    parts.append('<g id="layer-legend">')
+    cats = []
+    seen = set()
+    for n in nodes:
+        c = n.get("category", "unit")
+        if c not in seen:
+            seen.add(c); cats.append(c)
+    flow_types = []
+    seen_f = set()
+    for e in edges:
+        t = e.get("flow_type", e["type"])
+        if t in FLOW_COLORS and t not in seen_f:
+            seen_f.add(t); flow_types.append(t)
+    lx, ly = 12, canvas["height"] - 14
+    if cats:
+        parts.append(f'<text x="{lx}" y="{ly}" font-family="{_esc(font)}" font-size="10" fill="#555">Legend:</text>')
+        lx += 44
+        for c in cats:
+            fill, stroke = _cat_style(c)
+            parts.append(f'<rect x="{lx}" y="{ly-9}" width="12" height="12" fill="{fill}" stroke="{stroke}" stroke-width="1"/>')
+            parts.append(f'<text x="{lx+16}" y="{ly}" font-family="{_esc(font)}" font-size="10" fill="#333">{_esc(c)}</text>')
+            lx += 16 + max(30, len(c) * 6)
+    if flow_types:
+        if cats:
+            lx += 18
+        parts.append(f'<text x="{lx}" y="{ly}" font-family="{_esc(font)}" font-size="10" fill="#555">Flows:</text>')
+        lx += 42
+        for t in flow_types:
+            color = FLOW_COLORS[t]
+            dash = DASH.get(FLOW_TYPES_DASH.get(t, "solid"), "")
+            dashattr = f' stroke-dasharray="{dash}"' if dash else ""
+            key = color.replace("#", "")
+            parts.append(f'<line x1="{lx}" y1="{ly-4}" x2="{lx+22}" y2="{ly-4}" stroke="{color}" stroke-width="1.6"{dashattr} marker-end="url(#arrowhead-{key})"/>')
+            parts.append(f'<text x="{lx+27}" y="{ly}" font-family="{_esc(font)}" font-size="10" fill="#333">{_esc(t)}</text>')
+            lx += 30 + max(36, len(t) * 7)
+    parts.append('</g>')
+
+    parts.append('</svg>')
+    return "\n".join(parts) + "\n"
+
+
+STYLE_DEFAULT_FONT = 'Arial, "Helvetica Neue", "Noto Sans", "Noto Sans CJK SC", sans-serif'
+FLOW_TYPES_DASH = {"material": "solid", "energy": "dashed", "signal": "dotted",
+                   "mechanical": "dashdot", "unspecified": "solid"}
+
+
+def save_svg(path, text):
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    return path
+
+
+# ---------- editing ----------
+def _tag(name):
+    return f"{{{SVG_NS}}}{name}"
+
+
+def parse_svg(text):
+    return ET.fromstring(text)
+
+
+def _find_by_id(root, element_id):
+    for el in root.iter():
+        if el.get("id") == element_id:
+            return el
+    return None
+
+
+def _parent_of(root, el):
+    for p in root.iter():
+        for c in list(p):
+            if c is el:
+                return p
+    return None
+
+
+def _serialize(root):
+    body = ET.tostring(root, encoding="unicode")
+    body = body.replace("ns0:", "").replace(':ns0="http://www.w3.org/2000/svg"', ' xmlns="http://www.w3.org/2000/svg"')
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + body + "\n"
+
+
+def apply_edits(svg_text, ops):
+    """Apply edit operations; returns (new_svg, changelog)."""
+    root = parse_svg(svg_text)
+    changelog = []
+    for op in ops:
+        kind = op.get("op"); elid = op.get("id")
+        rec = {"op": kind, "id": elid, "before": None, "after": None}
+        node = _find_by_id(root, f"node-{elid}") or _find_by_id(root, f"edge-{elid}")
+        if kind == "set_label":
+            if node is None:
+                rec["status"] = "not_found"; changelog.append(rec); continue
+            text = node.find(_tag("text"))
+            rec["before"] = {"label": node.get("data-label")}
+            new_label = str(op["label"])
+            if text is not None:
+                text.text = new_label
+            node.set("data-label", new_label)
+            rec["after"] = {"label": new_label}
+        elif kind == "move":
+            if node is None:
+                rec["status"] = "not_found"; changelog.append(rec); continue
+            t = node.get("transform") or ""
+            m = re.search(r"translate\(([-\d.]+)\s+([-\d.]+)\)", t)
+            cx, cy = (float(m.group(1)), float(m.group(2))) if m else (0.0, 0.0)
+            rec["before"] = {"transform": t}
+            node.set("transform", f"translate({cx + float(op.get('dx', 0)):.1f} {cy + float(op.get('dy', 0)):.1f})")
+            rec["after"] = {"transform": node.get("transform")}
+        elif kind == "recolor":
+            if node is None:
+                rec["status"] = "not_found"; changelog.append(rec); continue
+            shape = node.find(_tag("rect")) or node.find(_tag("polygon"))
+            rec["before"] = {"fill": shape.get("fill") if shape is not None else None}
+            if shape is not None:
+                if "fill" in op: shape.set("fill", op["fill"])
+                if "stroke" in op: shape.set("stroke", op["stroke"])
+                rec["after"] = {"fill": shape.get("fill")}
+        elif kind == "set_edge":
+            if node is None:
+                rec["status"] = "not_found"; changelog.append(rec); continue
+            path = node.find(_tag("path"))
+            rec["before"] = {"type": node.get("data-type")}
+            node.set("data-type", str(op.get("type", node.get("data-type"))))
+            rec["after"] = {"type": node.get("data-type")}
+        elif kind == "remove":
+            if node is None:
+                rec["status"] = "not_found"; changelog.append(rec); continue
+            parent = _parent_of(root, node)
+            rec["before"] = {"id": node.get("id")}
+            if parent is not None:
+                parent.remove(node)
+            rec["after"] = None
+        elif kind == "add_node":
+            layers = [el for el in root.iter(_tag("g")) if el.get("id") == "layer-nodes"]
+            if layers:
+                x = float(op.get("x", 0)); y = float(op.get("y", 0))
+                w = float(op.get("w", 120)); h = float(op.get("h", 40))
+                fill, stroke = _cat_style(op.get("category", "unit"))
+                g = ET.Element(_tag("g"), {"id": f"node-{op['id']}", "data-entity-id": op["id"],
+                                           "data-label": op.get("label", op["id"]),
+                                           "transform": f"translate({x:.1f} {y:.1f})"})
+                ET.SubElement(g, _tag("rect"), {"x": "0", "y": "0", "width": f"{w}", "height": f"{h}",
+                                                "rx": "6", "fill": fill, "stroke": stroke, "stroke-width": "1.3"})
+                t = ET.SubElement(g, _tag("text"), {"x": f"{w/2}", "y": f"{h/2+4}", "text-anchor": "middle",
+                                                    "font-size": "12", "fill": "#111111"})
+                t.text = op.get("label", op["id"])
+                layers[0].append(g)
+                rec["after"] = {"id": g.get("id")}
+        else:
+            rec["status"] = "unknown_op"
+        changelog.append(rec)
+    return _serialize(root), changelog
+
+
+def diff_svg(before_text, after_text):
+    def inventory(text):
+        try:
+            root = parse_svg(text)
+        except Exception:
+            return {}
+        inv = {}
+        for el in root.iter(_tag("g")):
+            if el.get("id"):
+                inv[el.get("id")] = {
+                    "transform": el.get("transform"),
+                    "label": el.get("data-label"),
+                    "type": el.get("data-type"),
+                }
+        return inv
+    a, b = inventory(before_text), inventory(after_text)
+    return {
+        "changed": sorted(k for k in a if k in b and a[k] != b[k]),
+        "added": sorted(k for k in b if k not in a),
+        "removed": sorted(k for k in a if k not in b),
+    }
