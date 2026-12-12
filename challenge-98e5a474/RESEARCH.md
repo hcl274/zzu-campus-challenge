@@ -1,25 +1,42 @@
 # 研究记录与设计说明（challenge-98e5a474）
 
-## 1. GitHub 公开仓库检索结论
+## 1. GitHub 公开仓库检索结论（已复核更新）
 
-按题目要求检索了以下关键词，**未发现本题（challenge-98e5a474 / 科研示意图生成与编辑）的完整公开答案或同题参赛作品**：
+> 首次检索使用了网页搜索，误判为“未发现同题公开解法”。二次检索改用
+> GitHub Code/Repo Search API，**发现本题存在多份公开参赛作品**。以下为核实后的记录。
 
-- `challenge-98e5a474`（精确）—— 无匹配
-- `科研示意图生成与编辑` —— 仅返回通用绘图教程，无同题实现
-- `Bohrium scientific illustration` / `Bohrium Playground Skill`
-- `editable_relationship_schematic` / `editable relationship schematic` —— 无匹配
-- `scientific diagram generation SKILL.md` / `editable scientific SVG` / `scientific figure generation`
+**关键结论：本题公开解法较多，均属其他参赛者作品；本仓库代码未复用其中任何代码。**
 
-命中的相关（但非本题）开源项目，均**未复用其代码**：
+### 1.1 已发现的同题公开仓库（GitHub Code Search，关键词 `editable_relationship_schematic`、`科研示意图生成与编辑`）
 
-| 仓库 | 性质 | 与本作品关系 |
-|---|---|---|
-| `datawhalechina/happy-figure` | AI 科研绘图教程/手册 | 参考其“图型→结构化工作流”思路，未引用代码 |
-| `Yuan1z0825/nature-skills` | Nature 风格绘图 Skill | 仅确认“Skill 化科研绘图”这一形态已存在，未复用 |
-| `OpenDCAI/Paper2Any` | 图像编辑研究工具 | 方向相关，实现不同 |
-| `dptech-corp/bohr-agent-sdk` | 玻尔官方 Agent SDK | 平台背景资料，未使用 |
+| 仓库 | 主要作品/路径 | 许可证 | 技术路线要点 |
+|---|---|---|---|
+| `Xiasts/zzu-p2-01-scientific-diagrams-skill` | SKILL.md（v6.0 scientific-diagrams-editor） | 无（All rights reserved） | 五类图形语法（包含/并列/因果/抑制/反馈环）；保源 SVG DOM 编辑；`fig_eye.py` 几何扫雷（文字溢出、连线穿字、PDF 边界、PNG 裁边）；1400×880 分层画布 |
+| `Alita-xky/bohrium-efficiency-skills` | `research-schematic/SKILL.md` | **MIT** | 6–10 次调用预算；自动证据表（F1..逐字引文+定位）；spec.json→`fig_make.py` 一站式检查/渲染/回查；`NEXT/POLISH/DONE` 循环；`svg_edit.py` 保源编辑 |
+| `Richard-He-happy/bohr-p3-week3-portfolio` | `graphics-01/SKILL.md`（figure-lineage） | **MIT**（frontmatter 标注） | 单一模型派生 SVG/PNG/PDF/台账；`build_figure/read_sources/layout_studio/export_drivers` 四脚本；编辑带 sha256 基线 |
+| `ZhiangzhangTH/bohrium-nine-challenges` | `Challenge_01/`（含 4 案例 + 官方 checklist） | 无 | 10 脚本（networkx/PyMuPDF）；重构了自噬/昼夜节律/UPR/负向无源 4 案例；`provenance.json.spec_sha256` |
+| `wpz-0/scientific-schematic-builder` | SKILL.md | 无 | 证据表（逐字引文）；关系语法（activation/inhibition/binding/association/sequence/transformation/regulates/uncertain）；`compartments` 虚线容器；数据表驱动柱状/折线图；300 DPI；JSON schema + 期刊预设 |
+| `jgwy/research-skills` | `graphics-01/SKILL.md`（sci-figure-forge） | 无 | 面向 text-only 评测机（禁用 read_image）；`figtool.py init→spec.md→build`；PDF 单位 `p<页>.<n>`；`content_map.csv`+`edit_record.json`；TIFF 导出 |
+| `yeyuetingyan/bohrium-paper2deck` | `monthly/editable-relationship-schematic/` | 无 | 示例 `case.json` + `selftest.py`；印证 `case_id/task/materials/output_contract` 输入结构 |
+| `hehekevin/boerproduct` | `week4/graphics-科研绘图/…/SKILL.md` | 无 | 另一版本 Skill + worklog |
+| `CFZWzsc/bohr-p4-challenge-98e5a474` | README | 无 | p4 周赛版 |
+| `shaxiaoguang123/bohrium-cugb-round2-skills` | — | 无 | CUGB 分站第二轮（同题跨分站） |
+| `SanAntonio021/agents-skills` | `research-schematic-imagegen/SKILL.md` | 无 | 相关 Skill 集合 |
 
-本作品代码为**从零实现的原创代码**（Python 标准库 + 可选 numpy/matplotlib），不包含第三方参赛作品或完整答案，符合比赛原创性要求。未直接复制任何第三方代码，因此无许可证冲突。
+### 1.2 从公开仓库确认到的**接口信息**（非某人的“答案”，而是题面输入/输出约定）
+
+- `case.json` 结构（多份独立重构一致）：`case_id`、`task`（= `editable_relationship_schematic`）、`materials: {type, path}`、`output_contract`。
+- `output_contract` 两种被采用形态：`{kind:"figure", files:[figure.svg,png,pdf,result.json,…], editable_svg:true}` 或 `{editable_source, exports, manifest, verification, status}`。
+- **官方 `output_contract` 真实字段仍未被任何仓库公开**（`ZhiangzhangTH` 明确标注“官方契约未公开”，`yeyuetingyan` 标注“示例输入，非正式案例”）。故我方 runner 采用“读取并透传 `output_contract` + 按名回填”的防御式做法。
+- 输出惯例统一为 `figure.svg` / `figure.png` / `figure.pdf`（而非 `diagram.*`）。
+- 关系语法共识：**包含关系用嵌套容器框、不用普通边**；抑制用 T-bar；反馈用虚线回环。
+- 评测案例性质：公开仓库重构出**自噬、昼夜节律、内质网应激(UPR)、负向无源**四类生物通路案例，提示官方 3 案例大概率是生物关系示意图（figure03）。
+
+### 1.3 原创性与许可证声明
+
+- 上述仓库均为**其他参赛者的公开作品**。除 `Alita-xky`（MIT）与 `Richard-He-happy`（frontmatter 标 MIT，但仓库无 LICENSE 文件）外，**其余均无许可证**（默认 All rights reserved，不可复制）。
+- 本仓库 `submission/` 的代码是在发现这些仓库**之前**独立编写完成的，未复制、未改写上述任何仓库的 SKILL.md 或脚本；仅从公开题面材料中得知接口约定，并据此做防御式兼容。
+- 后续若借鉴技术思路，仅采用“思想/接口约定”层面的收敛（如输出命名 `figure.*`、包含用容器框、增加几何检查），不搬运任何人的代码或文案。
 
 ## 2. 官方题面与提交约定核对
 
