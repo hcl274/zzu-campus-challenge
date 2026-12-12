@@ -1,0 +1,119 @@
+{
+  "all_pass": true,
+  "counts": {
+    "pass": 11,
+    "fail": 0,
+    "warn": 0,
+    "unverified": 1
+  },
+  "checks": [
+    {
+      "check": "value_matches_source",
+      "result": "pass",
+      "note": "5 marks compared, 0 mismatches (rel_tol=1e-09, abs_tol=1e-12)",
+      "evidence": {
+        "mismatches": [],
+        "total": 5
+      }
+    },
+    {
+      "check": "error_bars_match_source",
+      "result": "pass",
+      "note": "5 error values compared, 0 mismatches",
+      "evidence": {
+        "mismatches": []
+      }
+    },
+    {
+      "check": "bar_geometry_reconstructs_value",
+      "result": "pass",
+      "note": "5 bars measured from delivered SVG, 0 deviate (rel_tol=0.001, abs_tol=0.5 pt)",
+      "evidence": {
+        "deviations": []
+      }
+    },
+    {
+      "check": "axis_unit_present",
+      "result": "pass",
+      "note": "y-axis label 'Expression (a.u.)' should carry unit 'a.u.'",
+      "evidence": "a.u."
+    },
+    {
+      "check": "legend_series_correspond",
+      "result": "unverified",
+      "note": "single series; no legend required",
+      "evidence": null
+    },
+    {
+      "check": "category_order_preserved",
+      "result": "pass",
+      "note": "5 categories, order matches source = True",
+      "evidence": {
+        "figure": [
+          "WT",
+          "KO",
+          "OE",
+          "KD",
+          "RES"
+        ],
+        "source": [
+          "WT",
+          "KO",
+          "OE",
+          "KD",
+          "RES"
+        ]
+      }
+    },
+    {
+      "check": "significance_source_valid",
+      "result": "pass",
+      "note": "4 significance markers; groups resolve = True",
+      "evidence": {
+        "unresolved": []
+      }
+    },
+    {
+      "check": "labels_rendered_as_text",
+      "result": "pass",
+      "note": "6 key labels; 0 not found in SVG text",
+      "evidence": {
+        "missing": []
+      }
+    },
+    {
+      "check": "axis_baseline_zero",
+      "result": "pass",
+      "note": "baseline appropriate for chart type/scale",
+      "evidence": {
+        "ylim": [
+          0.0,
+          26.15067
+        ]
+      }
+    },
+    {
+      "check": "label_overlap_heuristic",
+      "result": "pass",
+      "note": "category count/length within heuristic threshold",
+      "evidence": null
+    },
+    {
+      "check": "exports_complete",
+      "result": "pass",
+      "note": "formats svg/png/pdf present = True",
+      "evidence": {
+        "missing": []
+      }
+    },
+    {
+      "check": "null_and_negative_handled",
+      "result": "pass",
+      "note": "4 null marks skipped explicitly, 0 negative values retained",
+      "evidence": {
+        "nulls": 4,
+        "negatives": 0
+      }
+    }
+  ]
+}

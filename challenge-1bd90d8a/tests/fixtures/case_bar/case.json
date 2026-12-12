@@ -1,0 +1,19 @@
+{
+  "case_id": "SYNTH-bar-001",
+  "example": true,
+  "synthetic_data": true,
+  "task_instruction": "Draw a publication bar chart from expression.csv with axis labels, units, legend, n and significance markers; deliver an editable SVG.",
+  "materials": ["expression.csv", "material.md"],
+  "chart_type": "bar",
+  "output_contract": {
+    "editable_source": "layered editable source file",
+    "exports": "exported SVG with size, font and colour checks",
+    "provenance_and_changes": "element -> source row/column mapping and change record",
+    "case_id": "",
+    "compliance_checks": "",
+    "content_map": "",
+    "exceptions": "",
+    "export_artifact": "",
+    "status": ""
+  }
+}

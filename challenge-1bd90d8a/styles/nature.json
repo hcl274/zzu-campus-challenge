@@ -1,0 +1,18 @@
+{
+  "name": "nature",
+  "description": "Compact Nature-family single-column style: 7 pt Arial/DejaVu, muted colour-blind-safe palette, thin spines, no grid.",
+  "colors": ["#3B6EA5", "#D95F02", "#7570B3", "#1B9E77", "#E7298A", "#66A61E", "#E6AB02", "#A6761D"],
+  "font_size": 7.0,
+  "label_size": 7.5,
+  "tick_size": 6.5,
+  "legend_size": 6.5,
+  "line_width": 0.8,
+  "bar_edge": "white",
+  "bar_edge_width": 0.4,
+  "capsize": 2.0,
+  "grid": false,
+  "transparent": false,
+  "dpi": 300,
+  "save_pad_inches": 0.02,
+  "size_in": [3.6, 2.8]
+}

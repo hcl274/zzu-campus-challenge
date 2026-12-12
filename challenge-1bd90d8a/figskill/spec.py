@@ -1,0 +1,371 @@
+"""Chart specification: from tables + notes to a data-to-visual encoding.
+
+The spec is a plain, JSON-serialisable dict that ``render`` consumes.  It is
+built deterministically from the parsed tables and the task/notes, and can be
+overridden field-by-field with a ``spec.json`` written by the agent when the
+automatic inference needs a correction.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Dict, List, Optional, Tuple
+
+from .io import Case, Table, parse_unit_from_label
+
+# ---------------------------------------------------------------------------
+# error / n column detection
+# ---------------------------------------------------------------------------
+
+_SD_PAT = re.compile(r"\bSD\b|\bSTD\b|standard\s*dev", re.IGNORECASE)
+_SEM_PAT = re.compile(r"\bSEM\b|\bSE\b|\bSE\s*M\b|standard\s*error", re.IGNORECASE)
+_CI_PAT = re.compile(r"\bCI\b|conf(?:idence)?\s*interval", re.IGNORECASE)
+_N_PAT = re.compile(r"^\s*n\s*$|^\s*N\s*$|\bn\b.*(group|sample|per)|replicate", re.IGNORECASE)
+
+
+def error_type_of(name: str) -> Optional[str]:
+    """Detect an error-column semantics from a column name.
+
+    Column names in the wild use separators ("TNF_SEM", "TNF SD", "SD (a.u.)",
+    "CI95"), so detection splits on ``_``/whitespace/parens and matches whole
+    tokens rather than relying on ``\\b`` (which breaks on underscores).
+    """
+    s = str(name)
+    for token in re.split(r"[_\s()]+", s):
+        up = token.upper()
+        if up in ("SD", "STD", "STDEV", "DEVIATION"):
+            return "SD"
+        if up in ("SEM", "SE", "SEM"):
+            return "SEM"
+        if up == "CI" or up.startswith("CI") or up.startswith("CONF"):
+            return "CI"
+    return None
+
+
+def is_n_column(name: str) -> bool:
+    return bool(_N_PAT.search(name))
+
+
+def _is_categorical(table: Table, col: str) -> bool:
+    return table.column_kind.get(col, "text") in ("text", "mixed")
+
+
+def _is_numeric(table: Table, col: str) -> bool:
+    return table.column_kind.get(col, "text") in ("numeric", "mixed")
+
+
+# ---------------------------------------------------------------------------
+# significance parsing from free text
+# ---------------------------------------------------------------------------
+
+def _p_to_marker(p: float) -> str:
+    if p <= 0.001:
+        return "***"
+    if p <= 0.01:
+        return "**"
+    if p <= 0.05:
+        return "*"
+    return "ns"
+
+
+_P_VALUE = re.compile(r"p\s*(?P<op>[<>=])\s*(?P<val>\d*\.?\d+)", re.IGNORECASE)
+_NS = re.compile(r"\bn\.?s\.?\b|not\s+significant|no\s+significant", re.IGNORECASE)
+_MARK = re.compile(r"p\s*[<>=]\s*\d*\.?\d+|\bn\.?s\.?\b|not\s+significant", re.IGNORECASE)
+_WINDOW = 110
+
+
+def _nearest_two_in_window(window: str, categories: List[str]):
+    """Last two category mentions (by position) inside a text window."""
+    mentions = []
+    for c in categories:
+        for m in re.finditer(r"\b" + re.escape(c) + r"\b", window):
+            mentions.append((m.start(), c))
+    mentions.sort()
+    if len(mentions) < 2:
+        return None
+    return mentions[-2][1], mentions[-1][1]
+
+
+def parse_significance(notes_text: str, categories: List[str]) -> List[dict]:
+    """Extract significance statements and bind them to real category labels.
+
+    The notes are flattened (wrapped lines are joined), then each p-value or
+    explicit "n.s." marker takes the two nearest category mentions in the
+    window immediately before it.  This handles several comparisons in one
+    sentence and is robust to line wrapping.
+    """
+    found: List[dict] = []
+    text = re.sub(r"\s*\n+\s*", " ", notes_text or "")
+    if not text:
+        return found
+    seen_pairs = set()
+    for m in _MARK.finditer(text):
+        start = m.start()
+        window = text[max(0, start - _WINDOW):start]
+        pair = _nearest_two_in_window(window, categories)
+        if pair is None:
+            continue
+        a, b = pair
+        if a == b:
+            continue
+        key = tuple(sorted((a, b)))
+        if key in seen_pairs:
+            continue
+        seen_pairs.add(key)
+
+        pm = _P_VALUE.match(m.group(0))
+        if pm:
+            op = pm.group("op")
+            p = float(pm.group("val"))
+            if op == ">" and p >= 0.05:
+                p = 1.0
+            marker = _p_to_marker(p)
+            p_text = f"p{op}{pm.group('val')}"
+        else:
+            p, marker, p_text = 1.0, "ns", "n.s."
+        found.append({
+            "group1": a, "group2": b, "p": p,
+            "p_text": p_text, "marker": marker, "source": "notes",
+        })
+    return found
+
+
+# ---------------------------------------------------------------------------
+# spec building
+# ---------------------------------------------------------------------------
+
+
+def _chart_type_from_task(task: str, hint: Optional[str]) -> str:
+    t = (task or "").lower()
+    if hint:
+        h = hint.lower()
+        for key in ("bar", "line", "scatter", "box", "heatmap", "heat map", "multi"):
+            if key in h:
+                return "box" if "box" in h else key.split(" ")[0]
+    if "box" in t or "箱" in task:
+        return "box"
+    if "heat" in t or "热" in task:
+        return "heatmap"
+    if "scatter" in t or "散点" in task or "correlation" in t:
+        return "scatter"
+    if "line" in t or "折线" in task or "time course" in t or "kinetics" in t:
+        return "line"
+    if "bar" in t or "柱" in task or "histogram" in t:
+        return "bar"
+    return "bar"
+
+
+def _match_error_column(table: Table, value_col: str) -> Tuple[Optional[str], Optional[str]]:
+    """Return (error_column, error_type) for a value column, if any."""
+    base, unit = parse_unit_from_label(value_col)
+    candidates = []
+    for h in table.header:
+        if h == value_col:
+            continue
+        et = error_type_of(h)
+        if et is None:
+            continue
+        # score by shared stem
+        hbase, _ = parse_unit_from_label(h)
+        score = 0
+        if base and hbase and (base in hbase or hbase in base):
+            score += 2
+        if unit and unit in h:
+            score += 1
+        candidates.append((score, h, et))
+    if not candidates:
+        # try a bare "SD"/"SEM"/"SE" column
+        for h in table.header:
+            et = error_type_of(h)
+            if et and h.strip().lower() in ("sd", "sem", "se", "ci", "error"):
+                return h, et
+        return None, None
+    candidates.sort(key=lambda c: -c[0])
+    return candidates[0][1], candidates[0][2]
+
+
+def _find_n_column(table: Table) -> Optional[str]:
+    for h in table.header:
+        if is_n_column(h):
+            return h
+    return None
+
+
+def _detect_layout(table: Table) -> Tuple[str, Optional[str]]:
+    """Return (layout, group_column).  wide = one category col + many numeric
+    value cols; long = category + value + optional group."""
+    cats = [h for h in table.header if _is_categorical(table, h)]
+    nums = [h for h in table.header if _is_numeric(table, h) and not is_n_column(h)
+            and error_type_of(h) is None]
+    if len(cats) >= 1 and len(nums) >= 2:
+        return "wide", None
+    if len(cats) >= 2 and len(nums) >= 1:
+        # likely long format: one cat is x, another is group
+        return "long", None
+    if len(cats) >= 1 and len(nums) == 1:
+        return "long", None
+    return "wide", None
+
+
+def build_spec(case: Case, table: Optional[Table] = None) -> dict:
+    """Build a chart spec from the case.  Returns a JSON-safe dict."""
+    table = table or (case.tables[0] if case.tables else None)
+    notes_text = "\n".join(n.text for n in case.notes)
+    chart_type = _chart_type_from_task(case.task, case.chart_type)
+
+    spec: Dict[str, Any] = {
+        "chart_type": chart_type,
+        "title": None,
+        "x": None,
+        "y": None,
+        "series": [],
+        "significance": [],
+        "n": None,
+        "style": "nature",
+        "export": {
+            "formats": ["svg", "png", "pdf"],
+            "dpi": 300,
+            "size_in": [3.6, 2.8],
+        },
+        "layout": "wide",
+        "group": None,
+        "notes_used": bool(notes_text),
+    }
+
+    if table is None:
+        spec["parse_warnings"] = ["no tabular material found"]
+        return spec
+
+    spec["source_table"] = table.name
+    layout, group = _detect_layout(table)
+    spec["layout"] = layout
+
+    cats = [h for h in table.header if _is_categorical(table, h)]
+    nums = [h for h in table.header if _is_numeric(table, h)
+            and not is_n_column(h) and error_type_of(h) is None]
+
+    if layout == "wide" or len(nums) >= 2:
+        # x = first categorical column (or first column overall)
+        x_col = cats[0] if cats else table.header[0]
+        categories = [str(v) if v is not None else "" for v in table.column(x_col)]
+        series_cols = [h for h in nums if h != x_col]
+        if not series_cols and len(nums) == 0:
+            series_cols = [h for h in table.header if _is_numeric(table, h)][:1]
+        spec["x"] = {
+            "column": x_col,
+            "label": x_col,
+            "categories": categories,
+            "kind": "categorical",
+        }
+        # group column for wide layout is the x category itself
+        spec["layout"] = "wide"
+        for col in series_cols:
+            err_col, err_type = _match_error_column(table, col)
+            label, unit = parse_unit_from_label(col)
+            spec["series"].append({
+                "name": label or col,
+                "column": col,
+                "label": col,
+                "unit": unit,
+                "values": table.numeric_column(col),
+                "error_column": err_col,
+                "error_type": err_type,
+                "errors": table.numeric_column(err_col) if err_col else None,
+                "source_file": table.name,
+                "source_column": col,
+                "source_rows": list(range(table.n_rows())),
+                "error_source_column": err_col,
+            })
+    else:
+        # long layout: cat + value (+ optional group)
+        x_col = cats[0] if cats else table.header[0]
+        y_col = nums[0]
+        group_col = None
+        if len(cats) >= 2:
+            group_col = cats[1] if cats[1] != x_col else (cats[0] if cats[0] != x_col else None)
+        xvals = [str(v) if v is not None else "" for v in table.column(x_col)]
+        yvals = table.numeric_column(y_col)
+        label, unit = parse_unit_from_label(y_col)
+        err_col, err_type = _match_error_column(table, y_col)
+        errvals = table.numeric_column(err_col) if err_col else None
+
+        if group_col:
+            groups = []
+            seen = set()
+            for v in table.column(group_col):
+                if v not in seen:
+                    seen.add(v)
+                    groups.append(str(v))
+            spec["group"] = group_col
+            spec["x"] = {
+                "column": x_col,
+                "label": x_col,
+                "categories": list(dict.fromkeys(xvals)),
+                "kind": "categorical",
+            }
+            for g in groups:
+                idxs = [i for i, v in enumerate(table.column(group_col)) if str(v) == g]
+                spec["series"].append({
+                    "name": g,
+                    "column": y_col,
+                    "label": label or y_col,
+                    "unit": unit,
+                    "values": [yvals[i] for i in idxs],
+                    "x_values": [xvals[i] for i in idxs],
+                    "error_column": err_col,
+                    "error_type": err_type,
+                    "errors": [errvals[i] for i in idxs] if errvals else None,
+                    "source_file": table.name,
+                    "source_column": y_col,
+                    "source_rows": idxs,
+                    "error_source_column": err_col,
+                })
+        else:
+            spec["x"] = {
+                "column": x_col,
+                "label": x_col,
+                "categories": list(dict.fromkeys(xvals)),
+                "kind": "categorical",
+            }
+            spec["series"] = [{
+                "name": label or y_col,
+                "column": y_col,
+                "label": y_col,
+                "unit": unit,
+                "values": yvals,
+                "x_values": xvals,
+                "error_column": err_col,
+                "error_type": err_type,
+                "errors": errvals,
+                "source_file": table.name,
+                "source_column": y_col,
+                "source_rows": list(range(table.n_rows())),
+                "error_source_column": err_col,
+            }]
+
+    # shared y label / unit from the first series
+    if spec["series"]:
+        first = spec["series"][0]
+        spec["y"] = {
+            "label": (first["name"] if layout == "long" else first["label"]) or "value",
+            "unit": first.get("unit"),
+            "scale": "linear",
+        }
+        # if several series share the same unit, keep the unit in the axis label
+        units = {s.get("unit") for s in spec["series"]}
+        if len(units) == 1 and next(iter(units)):
+            spec["y"]["unit"] = next(iter(units))
+
+    n_col = _find_n_column(table)
+    if n_col:
+        spec["n"] = {"column": n_col, "values": table.numeric_column(n_col)}
+
+    categories = (spec["x"] or {}).get("categories", [])
+    spec["significance"] = parse_significance(notes_text, categories)
+
+    # auto log scale if magnitudes span > 3 decades and all positive
+    all_vals = [v for s in spec["series"] for v in (s.get("values") or []) if v is not None]
+    if all_vals and min(all_vals) > 0 and max(all_vals) / min(all_vals) > 1000:
+        spec["y"]["scale"] = "log"
+
+    return spec

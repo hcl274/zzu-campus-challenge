@@ -1,0 +1,10 @@
+mark_id,role,series,category,value,error,error_type,source_file,source_row,source_column
+bar-0-0,bar,Expression,WT,12.4,1.1,SD,expression.csv,0,Expression (a.u.)
+bar-0-1,bar,Expression,KO,7.8,0.9,SD,expression.csv,1,Expression (a.u.)
+bar-0-2,bar,Expression,OE,18.1,1.4,SD,expression.csv,2,Expression (a.u.)
+bar-0-3,bar,Expression,KD,6.5,0.8,SD,expression.csv,3,Expression (a.u.)
+bar-0-4,bar,Expression,RES,11.9,1.0,SD,expression.csv,4,Expression (a.u.)
+sig-0,significance,,,,,,notes,,
+sig-1,significance,,,,,,notes,,
+sig-2,significance,,,,,,notes,,
+sig-3,significance,,,,,,notes,,
