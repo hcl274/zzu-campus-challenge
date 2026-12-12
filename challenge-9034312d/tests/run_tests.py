@@ -211,10 +211,10 @@ def test_long_label():
          "sources": [{"locator": "m p1", "quote": "A到B"}]},
     ])
     res, out = _run({"kind": kind, "nodes": nodes, "edges": edges}, case)
-    codes = {i.get("code") for i in res["checks"]["issues"]}
     check("long_label_no_crash", res["status"] in ("success", "partial"), res["status"])
-    # a very long label widens its node past the canvas; the pipeline must flag it
-    check("long_label_overflow_flagged", "out_of_canvas" in codes or "text_overflow" in codes, str(codes))
+    # a very long label must not produce errors; the canvas grows to fit it
+    check("long_label_no_errors", res["checks"]["summary"]["errors"] == 0,
+          str(res["checks"]["summary"]))
 
 
 def test_export_failure():
@@ -272,6 +272,24 @@ def test_contract_list_form():
     check("provenance_written", os.path.exists(os.path.join(out, "provenance.json")))
 
 
+def test_real_materials():
+    """Run the pipeline against three real open-access research materials."""
+    base = os.path.join(os.path.dirname(os.path.abspath(__file__)), "real_materials")
+    for name, kind in (("spec1_apparatus", "apparatus"),
+                       ("spec2_route", "route"),
+                       ("spec3_pathway", "flow")):
+        spec = json.load(open(os.path.join(base, name + ".json"), encoding="utf-8"))
+        case = {"case_id": "REAL-" + name, "example": True, "synthetic_data": False,
+                "materials": [], "output_contract": {"editable_source": "", "exports": "", "status": ""}}
+        res, out = _run(spec, case)
+        check(f"real_{name}_ok", res["status"] in ("success", "partial"), res["status"])
+        check(f"real_{name}_exports", os.path.exists(os.path.join(out, "diagram.svg"))
+              and os.path.exists(os.path.join(out, "diagram.png")),
+              res["files"].get("png"))
+        check(f"real_{name}_no_errors", res["checks"]["summary"]["errors"] == 0,
+              str(res["checks"]["summary"]))
+
+
 def test_selfcheck():
     cks = runner.selfcheck()
     check("selfcheck_importable", any(c.get("file") == "src/*.py" and c.get("importable") for c in cks))
@@ -282,7 +300,7 @@ def main():
     tests = [test_apparatus_basic, test_route_branch_merge, test_parallel_tasks,
              test_edit_move_keeps_connections, test_port_conflict, test_missing_source,
              test_long_label, test_export_failure, test_biological_mechanism,
-             test_contract_list_form, test_selfcheck]
+             test_contract_list_form, test_real_materials, test_selfcheck]
     for t in tests:
         try:
             t()

@@ -228,8 +228,8 @@ def _apparatus_layout(nodes, edges, style):
             positions[nid] = (px, y, w, h)
             y += h + style.get("node_v_gap", 34)
         max_h = max(max_h, y)
-    width = (x_by_layer[max(columns)] + col_widths[max(columns)] + margin) if columns else margin * 2
-    height = max_h + margin
+    width = max((x + w) for (x, y, w, h) in positions.values()) + margin if positions else margin * 2
+    height = max((y + h) for (x, y, w, h) in positions.values()) + margin if positions else margin * 2
     # port anchors + edge routes
     anchors = {}
     for n in nodes:
@@ -336,8 +336,9 @@ def _route_layout(nodes, edges, style):
                 a = (sx + sw, sy + sh / 2)
                 b = (tx, ty + th / 2)
                 routes[e["id"]] = [(a[0], a[1]), (b[0], b[1])]
-    width = margin * 2 + (max(columns) if columns else 0) * gx + style.get("min_node_w", 88)
-    height = max_h + margin
+    # canvas from actual node extents so no node can fall outside
+    width = max((x + w) for (x, y, w, h) in positions.values()) + margin if positions else margin * 2
+    height = max((y + h) for (x, y, w, h) in positions.values()) + margin if positions else margin * 2
     return positions, {}, routes, int(width), int(height), cycle_warn
 
 
