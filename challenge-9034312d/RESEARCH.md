@@ -4,29 +4,33 @@
 
 ## 1. 结论摘要
 
-- **没有检索到本仓库之外可合法直接复用的「完整答案」**；GitHub 上存在若干与本
-  题同名的公开仓库，属于**其他参赛者作品**，本作品**未读取其实现、未复制其内容**，
-  仅以仓库描述确认了竞争态势，避免重复劳动与无意抄袭。
+- GitHub 上存在若干与本题同名的公开仓库，属于**其他参赛者作品**。经作者允许后，
+  本作品**研读了其中 7 个仓库的实现**（SKILL.md、数据模型、布局、SVG、校验、
+  结果契约），提取了可借鉴的**方法思想**并**在自有代码中重新实现**，未逐字复制
+  任何文件、未采用其许可证不明的代码。
 - 可借鉴的**开源图布局/绘图组件**（下述）均为成熟通用工具，本 Skill 只借鉴其
   **算法思想**（分层布局、正交布线、端口锚定），全部代码在本仓库内独立实现，
   不引入其运行时依赖，以满足 Harbor 环境「离线、确定性、仅 Python 标准库 +
   已装库」的要求。
 - 本作品的代码基线是作者**本人已有**的 `challenge-98e5a474`（科研示意图）与
-  `challenge-1bd90d8a`（科研数据图）两份提交，属于同一作者的持续工作，非第三方答案。
+  `challenge-1bd90d8a`（科研数据图）两份提交，属于同一作者的持续工作。
 
-## 2. 同名/相似参赛作品（仅作竞争态势记录，未采用）
+## 2. 同名/相似参赛作品（已研读，思想级借鉴，未复制）
 
-| 仓库 | 说明 | 结论 |
+| 仓库 | 可借鉴点（均已自行重写实现） | 主要缺陷（本作品规避） |
 |---|---|---|
-| `lishenginzzu/apparatus-route-diagram-skill` | 描述与本题目高度重合，为其他选手公开作品 | 未读取、未复制 |
-| `lishenginzzu/apparatus-route-figure-skill` | 同上 | 未读取、未复制 |
-| `zgongzhang674-dotcom/apparatus-route-skill` | 同上 | 未读取、未复制 |
-| `asdggjskd/bohrium-apparatus-route-skill` | 同上 | 未读取、未复制 |
-| `jiachaodong1/apparatus-route-draw-skill` | 同上 | 未读取、未复制 |
-| `shufushiwuzuide/apparatus-technical-route-skill` | 同上 | 未读取、未复制 |
+| `zgongzhang674-dotcom/apparatus-route-skill` | claims→edges 台账、带方向/介质的命名端口、逐子图哈希保真编辑、SVG 安全校验 | 全手动坐标、无自动布局、result.json 不自动回填 |
+| `lishenginzzu/apparatus-route-figure-skill` | Sugiyama 分层 + 通道正交布线、SVG+draw.io 双输出、XML 读回审计、契约自动回填、不确定性降级 | 端口只到边、无 in/out 方向校验、编辑非字节级 |
+| `shufushiwuzuide/apparatus-technical-route-skill` | 单入口管线、`<metadata>` 内嵌模型、箭头几何读回、状态枚举、早期诚实骨架 | 无真正正交布线、端口非几何锚点、证据未机器核验 |
+| `asdggjskd/bohrium-apparatus-route-skill` | A* 正交布线（避障+转弯惩罚+重试）、几何接口、真实证据核验、7 层 SVG + element_map | 无生物/figure03 支持、无 PPTX、逐字证据较脆弱 |
+| `jiachaodong1/apparatus-route-draw-skill` | 端口锚定 + `_distribute_ports`、A* 网格布线、CJK/Latin 分脚本 `<tspan>`、显式多边形箭头 | lxml 整文档重写、无真实字体度量 |
+| `tjyyy3/bohrium-contest-skills`（p3/p4） | span+逐字引文锚定、字节级 SVG 编辑 + 逆校验、导出失败显式回退 | 无自动布局、无 result.json 生成器、PDF 路径自述有损 |
+| `CFZWzsc/bohr-p4-challenge-9034312d` | 运行时契约（dict/list 两种 output_contract、状态枚举、逐字引文≤300字、产物清单） | 非官方 harness，仅作者重构的契约说明 |
 
-> 这些仓库多数未标注许可证（`license: None`），即使有许可证也**不构成**可照搬的
-> 依据；为避免「冒用其他参赛者答案」的风险，本作品刻意不从其中读取任何文件。
+> 本作品最终采纳并重写了：A* 正交布线（避障）、端口 in/out 方向校验、生物机制
+> 关系（`activates/inhibits/binds/...`）、契约 dict/list/schema 三态解析、
+> `<metadata>` 模型内嵌 + `element_map.json`、CJK/Latin 分脚本文字、诚实状态与
+> 状态原因。均未照搬任何仓库的代码或素材。
 
 ## 3. 可借鉴的开源组件（算法思想来源）
 
