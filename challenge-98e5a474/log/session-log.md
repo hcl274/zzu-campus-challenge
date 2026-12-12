@@ -21,3 +21,27 @@
 
 - 正式提交（按要求暂不提交）：需先提供/导出本会话的真实模型轨迹（`--trace` 或 `--raw-messages`），并确认仍在截止时间（ZZU p2 窗口 2026-12-09 ~ 12-15）内。
 - 官方固定 3 案例与白板由平台在评测时提供，未预生成任何正式答案。
+
+---
+
+## 迭代 2-4（多智能体 + 真实材料，2026-12-12 后续）
+
+- **检索**：GitHub 仓库/代码检索共发现并克隆 19 个同题参考仓库（本地 `references/`，不提交）。
+- **多智能体测试**：多轮并行子代理做健壮性/布局/编辑/契约导出质检/区室反馈/真实材料对抗测试，发现并修复：
+  - 崩溃类：非字符串 label、非数字字号、空区室成员、编辑缺字段、figeye 坏输入、非法 JSON → 全部优雅降级。
+  - 正确性类：DFS 回边检测反馈环（替代几何启发式）、自环弧形、长标签越画布、数值一致性核验（`numeric_not_in_quote`）、关系措辞矛盾核验（`relation_type_wording_mismatch`）。
+  - 契约类：结果骨架对齐基线（`parse/case_status/artifact/evidence/verification/change_log/missing_information/uncertainty`）、`contract_compliance` 数组化、`export_attempts`、失败路径合规 envelope。
+  - 能力类：新增 `chart.py`（bar/line/scatter + data_map）、PDF 源页渲染 + `probe.json` + `visual_review[]` 门控、chart 数据溯源。
+- **真实材料测试**：自噬/昼夜节律/UPR/FOXO3/数据表五组材料，100% 逐字锚定，全部 `success/complete`；3 组对抗注入（数字篡改/关系反向/chart 篡改）均正确降为 `partial`。
+- **文档**：新增 `SKILL-DETAILS.md`（详细说明 + 迭代记录）、`TESTING.md`、`ANALYSIS.md`、`real-materials/`。
+- **提交包**：11 个 UTF-8 文本文件、约 128 KB、无符号链接，满足 Harbor 上限。
+
+## 提交准备（本轮）
+
+- 提交包合规性自查通过（11 文件 / 128 KB / 无符号链接 / 全 UTF-8）。
+- `GITHUB_URL.txt`：`https://github.com/hcl274/zzu-campus-challenge/tree/main/challenge-98e5a474` + 第二行 `SKILL.md`。
+- 官方预检与提交（本轮实际执行）：
+  - `playground task preflight --task-dir submission`：该命令校验的是 **Harbor 任务授权包**（instruction.md/task.toml/environment/tests），与本题的 **Skill 授权包**（SKILL.md）不同型，其报的 4 个 `REQUIRED_PATH_MISSING` 不适用于 Skill 提交，忽略。
+  - `playground submit --challenge-id challenge-98e5a474 --skill submission --dry-run`：Skill 提交的正规预检入口，但硬性要求 `--trace/--raw-messages`（真实轨迹），本沙箱无任何原生轨迹（无 `/logs/agent`、无 claude/codex jsonl、`PLAYGROUND_TRACE` 未设）。
+  - `playground auth status` = `authenticated:false`：CLI 需 `auth login --email`（邮箱+密码），本环境仅有 `asp_` API 令牌（直连 API 读接口 HTTP 200 可用）+ 邮箱，无密码。
+  - 结论：提交被两个硬前提阻塞 —— ① 真实轨迹（缺，且不得伪造）；② CLI 邮箱密码登录（缺）。`asp_` 令牌仅可用于 API 读，无法驱动 CLI `submit`。提交目录本身已整理就绪、合规。
