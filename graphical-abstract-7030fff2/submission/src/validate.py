@@ -108,9 +108,47 @@ def check_svg(path, norm=None):
                        "msg": "SVG lacks data-* provenance attributes"})
     if "data-status" not in text:
         issues.append({"level": "info", "code": "no_status_attr", "msg": "SVG lacks data-status attribute"})
+    # opaque full-canvas background (transparent canvas renders black on review)
+    bg = re.search(r'<rect[^>]*class="layer-background"[^>]*/?>', text)
+    if not bg:
+        issues.append({"level": "warning", "code": "opaque_canvas",
+                       "msg": "no opaque background layer"})
+    else:
+        tag = bg.group(0)
+        opaque = ('fill="#fff' in tag or 'fill="white"' in tag or 'fill="#ffffff"' in tag)
+        origin = ('x="0' in tag or 'x="0.' in tag) and ('y="0' in tag or 'y="0.' in tag)
+        if not (opaque and origin):
+            issues.append({"level": "warning", "code": "opaque_canvas",
+                           "msg": "background is not an opaque full-canvas rect"})
     # every chart legend swatch should have a series
     n_swatches = text.count("legend-swatch")
     return issues
+
+
+def _srgb_lin(c):
+    c = c / 255.0
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def _luminance(hexstr):
+    h = hexstr.lstrip("#")
+    r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    return 0.2126 * _srgb_lin(r) + 0.7152 * _srgb_lin(g) + 0.0722 * _srgb_lin(b)
+
+
+def check_palette():
+    """Grayscale distinctness of the data series palette (WCAG relative luminance).
+
+    Returns a single info-level note (not a per-pair flood): series colors are
+    already double-encoded with hatch / line-dash patterns, so grayscale
+    readability does not rely on luminance alone."""
+    import model
+    ls = sorted((round(_luminance(c["hex"]), 3), c["name"]) for c in model.PALETTE)
+    worst = min((b - a, na, nb) for (a, na), (b, nb) in zip(ls, ls[1:]))
+    if worst[0] < 0.10:
+        return [{"level": "info", "code": "palette_grayscale_close",
+                 "msg": f"palette grayscale ΔL min={worst[0]:.2f} ({worst[1]}/{worst[2]}); series are double-encoded via hatch & line-dash patterns"}]
+    return []
 
 
 def summarize(issues):

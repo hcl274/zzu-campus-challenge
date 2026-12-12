@@ -99,10 +99,10 @@ python3 /skills/weekly-skill/src/runner.py \
 
 ## 4. 科学诚信硬规则（脚本强制 + Agent 遵守）
 
-1. **数字严格回证**：图中出现的每个数字（值、坐标、单位内数字）都要在文本材料中逐字命中；追不到的在 `number_check` 标 `unanchored`，不擅自补造。
-2. **来源逐字锚定**：每个实体/关系/结论的 `sources[].quote` 必须能在材料中找到；找不到标 `NOT found (may be paraphrased)`。
+1. **数字严格回证**：图中出现的每个数字（值、坐标、单位内数字）都要在文本材料中逐字命中；追不到的在 `number_check` 标 `unanchored` 不擅自补造，且**文本材料下未回证会记 `unanchored_number` 使状态降为 `partial`**。
+2. **来源逐字锚定**：每个实体/关系/结论的 `sources[].quote` 必须能在材料中逐字找到（连字/连字符/全半角归一后匹配）；文本材料下找不到记 `unanchored_source` → `partial`，二进制/隐藏材料则标「agent 解析，仅机器不可复核」。
 3. **因果 vs 相关**：`correlates/associates` 的标签若含因果词（导致/促进/驱动/上调…）会被 `causal_overstatement` 拦截。
-4. **单位与基准**：有数值必带单位；`comparison`/`center` 模板下每个发现必写比较基准，缺失会标 `unclear_baseline`；有基准却无数值标 `missing_value`。
+4. **单位与基准**：有数值必带单位；双条件/对照场景每个发现必写比较基准，缺失标 `unclear_baseline`；有基准却无数值标 `missing_value`。
 5. **四要素覆盖**：问题/方法/结果/结论缺一标 `missing_*`。
 6. **诚实状态**：`success`（无 error/warning）/`partial`（有 warning）/`failed`（无实质内容）。渲染失败、材料缺失都要如实写入 `result.json`。
 7. **确定性锁**：spec 归一化后取 sha256，写入 SVG 根 `data-spec-hash` 与 `provenance.json`/`result.json`；同一 spec 必须逐字节复现 SVG，两次渲染不一致记为 error（`non_deterministic_render`）。
@@ -111,7 +111,7 @@ python3 /skills/weekly-skill/src/runner.py \
 
 ## 5. 输出文件
 
-- `graphical_abstract.svg`：分层（`layer-title/mechanism/charts/panels/footer`）、稳定 id、文字为 `<text>`、`data-spec-hash`/`data-entity-id`/`data-relation-id`/`data-value` 溯源属性、无位图嵌入；若有数字未逐字回证，页脚会显式列出「⚠ 数字未逐字回证」。
+- `graphical_abstract.svg`：分层（`layer-title/mechanism/charts/panels/footer`）、稳定 id、文字为 `<text>`、`data-spec-hash`/`data-entity-id`/`data-relation-id`/`data-value` 溯源属性、无位图嵌入、全画布不透明背景；柱状图叠加 hatch 图案、折线加 dash 做灰度双编码；若有数字未逐字回证，页脚会显式列出「⚠ 数字未逐字回证」。
 - `graphical_abstract.png`：真实渲染（300 dpi；回退链 cairosvg→rsvg→inkscape→LibreOffice+poppler/gs→matplotlib，`result.json.exports` 记录实际渲染器）；逐块校验 IHDR 宽高、`pHYs`→DPI、IEND 完整性。
 - `graphical_abstract.pdf`：矢量 PDF（真实渲染，1 页，物理尺寸=画布/dpi）；校验 `%%EOF`、`/MediaBox`、字体嵌入与文本算子。
 - `result.json`：`case_id`、`status`、四要素、实体/关系、`sources`、`numbers`、`files`、`checks`、`exports`、`source_check`、`number_check`、`changelog`、`diff`、`uncertainty`、`limits`、`output_contract`（回填全部原始字段）与 `unfilled_output_contract`。

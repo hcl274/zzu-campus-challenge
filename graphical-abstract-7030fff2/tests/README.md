@@ -10,19 +10,21 @@
 | `spec_staged.json` | staged 版式（纵向四栏、内容自适应高度、画布自动加高） |
 | `spec_panel.json` | panel 版式（2×2 网格） |
 | `spec_edit.json` | 局部编辑（set_label/recolor/move）与源保真 diff |
+| `spec_negative.json` | 负例：伪造来源被 `unanchored_source` 拦截，status 降级 `partial` |
+| `material_real.txt` + `spec_real.json` | **真实已发表论文**（Le 2015, NEJM, DOI 10.1056/NEJMoa1500596，PubMed 逐字摘要）：10 数字/16 来源全回证 |
 
 ## 复现
 
 ```bash
 cd graphical-abstract-7030fff2
-for t in flow_signal center_longtext center_drug staged panel edit; do
+for t in flow_signal center_longtext center_drug staged panel edit negative real; do
   python3 submission/src/runner.py --spec tests/spec_$t.json --input tests \
     --work /tmp/w_$t --out /tmp/o_$t
 done
 ```
 
-预期：`flow_signal`/`center_drug`/`staged`/`panel`/`edit` 的 `result.json.status` 为 `success`；
-`center_longtext` 因「缺关键数值」为 `partial`（预期行为，用于演示诚实降级）。
+预期：`flow_signal`/`center_drug`/`staged`/`panel`/`edit`/`real` 为 `success`；
+`center_longtext`（缺关键数值）与 `negative`（伪造来源）为 `partial`（预期行为，演示诚实降级）。
 
 ## 机械断言（每轮自动执行，无需人工）
 

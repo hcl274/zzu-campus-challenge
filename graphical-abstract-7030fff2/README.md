@@ -21,8 +21,9 @@ graphical-abstract-7030fff2/
 │       ├── validate.py  # 文字密度/溢出/出版字号/分层/位图嵌入 检查
 │       ├── export.py    # SVG→PNG/PDF 渲染回退链 + 文件校验
 │       └── runner.py    # 编排入口 + 来源/数字回证 + output_contract 回填 + --selfcheck
-├── tests/               # 自建非正式测试材料与 spec（提交包之外）
-├── RESEARCH.md          # GitHub 检索结论与设计说明
+├── tests/               # 自建非正式测试材料 + 1 篇真实论文材料（提交包之外）
+├── RESEARCH.md          # GitHub 检索结论与设计说明（含三轮吸收的方法）
+├── SKILL_DETAIL.md      # Skill 详细说明 + 历次迭代（发现的问题/更新的内容）
 └── log/session-log.md   # 开发会话记录（提交包之外）
 ```
 

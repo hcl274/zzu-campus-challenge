@@ -1,0 +1,66 @@
+{
+  "title": "PD-1 Blockade in Tumors with Mismatch-Repair Deficiency",
+  "layout": "flow",
+  "canvas": {"width": 1600, "height": 900, "dpi": 300},
+  "style": {"small_size": 25},
+  "question": {
+    "heading": "研究问题",
+    "text": "错配修复（MMR）缺陷肿瘤是否对 PD-1 免疫检查点阻断（pembrolizumab）敏感？",
+    "sources": [
+      {"quote": "We hypothesized that tumors with a large number of somatic mutations due to mismatch-repair defects may be susceptible to immune checkpoint blockade", "locator": "material_real.txt BACKGROUND 段"}
+    ]
+  },
+  "method": {
+    "heading": "方法",
+    "steps": [
+      {"label": "II 期试验：pembrolizumab 静脉给药（10 mg/kg，每 14 天一次）", "sources": [{"quote": "Pembrolizumab was administered intravenously at a dose of 10 mg per kilogram of body weight every 14 days", "locator": "material_real.txt METHODS 段"}]},
+      {"label": "共同主要终点：免疫相关客观缓解率与 20 周免疫相关无进展生存率", "sources": [{"quote": "The coprimary end points were the immune-related objective response rate and the 20-week immune-related progression-free survival rate", "locator": "material_real.txt METHODS 段"}]},
+      {"label": "全外显子组测序：比较 MMR 缺陷与 MMR 正常肿瘤的体细胞突变数", "sources": [{"quote": "Whole-exome sequencing revealed a mean of 1782 somatic mutations per tumor in mismatch repair-deficient tumors, as compared with 73 in mismatch repair-proficient tumors", "locator": "material_real.txt RESULTS 段"}]}
+    ],
+    "sources": [
+      {"quote": "We conducted a phase 2 study to evaluate the clinical activity of pembrolizumab, an anti-programmed death 1 immune checkpoint inhibitor, in 41 patients with progressive metastatic carcinoma with or without mismatch-repair deficiency", "locator": "material_real.txt METHODS 段"}
+    ]
+  },
+  "results": {
+    "heading": "核心结果",
+    "findings": [
+      {"label": "dMMR 结直肠癌 ORR", "value": "40", "unit": "%", "baseline": "pMMR 结直肠癌 0% (0/18)", "sources": [{"quote": "40% (4 of 10 patients)", "locator": "material_real.txt RESULTS 段"}]},
+      {"label": "pMMR 结直肠癌 ORR", "value": "0", "unit": "%", "baseline": "dMMR 结直肠癌 40% (4/10)", "sources": [{"quote": "0% (0 of 18 patients)", "locator": "material_real.txt RESULTS 段"}]},
+      {"label": "dMMR 非结直肠癌 ORR", "value": "71", "unit": "%", "baseline": "dMMR 结直肠癌 40%", "sources": [{"quote": "71% [5 of 7 patients]", "locator": "material_real.txt RESULTS 段"}]}
+    ],
+    "charts": [
+      {
+        "id": "orr",
+        "kind": "bar",
+        "title": "免疫相关客观缓解率 (ORR)",
+        "categories": ["dMMR CRC", "pMMR CRC"],
+        "series": [
+          {"label": "ORR", "values": [40, 0], "unit": "%", "source": {"quote": "40% (4 of 10 patients)", "locator": "material_real.txt RESULTS 段"}}
+        ],
+        "source": {"quote": "The immune-related objective response rate and immune-related progression-free survival rate were 40% (4 of 10 patients) and 78% (7 of 9 patients), respectively, for mismatch repair-deficient colorectal cancers and 0% (0 of 18 patients) and 11% (2 of 18 patients) for mismatch repair-proficient colorectal cancers", "locator": "material_real.txt RESULTS 段"}
+      }
+    ],
+    "sources": [
+      {"quote": "The immune-related objective response rate and immune-related progression-free survival rate were 40% (4 of 10 patients) and 78% (7 of 9 patients), respectively, for mismatch repair-deficient colorectal cancers and 0% (0 of 18 patients) and 11% (2 of 18 patients) for mismatch repair-proficient colorectal cancers", "locator": "material_real.txt RESULTS 段"}
+    ]
+  },
+  "conclusion": {
+    "heading": "结论",
+    "text": "错配修复状态可预测 pembrolizumab 免疫检查点阻断的临床获益。",
+    "qualification": "II 期研究、41 例患者；结论为预测性关联，需更大样本验证。",
+    "sources": [
+      {"quote": "This study showed that mismatch-repair status predicted clinical benefit of immune checkpoint blockade with pembrolizumab", "locator": "material_real.txt CONCLUSIONS 段"}
+    ]
+  },
+  "entities": [
+    {"id": "pembro", "label": "Pembrolizumab", "role": "抗PD-1抗体", "sources": [{"quote": "pembrolizumab, an anti-programmed death 1 immune checkpoint inhibitor", "locator": "material_real.txt METHODS 段"}]},
+    {"id": "pd1", "label": "PD-1 免疫检查点", "role": "靶点", "sources": [{"quote": "anti-programmed death 1 immune checkpoint inhibitor", "locator": "material_real.txt METHODS 段"}]},
+    {"id": "dmmr", "label": "MMR 缺陷肿瘤", "role": "生物标志物状态", "sources": [{"quote": "mismatch repair-deficient tumors", "locator": "material_real.txt RESULTS 段"}]},
+    {"id": "benefit", "label": "临床获益", "role": "结局", "sources": [{"quote": "clinical benefit of immune checkpoint blockade with pembrolizumab", "locator": "material_real.txt CONCLUSIONS 段"}]}
+  ],
+  "relations": [
+    {"id": "r1", "source": "dmmr", "target": "benefit", "kind": "correlates", "label": "预测", "sources": [{"quote": "mismatch-repair status predicted clinical benefit", "locator": "material_real.txt CONCLUSIONS 段"}]},
+    {"id": "r2", "source": "pembro", "target": "pd1", "kind": "inhibits", "label": "抑制", "sources": [{"quote": "anti-programmed death 1 immune checkpoint inhibitor", "locator": "material_real.txt METHODS 段"}]}
+  ],
+  "materials": ["material_real.txt"]
+}

@@ -67,6 +67,36 @@ def _group(ident, children, extra=""):
 
 
 # --------------------------------------------------------------------------
+# hatch patterns (grayscale double-encoding for multi-series charts)
+# --------------------------------------------------------------------------
+_HATCH_SHAPES = [
+    ('<line x1="0" y1="8" x2="8" y2="0" stroke="#1f2733" stroke-width="1.2" stroke-opacity="0.4"/>', 8),
+    ('<line x1="0" y1="0" x2="8" y2="8" stroke="#1f2733" stroke-width="1.2" stroke-opacity="0.4"/>', 8),
+    ('<path d="M0,0 L8,8 M8,0 L0,8" stroke="#1f2733" stroke-width="0.9" stroke-opacity="0.4"/>', 8),
+    ('<circle cx="4" cy="4" r="1.3" fill="#1f2733" fill-opacity="0.4"/>', 8),
+    ('<path d="M4,0 L4,8 M0,4 L8,4" stroke="#1f2733" stroke-width="0.9" stroke-opacity="0.4"/>', 8),
+    ('<line x1="4" y1="0" x2="4" y2="8" stroke="#1f2733" stroke-width="1.2" stroke-opacity="0.4"/>', 8),
+    ('<circle cx="4" cy="4" r="2" fill="none" stroke="#1f2733" stroke-width="0.9" stroke-opacity="0.4"/>', 8),
+]
+_LINE_DASHES = ["", "6,3", "2,2", "1,3", "10,3,2,3", "8,2,1,2", "4,4"]
+
+
+def hatch_defs():
+    parts = [f'<pattern id="hatch-{i}" patternUnits="userSpaceOnUse" '
+             f'width="{s}" height="{s}">{inner}</pattern>'
+             for i, (inner, s) in enumerate(_HATCH_SHAPES)]
+    return '<defs>' + "".join(parts) + '</defs>'
+
+
+def hatch_fill(si):
+    return f"url(#hatch-{si % len(_HATCH_SHAPES)})"
+
+
+def line_dash(si):
+    return _LINE_DASHES[si % len(_LINE_DASHES)]
+
+
+# --------------------------------------------------------------------------
 # edges
 # --------------------------------------------------------------------------
 def _edge_geometry(src, dst, style):
@@ -233,6 +263,9 @@ def _chart_svg(ch, x, y, w, h, style, ident=""):
                 parts.append(_rect(bx - bar_w / 2, yy, bar_w, hh, color, style["ink"], 0.8,
                                    cls="bar", ident=f"chart-{ident}-{si}-{ci}",
                                    extra=f'data-series="{esc(s.get("label", ""))}" data-cat="{esc(cat)}" data-value="{_fmt(v)}"'))
+                # grayscale double-encoding: hatch overlay (transparent pattern on top)
+                parts.append(_rect(bx - bar_w / 2, yy, bar_w, hh, hatch_fill(si), "none", 0,
+                                   extra='pointer-events="none"'))
                 err = s.get("error")
                 if err and ci < len(err) and isinstance(err[ci], (int, float)):
                     e = float(err[ci])
@@ -244,7 +277,9 @@ def _chart_svg(ch, x, y, w, h, style, ident=""):
                        and isinstance(series[si]["values"][j], (int, float))]
                 if kind == "line" and len(pts) > 1:
                     p = " ".join(f"{px:.1f},{py:.1f}" for px, py in pts)
-                    parts.append(f'<polyline points="{p}" fill="none" stroke="{color}" stroke-width="2.2"/>')
+                    dash = line_dash(si)
+                    dattr = f' stroke-dasharray="{dash}"' if dash else ""
+                    parts.append(f'<polyline points="{p}" fill="none" stroke="{color}" stroke-width="2.2"{dattr}/>')
                 for px, py in pts:
                     parts.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="3.6" fill="{color}" stroke="{style["ink"]}" stroke-width="0.7"/>')
 
@@ -255,6 +290,8 @@ def _chart_svg(ch, x, y, w, h, style, ident=""):
         color = model.palette_hex(si)
         parts.append(_rect(lx, ly - fs * 0.7, 14, 14, color, style["ink"], 0.8,
                            cls="legend-swatch", ident=f"legend-{ident}-{si}"))
+        parts.append(_rect(lx, ly - fs * 0.7, 14, 14, hatch_fill(si), "none", 0,
+                           extra='pointer-events="none"'))
         parts.append(_text(lx + 19, ly + 4, s.get("label", ""), fs, style["ink"]))
         lx += 19 + text_w(s.get("label", "") or "", fs) + 20
     if unit:
@@ -299,6 +336,7 @@ def generate_svg(norm, scene, style, spec_hash="", num_flags=None):
     dpi = scene["canvas"].get("dpi", 300)
     ink = style["ink"]
     parts = []
+    parts.append(hatch_defs())
 
     # background
     parts.append(_rect(0, 0, W, H, style["background"], "none", 0, cls="layer-background"))

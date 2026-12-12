@@ -91,7 +91,10 @@ def _norm(s):
     s = re.sub(r"\s+", "", str(s))
     for a, b in (("×", "x"), ("−", "-"), ("–", "-"), ("·", "."), ("，", ","),
                  ("。", "."), ("：", ":"), ("（", "("), ("）", ")"), ("％", "%"),
-                 ("～", "~"), ("–", "-")):
+                 ("～", "~"), ("–", "-"),
+                 # typographic ligatures + hyphenation + non-breaking space
+                 ("ﬁ", "fi"), ("ﬂ", "fl"), ("ﬀ", "ff"), ("ﬃ", "ffi"), ("ﬄ", "ffl"),
+                 ("\u00ad", ""), ("\u00a0", " "), ("\u2011", "-")):
         s = s.replace(a, b)
     return s.lower()
 
@@ -212,6 +215,16 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
     if has_content and not material_text:
         struct_issues.append({"level": "warning", "code": "material_not_text_extractable",
                               "msg": "no text material readable; sources are agent-verified only (binary/hidden)"})
+    # text material present => unanchored quotes/numbers are real problems (downgrade to partial)
+    if material_text:
+        for r in src_rows:
+            if r["anchored"] is False:
+                struct_issues.append({"level": "warning", "code": "unanchored_source",
+                                      "msg": f"source quote for {r['kind']} '{r['id']}' not verbatim in text material"})
+        for r in num_rows:
+            if r["anchored"] is False:
+                struct_issues.append({"level": "warning", "code": "unanchored_number",
+                                      "msg": f"number '{r['value']}' not found in text material ({r['where']})"})
     num_flags = [r["value"] for r in num_rows if r["anchored"] is False]
     spec_hash = hashlib.sha256(
         json.dumps(norm, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
@@ -295,7 +308,7 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
         if not f.get("sources"):
             uncertainty.append({"finding": f["label"], "note": "no source locator"})
 
-    all_issues = struct_issues + scene_issues + svg_issues
+    all_issues = struct_issues + scene_issues + svg_issues + validate.check_palette()
     errors = [i for i in all_issues if i["level"] == "error"]
     warnings = [i for i in all_issues if i["level"] == "warning"]
     if not (norm["question"]["text"] or norm["results"]["findings"] or norm["entities"]):

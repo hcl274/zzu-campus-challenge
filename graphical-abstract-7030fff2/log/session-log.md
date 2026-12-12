@@ -27,3 +27,11 @@
 - 吸收并落地：spec sha256 确定性锁 + 二次渲染字节级自检；PNG 逐块（pHYs→DPI/IEND）与 PDF（%%EOF/MediaBox/字体嵌入/文本算子含 zlib 解压流）二进制校验；顶层 `emergency_result` 兜底；预算熔断前置（48/700）；按词换行 + 精细字宽表；未回证数字图面可见标记。
 - 修正自身缺陷：移除坏死的 `comparison` 模板（8 矩形 vs 单套四要素）；面板内容自适应高度 + 画布自动加高（≤2600px）；关系标签法向偏移 + 白底 halo；`fonts_embedded` 覆盖 `/FontFile`(Type1)。
 - 测试矩阵扩到 6 例：flow / center_longtext / center_drug / staged / panel / edit，机械断言全部通过；`center_longtext` 因缺关键数值正确落 `partial`。
+
+## 第三轮迭代（2026-12-12，第二轮深读 28 仓库 + 真实材料 + 补充说明文档）
+
+- 子代理深读 28 个此前未覆盖的同题仓库，落地：柱状图 hatch / 折线 dash 灰度双编码（规避首轮重复 fill bug）、opaque_canvas 闸门、连字/软连字符/全半角排印归一化、灰度调色板 ΔL 检查。
+- 新增负例 `spec_negative.json` 后实测暴露缺陷：**来源未命中不影响 status**（source_check 与 status 谓词脱节）。修复：文本材料下未回证来源/数字转 warning → 正确降级 partial。
+- 新增真实论文用例 `material_real.txt` + `spec_real.json`（Le 2015, NEJM, DOI 10.1056/NEJMoa1500596，PubMed 逐字摘要）：10 数字、16 来源全部逐字回证，`success`。
+- 新增 `SKILL_DETAIL.md`：Skill 详细说明 + 三轮回溯的「问题→更新」记录。
+- 测试矩阵扩到 8 例：flow / center_longtext / center_drug / staged / panel / edit / negative / real。
