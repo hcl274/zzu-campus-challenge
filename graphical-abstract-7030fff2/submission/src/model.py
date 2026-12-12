@@ -101,7 +101,11 @@ def default_canvas(spec_canvas):
 
 
 # -- layout templates --------------------------------------------------------
-TEMPLATES = ("flow", "center", "staged", "panel", "comparison")
+# A two-arm "comparison" template is intentionally NOT provided: the spec schema
+# carries a single question/method/result/conclusion, so a per-arm split cannot
+# be derived mechanically.  Two-condition studies are served by `center` (two
+# entities + a central chart) or `staged` (row per element).
+TEMPLATES = ("flow", "center", "staged", "panel")
 
 
 def panel_roles():

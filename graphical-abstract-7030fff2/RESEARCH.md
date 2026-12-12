@@ -52,3 +52,25 @@
 - 无 cairosvg/rsvg/inkscape 时走 LibreOffice→poppler/gs；仍失败用 matplotlib 回退并如实记录。
 - 文本材料才可逐字回证；二进制 PDF 由 Agent 解析，runner 如实登记。
 - 布局是确定性近似，复杂拓扑需 `edits` 微调。
+
+## 5. 二次深读吸收的方法（第二轮迭代，只学思路、独立重实现）
+
+对三份同题答案（`hehekevin/boerproduct`、`ZhiangzhangTH/bohrium-nine-challenges` 的 Challenge_05、`wpz-0/graphical-abstract-skill`）逐文件深读后，吸收以下机制并重写为本仓库代码：
+
+| 来源 | 吸收的机制 | 本仓库落点 |
+|---|---|---|
+| ZhiangzhangTH | spec 归一化后 sha256 锁输入、二次渲染字节级一致 | `runner.py` 的 `spec_sha256` + `non_deterministic_render` 自检，SVG 根 `data-spec-hash` |
+| ZhiangzhangTH | 只读磁盘二进制的机械预检：PNG 逐块到 IEND、`pHYs`→DPI；PDF `%PDF`/尾部 `%%EOF`/`/MediaBox`/字体嵌入/文本算子 | `export.py` 的 `verify_png`/`verify_pdf`（纯标准库 zlib/struct，PDF 含解压流扫描） |
+| ZhiangzhangTH | 「退出码/status 必须消费同一谓词」+ 关键证据缺省不得通过 | `runner.py` status 由同一 `all_issues` 派生；`output_contract` 无法映射的键进 `unfilled_output_contract` |
+| boerproduct | 顶层兜底：任何异常也写出合法 result.json；骨架先行 | `runner.py` 的 `emergency_result` + 渲染前安全草稿 |
+| boerproduct | 预算熔断点前置（48/700 收尾、64/900 硬上限） | `SKILL.md` 第 1 节 |
+| wpz-0 | 更精细的每字符宽度表 + CJK 逐字/拉丁按词换行 | `layout.py` 的 `char_w`/`wrap`（修复 `NaCl`→`NaC`+`l` 断词） |
+| wpz-0 | 追不到的数字要在图面可见，而非只在 JSON | `svg.py` 页脚「⚠ 数字未逐字回证」+ `data-spec-hash` |
+| 三份共同 | 内容与布局分离、`<text>` 保可编辑、分层稳定 id、来源逐字锚定 | 本仓库既有设计（首轮已实现，本轮补强确定性锁与二进制校验） |
+
+## 6. 本轮发现的自身缺陷并修正
+
+1. `comparison` 模板生成了 8 个矩形（两臂×四要素）但 spec 只有单套四要素，第二臂矩形从未使用 → 右半页空白。**移除该模板**（spec schema 无法机械拆双臂），对照场景交由 `center`/`staged` 承担。
+2. 面板等高分配导致含图表的结果面板溢出 → 改为内容自适应高度，且画布高度不足时自动加高（≤2600 px），不再静默溢出。
+3. 关系标签与实体盒重叠 → 标签沿边法向偏移 + 白底 halo。
+4. `fonts_embedded` 只认 `/FontFile2|3` 误判 LibreOffice 的 Type1 嵌入 → 改为覆盖 `/FontFile`/`FontFile2`/`FontFile3`。

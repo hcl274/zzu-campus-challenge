@@ -23,7 +23,7 @@ description: >
 - 工作目录：`/app/work`（中间产物，含 `spec.json`）。
 - 输出目录：`/app/output`（可编辑 SVG + PNG + PDF + `result.json` 等）。
 - Skill 脚本安装于 `/skills/weekly-skill/src/`。若路径不同，用 `find /skills -name runner.py -path '*weekly-skill*'` 定位。
-- 预算：64 次模型请求、900 秒、单次回复 16384 tokens（含推理）。尽早写出 `spec.json` 与 `result.json` 草稿，再增量改进。
+- 预算：64 次模型请求、900 秒、单次回复 16384 tokens（含推理）。尽早写出 `spec.json` 与 `result.json` 草稿，再增量改进。熔断点前置：模型请求 ≥48 次或运行 ≥700 秒时停止新步骤、落盘收尾；64/900 为硬上限。每次步骤后都保证 `result.json` 是合法 JSON。
 
 ## 2. 工作流（逐步执行）
 
@@ -92,11 +92,10 @@ python3 /skills/weekly-skill/src/runner.py \
 ### 布局模板
 - `flow`：标题下机制带（若有实体）+「问题|方法|结果|结论」四栏左→右（默认）。
 - `center`：中央视觉区（机制图/图表）+ 四角紧凑面板。
-- `staged`：四栏纵向堆叠（自上而下阅读）。
+- `staged`：四栏纵向堆叠（自上而下阅读，各栏高度按内容自适应）。
 - `panel`：2×2 网格。
-- `comparison`：两列对照（每列四要素）。
 
-选模板原则：单条通路/流程用 `flow`；一个中心发现带数据图用 `center`；分阶段时序用 `staged`；两组对照用 `comparison`。
+选模板原则：单条通路/流程用 `flow`；一个中心发现带数据图、或双条件对照用 `center`（两实体+中心图表）；分阶段时序用 `staged`；要素较均衡用 `panel`。不提供「comparison/双列对照」模板：spec 只有单套四要素，无法机械拆出双臂，对照场景交给 `center` 或 `staged`。面板高度按内容自适应，画布高度不足时自动加高（上限 2600 px），不做静默溢出。
 
 ## 4. 科学诚信硬规则（脚本强制 + Agent 遵守）
 
@@ -106,12 +105,15 @@ python3 /skills/weekly-skill/src/runner.py \
 4. **单位与基准**：有数值必带单位；`comparison`/`center` 模板下每个发现必写比较基准，缺失会标 `unclear_baseline`；有基准却无数值标 `missing_value`。
 5. **四要素覆盖**：问题/方法/结果/结论缺一标 `missing_*`。
 6. **诚实状态**：`success`（无 error/warning）/`partial`（有 warning）/`failed`（无实质内容）。渲染失败、材料缺失都要如实写入 `result.json`。
+7. **确定性锁**：spec 归一化后取 sha256，写入 SVG 根 `data-spec-hash` 与 `provenance.json`/`result.json`；同一 spec 必须逐字节复现 SVG，两次渲染不一致记为 error（`non_deterministic_render`）。
+8. **只信磁盘二进制**：PNG 逐块走到 IEND、从 `pHYs` 读真实 DPI、校验宽高；PDF 校验 `%PDF` 头、尾部 `%%EOF`、`/MediaBox`、字体嵌入（`/FontFile`/`FontFile2`/`FontFile3`）与文本算子（含 zlib 解压流）；SVG 校验 `<text>`、分层、无位图嵌入。
+9. **契约缺省即失败**：`output_contract` 的每个键都必须有值来源；无法映射的键记入 `unfilled_output_contract`，不静默丢键、不默认通过。
 
 ## 5. 输出文件
 
-- `graphical_abstract.svg`：分层（`layer-title/mechanism/charts/panels/footer`）、稳定 id、文字为 `<text>`、`data-entity-id`/`data-relation-id`/`data-value` 溯源属性、无位图嵌入。
-- `graphical_abstract.png`：真实渲染（300 dpi；本环境回退链 cairosvg→rsvg→inkscape→LibreOffice+poppler/gs→matplotlib，并在 `result.json.exports` 记录实际渲染器）。
-- `graphical_abstract.pdf`：矢量 PDF（真实渲染，1 页，物理尺寸=画布/dpi）。
+- `graphical_abstract.svg`：分层（`layer-title/mechanism/charts/panels/footer`）、稳定 id、文字为 `<text>`、`data-spec-hash`/`data-entity-id`/`data-relation-id`/`data-value` 溯源属性、无位图嵌入；若有数字未逐字回证，页脚会显式列出「⚠ 数字未逐字回证」。
+- `graphical_abstract.png`：真实渲染（300 dpi；回退链 cairosvg→rsvg→inkscape→LibreOffice+poppler/gs→matplotlib，`result.json.exports` 记录实际渲染器）；逐块校验 IHDR 宽高、`pHYs`→DPI、IEND 完整性。
+- `graphical_abstract.pdf`：矢量 PDF（真实渲染，1 页，物理尺寸=画布/dpi）；校验 `%%EOF`、`/MediaBox`、字体嵌入与文本算子。
 - `result.json`：`case_id`、`status`、四要素、实体/关系、`sources`、`numbers`、`files`、`checks`、`exports`、`source_check`、`number_check`、`changelog`、`diff`、`uncertainty`、`limits`、`output_contract`（回填全部原始字段）与 `unfilled_output_contract`。
 - `provenance.json`：元素→来源映射 + 数字清单 + 材料文件可读性。
 - `source_check.json`：逐条来源与数字的回证结果。

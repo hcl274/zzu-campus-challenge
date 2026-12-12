@@ -20,3 +20,10 @@
 
 - 正式提交（按要求本轮不提交）：需真实原生轨迹 `--trace session.jsonl`，且确认仍在 ZZU p2 赛期（约 12-09 ~ 12-15）。
 - 官方 3 个固定案例由平台运行时提供，本仓库未预生成任何正式答案。
+
+## 第二轮迭代（2026-12-12，应要求深读同题答案后改进）
+
+- 用 3 个并行子代理逐文件深读 `hehekevin/boerproduct`、`ZhiangzhangTH/bohrium-nine-challenges`（Challenge_05）、`wpz-0/graphical-abstract-skill`（均无 LICENSE，只提炼机制、独立重实现）。
+- 吸收并落地：spec sha256 确定性锁 + 二次渲染字节级自检；PNG 逐块（pHYs→DPI/IEND）与 PDF（%%EOF/MediaBox/字体嵌入/文本算子含 zlib 解压流）二进制校验；顶层 `emergency_result` 兜底；预算熔断前置（48/700）；按词换行 + 精细字宽表；未回证数字图面可见标记。
+- 修正自身缺陷：移除坏死的 `comparison` 模板（8 矩形 vs 单套四要素）；面板内容自适应高度 + 画布自动加高（≤2600px）；关系标签法向偏移 + 白底 halo；`fonts_embedded` 覆盖 `/FontFile`(Type1)。
+- 测试矩阵扩到 6 例：flow / center_longtext / center_drug / staged / panel / edit，机械断言全部通过；`center_longtext` 因缺关键数值正确落 `partial`。

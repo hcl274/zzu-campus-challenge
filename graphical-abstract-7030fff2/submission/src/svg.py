@@ -37,12 +37,13 @@ def _rect(x, y, w, h, fill, stroke, stroke_w=1.0, rx=0, cls="", ident="", extra=
             f'{rx}fill="{fill}" stroke="{stroke}" stroke-width="{stroke_w}" {extra}/>')
 
 
-def _text(x, y, s, fs, fill, weight="normal", anchor="start", cls="", ident="", extra=""):
+def _text(x, y, s, fs, fill, weight="normal", anchor="start", cls="", ident="", extra="", halo=False):
     a = f'class="{cls}" ' if cls else ""
     i = f'id="{ident}" ' if ident else ""
     w = f'font-weight="{weight}" ' if weight != "normal" else ""
+    h = 'paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round" ' if halo else ""
     return (f'<text {i}{a}x="{x:.1f}" y="{y:.1f}" font-size="{fs}" fill="{fill}" '
-            f'text-anchor="{anchor}" {w}{extra}>{esc(s)}</text>')
+            f'text-anchor="{anchor}" {w}{h}{extra}>{esc(s)}</text>')
 
 
 def _line(x1, y1, x2, y2, stroke, width, dash=None, cls="", ident="", extra=""):
@@ -141,11 +142,17 @@ def _relation_svg(rel, pos, style):
         parts.append(_tee_head(ax2, ay2, ux, uy, size, stroke))
     elif arrow == "open":
         parts.append(_open_head(ax2, ay2, ux, uy, size, stroke))
-    # optional label
+    # optional label: offset perpendicular to the edge, white halo for legibility
     if rel.get("label"):
         mx, my = (ax1 + ax2) / 2, (ay1 + ay2) / 2
-        parts.append(_text(mx, my - 6, rel["label"], float(style["small_size"]),
-                           style["muted"], anchor="middle"))
+        fs = float(style["small_size"])
+        off = fs * 0.55
+        # perpendicular "up" direction (uy, -ux) so a horizontal edge gets label above
+        lx = mx + uy * off
+        ly = my - ux * off - fs * 0.2
+        parts.append(_text(lx, ly, rel["label"], fs, style["ink"],
+                           anchor="middle", halo=True,
+                           ident=f"rel-label-{rel['id']}"))
     return "".join(parts)
 
 
@@ -286,7 +293,7 @@ def _nice_ticks(lo, hi, n=5):
 # --------------------------------------------------------------------------
 # main SVG
 # --------------------------------------------------------------------------
-def generate_svg(norm, scene, style):
+def generate_svg(norm, scene, style, spec_hash="", num_flags=None):
     W = scene["canvas"]["width"]
     H = scene["canvas"]["height"]
     dpi = scene["canvas"].get("dpi", 300)
@@ -358,11 +365,16 @@ def generate_svg(norm, scene, style):
             yy += _chart_h(ch, w - 20) + 10
     parts.append(_group("layer-panels", g))
 
-    # footer: legend of relation kinds + scale/size note
+    # footer: legend of relation kinds + scale/size note + number audit
     f = scene["footer"]
     foot = []
     foot.append(_text(f["x"], f["y"] + 12, "箭头: 实线箭头=有证据的因果/时序, T=抑制, 虚线=相关/关联(非因果), 空心=调控方向未明",
                       float(style["caption_size"]), style["muted"], cls="layer-footer"))
+    if num_flags:
+        joined = ", ".join(str(x) for x in num_flags[:6])
+        foot.append(_text(f["x"], f["y"] + 28,
+                          f"⚠ 数字未逐字回证: {joined}（请核对原文后补证或删除）",
+                          float(style["caption_size"]), style["accent"], cls="layer-footer"))
     foot.append(_text(f["x"] + f["w"], f["y"] + 12,
                       f"画布 {W}×{H}px · {scene['canvas']['dpi']}dpi · 可编辑 SVG",
                       float(style["caption_size"]), style["muted"], anchor="end"))
@@ -372,7 +384,7 @@ def generate_svg(norm, scene, style):
            f'<svg xmlns="http://www.w3.org/2000/svg" '
            f'width="{W / dpi * 25.4:.3f}mm" height="{H / dpi * 25.4:.3f}mm" '
            f'viewBox="0 0 {W} {H}" font-family="{esc(style["font_family"])}" '
-           f'data-spec-hash="sha256-unset" data-status="generated">\n'
+           f'data-spec-hash="{esc(spec_hash or "sha256-unset")}" data-status="generated">\n'
            + "\n".join(parts) + "\n</svg>\n")
     return svg
 

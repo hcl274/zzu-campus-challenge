@@ -7,8 +7,10 @@ result so the export evidence is reproducible.
 """
 
 import os
+import re
 import shutil
 import subprocess
+import zlib
 
 
 def _which(cmd):
@@ -195,28 +197,85 @@ def verify_svg(path):
 
 
 def verify_png(path):
+    """Byte-level PNG check: signature, chunk walk to IEND, IHDR size, pHYs->DPI."""
     if not os.path.exists(path):
         return {"exists": False}
     with open(path, "rb") as f:
-        magic = f.read(8)
-    ok = magic[:8] == b"\x89PNG\r\n\x1a\n"
-    info = {"exists": True, "kind": "png", "valid": ok, "size": os.path.getsize(path)}
+        data = f.read()
+    info = {"exists": True, "kind": "png", "size": len(data)}
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        info["valid"] = False
+        info["error"] = "bad PNG signature"
+        return info
+    pos, chunks, truncated = 8, [], False
+    while pos + 8 <= len(data):
+        length = int.from_bytes(data[pos:pos + 4], "big")
+        ctype = data[pos + 4:pos + 8].decode("latin1")
+        pos += 8
+        if pos + length + 4 > len(data):
+            truncated = True
+            chunks.append(ctype)
+            break
+        cdata = data[pos:pos + length]
+        pos += length + 4  # data + CRC
+        chunks.append(ctype)
+        if ctype == "IHDR" and len(cdata) >= 8:
+            info["width"] = int.from_bytes(cdata[0:4], "big")
+            info["height"] = int.from_bytes(cdata[4:8], "big")
+        if ctype == "pHYs" and len(cdata) >= 9:
+            info["ppu_x"] = int.from_bytes(cdata[0:4], "big")
+            info["ppu_y"] = int.from_bytes(cdata[4:8], "big")
+            info["pixel_unit"] = cdata[8]
+            if cdata[8] == 1:  # per metre
+                info["dpi"] = round(int.from_bytes(cdata[0:4], "big") * 0.0254)
+        if ctype == "IEND":
+            break
+    info["has_iend"] = chunks and chunks[-1] == "IEND"
+    info["truncated"] = truncated
+    info["valid"] = (not truncated) and info["has_iend"]
+    # cross-check with Pillow when available
     try:
         from PIL import Image
         with Image.open(path) as im:
-            info["width"], info["height"] = im.size
+            info["pillow_size"] = list(im.size)
+            info.setdefault("width", im.size[0])
+            info.setdefault("height", im.size[1])
     except Exception:
         pass
     return info
 
 
 def verify_pdf(path):
+    """Byte-level PDF check: %PDF header, %%EOF tail, MediaBox, fonts, text ops."""
     if not os.path.exists(path):
         return {"exists": False}
     with open(path, "rb") as f:
-        magic = f.read(5)
-    info = {"exists": True, "kind": "pdf", "valid": magic[:5] == b"%PDF-",
-            "size": os.path.getsize(path)}
+        data = f.read()
+    info = {"exists": True, "kind": "pdf", "size": len(data)}
+    info["valid"] = data.lstrip()[:5] == b"%PDF-"
+    info["eof"] = b"%%EOF" in data[-2048:]
+    info["mediabox"] = b"/MediaBox" in data
+    info["fontfile"] = b"/FontFile" in data       # Type1
+    info["fontfile2"] = b"/FontFile2" in data     # TrueType (subset)
+    info["fontfile3"] = b"/FontFile3" in data     # OpenType CFF
+    info["fonts_embedded"] = info["fontfile"] or info["fontfile2"] or info["fontfile3"]
+    has_text = (b"Tj" in data) or (b"TJ" in data)
+    if not has_text:
+        # FlateDecode streams are compressed: decompress and re-scan
+        for m in re.finditer(rb"stream\r?\n", data):
+            start = m.end()
+            end = data.find(b"endstream", start)
+            if end == -1:
+                continue
+            raw = data[start:end].strip()
+            try:
+                dec = zlib.decompress(raw)
+            except Exception:
+                continue
+            if b"Tj" in dec or b"TJ" in dec:
+                has_text = True
+                break
+    info["has_text_operators"] = has_text
     if _which("pdfinfo"):
         rc, out, _ = _run(["pdfinfo", path])
         if rc == 0:

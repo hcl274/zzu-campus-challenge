@@ -16,7 +16,7 @@ graphical-abstract-7030fff2/
 │   └── src/             # 确定性 Python 工具链（纯标准库 + 可选 numpy/matplotlib）
 │       ├── model.py     # 关系类型→箭头语义、配色、字号、画布默认值
 │       ├── extract.py   # spec 归一化 + 因果夸大/缺单位/缺基准/缺数值检测 + 数字抽取
-│       ├── layout.py    # 5 种版式（flow/center/staged/panel/comparison）+ 文字排版
+│       ├── layout.py    # 4 种版式（flow/center/staged/panel）+ 内容自适应高度与画布自动加高
 │       ├── svg.py       # 可编辑 SVG 生成 + 柱/折线图 + 源保真编辑 + diff
 │       ├── validate.py  # 文字密度/溢出/出版字号/分层/位图嵌入 检查
 │       ├── export.py    # SVG→PNG/PDF 渲染回退链 + 文件校验

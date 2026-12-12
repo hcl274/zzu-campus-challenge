@@ -11,6 +11,7 @@ Usage:
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -203,13 +204,33 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
     struct_issues = extract.check_spec(norm)
     numbers = extract.collect_numbers(norm)
 
+    # provenance + re-anchoring (done before SVG so unanchored numbers are visible)
+    material_text, material_meta = read_materials(norm.get("materials"), input_dir)
+    src_rows, src_summary = source_check(norm, material_text)
+    num_rows, num_summary = number_check(numbers, material_text)
+    has_content = bool(norm["question"]["text"] or norm["results"]["findings"] or norm["entities"])
+    if has_content and not material_text:
+        struct_issues.append({"level": "warning", "code": "material_not_text_extractable",
+                              "msg": "no text material readable; sources are agent-verified only (binary/hidden)"})
+    num_flags = [r["value"] for r in num_rows if r["anchored"] is False]
+    spec_hash = hashlib.sha256(
+        json.dumps(norm, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+
     scene = layout.layout_abstract(norm, style, canvas)
     scene_issues = validate.check_scene(norm, scene, style)
 
-    svg_text = svg.generate_svg(norm, scene, style)
+    svg_text = svg.generate_svg(norm, scene, style, spec_hash=spec_hash, num_flags=num_flags)
     svg_path = os.path.join(out_dir, "graphical_abstract.svg")
     svg.save_svg(svg_path, svg_text)
     svg_issues = validate.check_svg(svg_path, norm)
+
+    # determinism: same spec + style must render byte-identical SVG
+    scene2 = layout.layout_abstract(norm, style, canvas)
+    svg_text2 = svg.generate_svg(norm, scene2, style, spec_hash=spec_hash, num_flags=num_flags)
+    deterministic = svg_text == svg_text2
+    if not deterministic:
+        svg_issues.append({"level": "error", "code": "non_deterministic_render",
+                           "msg": "two renders of the same spec differ"})
 
     png_path = os.path.join(out_dir, "graphical_abstract.png")
     pdf_path = os.path.join(out_dir, "graphical_abstract.pdf")
@@ -230,11 +251,6 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
         edited_path = os.path.join(out_dir, "graphical_abstract_edited.svg")
         svg.save_svg(edited_path, edited_svg)
         diff = svg.diff_svg(svg_text, edited_svg)
-
-    # provenance + re-anchoring
-    material_text, material_meta = read_materials(norm.get("materials"), input_dir)
-    src_rows, src_summary = source_check(norm, material_text)
-    num_rows, num_summary = number_check(numbers, material_text)
 
     # collect all sources
     sources = []
@@ -268,6 +284,7 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
         "source_check_summary": src_summary,
         "number_check_summary": num_summary,
         "material_files": material_meta,
+        "spec_sha256": spec_hash,
     }
 
     uncertainty = []
@@ -318,6 +335,7 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
         "exports": export_checks,
         "source_check": {"summary": src_summary},
         "number_check": {"summary": num_summary},
+        "spec_sha256": spec_hash,
         "changelog": changelog,
         "diff": diff,
         "uncertainty": uncertainty,
@@ -366,6 +384,23 @@ def selfcheck():
     return checks
 
 
+def emergency_result(case_id, output_contract, out_dir, error):
+    """Last-resort: always emit a valid result.json even if the pipeline raised."""
+    os.makedirs(out_dir, exist_ok=True)
+    filled, unfilled = fill_output_contract(output_contract, {"status": "failed"})
+    result = {
+        "case_id": case_id,
+        "status": "failed",
+        "error": error[:500],
+        "files": {},
+        "output_contract": filled,
+        "unfilled_output_contract": unfilled,
+        "limits": [{"level": "error", "code": "runner_exception", "msg": error[:300]}],
+    }
+    write_json(result, os.path.join(out_dir, "result.json"))
+    return result
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--case")
@@ -391,7 +426,13 @@ def main():
     norm["_normalize_issues"] = issues
     case, task, case_id, contract, materials = load_case(args.case, args.task)
     norm.setdefault("materials", materials)
-    result = run(norm, case_id, contract, args.work, args.out, args.input)
+    try:
+        result = run(norm, case_id, contract, args.work, args.out, args.input)
+    except Exception as e:
+        result = emergency_result(case_id, contract, args.out, str(e))
+        print(json.dumps({"status": result["status"], "case_id": result["case_id"],
+                          "error": str(e)}, ensure_ascii=False, indent=2))
+        return 1
     print(json.dumps({
         "status": result["status"], "case_id": result["case_id"],
         "files": result["files"],

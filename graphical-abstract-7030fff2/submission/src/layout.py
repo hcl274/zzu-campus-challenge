@@ -16,43 +16,51 @@ import model
 # text metrics (deterministic approximation; CJK-aware)
 # --------------------------------------------------------------------------
 def char_w(ch, fs):
+    """Per-character advance-width table (CJK-aware, deterministic approx)."""
     o = ord(ch)
-    if ch in " ":
+    if ch == " ":
         return fs * 0.30
     if ch in ".,:;!?'\"()[]{}|/-_+=<>~^·•":
         return fs * 0.42
+    if ch in "mwMW@":
+        return fs * 0.84  # wide Latin glyphs
     if 0x2E80 <= o <= 0x9FFF or 0xF900 <= o <= 0xFAFF or 0x3040 <= o <= 0x30FF:
         return fs * 1.0  # CJK full-width
     if o >= 0xAC00 and o <= 0xD7AF:
         return fs * 1.0  # Hangul
     if ch.isdigit():
-        return fs * 0.58
+        return fs * 0.56
     if ch.isupper():
-        return fs * 0.62
-    return fs * 0.52
+        return fs * 0.66
+    return fs * 0.55
 
 
 def text_w(text, fs):
     return sum(char_w(c, fs) for c in str(text))
 
 
+_CJK = "\u2e80-\u9fff\u3040-\u30ff\uac00-\ud7af\uf900-\ufaff"
+
+
 def wrap(text, fs, max_w):
-    """Greedy wrap respecting explicit newlines."""
-    text = str(text)
+    """Word-aware greedy wrap: CJK breaks per character, Latin words / numbers
+    stay whole; explicit newlines preserved."""
     lines = []
-    for para in text.split("\n"):
-        if para.strip() == "":
+    for para in str(text).split("\n"):
+        if not para.strip():
             lines.append("")
             continue
+        units = re.findall(rf"[{_CJK}]|[^\s{_CJK}]+|\s+", para)
         cur = ""
-        for ch in para:
-            if ch == " ":
-                nxt = cur + ch
-            else:
-                nxt = cur + ch
+        for u in units:
+            if u.isspace():
+                if cur and not cur.endswith(" "):
+                    cur += " "
+                continue
+            nxt = cur + u
             if cur and text_w(nxt, fs) > max_w:
                 lines.append(cur.rstrip())
-                cur = ch.lstrip()
+                cur = u
             else:
                 cur = nxt
         lines.append(cur.rstrip())
@@ -195,27 +203,34 @@ def layout_abstract(norm, style, canvas):
     content_H = H - content_top - pad - footer_h
     chart_rects = []
 
+    def _alloc_rows(needs, n):
+        """Distribute content_H among n stacked panels proportional to needs."""
+        avail = content_H - (n - 1) * gap
+        total = sum(needs) or 1.0
+        if avail >= total:
+            extra = (avail - total) / n
+            return [x + extra for x in needs]
+        scale = avail / total
+        return [x * scale for x in needs]
+
     if layout == "flow":
-        rects = _grid_rects(4, W, content_H, pad, gap, 4, 1)
-        x0 = pad
-        # shift rects to start at content_top
-        rects = [(pad + c * (W - 2 * pad - 3 * gap) / 4, content_top,
-                  (W - 2 * pad - 3 * gap) / 4, content_H)
-                 for c in range(4)]
+        colw = (W - 2 * pad - 3 * gap) / 4
+        needs = [_estimate_panel_height(p, style, colw) for p in panels]
+        ph = min(content_H, max(needs) + 2 * pad)
+        y0 = content_top + (content_H - ph) / 2
+        rects = [(pad + c * (colw + gap), y0, colw, ph) for c in range(4)]
     elif layout == "staged":
-        rects = [(pad, content_top + r * (content_H - 3 * gap) / 4,
-                  W - 2 * pad, (content_H - 3 * gap) / 4) for r in range(4)]
+        w = W - 2 * pad
+        needs = [_estimate_panel_height(p, style, w) for p in panels]
+        hs = _alloc_rows(needs, 4)
+        y = content_top
+        rects = []
+        for r, h in enumerate(hs):
+            rects.append((pad, y, w, h))
+            y += h + gap
     elif layout == "panel":
         rects = _grid_rects(4, W, content_H, pad, gap, 2, 2)
         rects = [(x, y + content_top, w, h) for (x, y, w, h) in rects]
-    elif layout == "comparison":
-        colw = (W - 2 * pad - gap) / 2
-        rects = []
-        for arm in range(2):
-            x = pad + arm * (colw + gap)
-            for r in range(4):
-                rects.append((x, content_top + r * (content_H - 3 * gap) / 4,
-                              colw, (content_H - 3 * gap) / 4))
     else:  # center
         # Q top-left, M bottom-left, R top-right, C bottom-right around a center visual
         mw = min(W * 0.46, 560)
@@ -244,6 +259,16 @@ def layout_abstract(norm, style, canvas):
 
     # order panels: Q, M, R, C regardless of template
     panel_rects = {p["role"]: rects[i] for i, p in enumerate(panels)}
+
+    # grow canvas height (once, up to a cap) if any panel cannot fit its content,
+    # so the figure adapts instead of silently overflowing; re-run deterministically.
+    grow = 0.0
+    for p in panels:
+        x, y, w, h = panel_rects[p["role"]]
+        grow = max(grow, _estimate_panel_height(p, style, w) - h)
+    if grow > 2.0 and canvas["height"] + grow <= 2600.0:
+        canvas["height"] = int(canvas["height"] + grow + pad)
+        return layout_abstract(norm, style, canvas)
 
     # mechanism band geometry (non-center templates)
     if has_mech and layout != "center":

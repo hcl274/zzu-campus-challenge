@@ -1,0 +1,172 @@
+{
+  "title": "A 药物比 B 药物更显著抑制肿瘤细胞活力",
+  "layout": "center",
+  "canvas": {
+    "width": 1600,
+    "height": 900,
+    "dpi": 300
+  },
+  "question": {
+    "heading": "研究问题",
+    "text": "体外肿瘤细胞系中，A 药物与 B 药物的抑制作用孰优？",
+    "sources": [
+      {
+        "quote": "A 药物与 B 药物对细胞活力的抑制作用孰优",
+        "locator": "material_compare.txt 研究问题段"
+      }
+    ]
+  },
+  "method": {
+    "heading": "方法",
+    "steps": [
+      {
+        "label": "同批肿瘤细胞分别用 A/B 药处理 48 小时",
+        "sources": [
+          {
+            "quote": "分别用 A 药物或 B 药物处理 48 小时",
+            "locator": "material_compare.txt 方法段"
+          }
+        ]
+      },
+      {
+        "label": "CCK-8 测细胞活力，每条件 3 平行孔",
+        "sources": [
+          {
+            "quote": "用 CCK-8 法测定细胞活力，每条件设三个平行孔",
+            "locator": "material_compare.txt 方法段"
+          }
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "quote": "同一批肿瘤细胞系分别用 A 药物或 B 药物处理 48 小时",
+        "locator": "material_compare.txt 方法段"
+      }
+    ]
+  },
+  "results": {
+    "heading": "核心结果",
+    "findings": [
+      {
+        "label": "A 药物组细胞活力",
+        "value": "32",
+        "unit": "%",
+        "baseline": "对照组 100%",
+        "sources": [
+          {
+            "quote": "A 药物处理组细胞活力为 32%",
+            "locator": "material_compare.txt 核心结果段"
+          }
+        ]
+      },
+      {
+        "label": "B 药物组细胞活力",
+        "value": "61",
+        "unit": "%",
+        "baseline": "对照组 100%",
+        "sources": [
+          {
+            "quote": "B 药物处理组细胞活力为 61%",
+            "locator": "material_compare.txt 核心结果段"
+          }
+        ]
+      }
+    ],
+    "charts": [
+      {
+        "id": "viab",
+        "kind": "bar",
+        "title": "图1：CCK-8 细胞活力",
+        "categories": [
+          "对照",
+          "A 药物",
+          "B 药物"
+        ],
+        "series": [
+          {
+            "label": "细胞活力",
+            "values": [
+              100,
+              32,
+              61
+            ],
+            "unit": "%",
+            "error": [
+              0,
+              4,
+              4
+            ],
+            "source": {
+              "quote": "A 药 32%，B 药 61%，对照 100%，误差线 ±4%",
+              "locator": "material_compare.txt 图1段"
+            }
+          }
+        ],
+        "source": {
+          "quote": "CCK-8 细胞活力柱状图",
+          "locator": "material_compare.txt 图1段"
+        }
+      }
+    ],
+    "sources": [
+      {
+        "quote": "A 药物处理组细胞活力为 32%，B 药物处理组细胞活力为 61%",
+        "locator": "material_compare.txt 核心结果段"
+      }
+    ]
+  },
+  "conclusion": {
+    "heading": "结论",
+    "text": "体外实验中 A 药物对肿瘤细胞活力的抑制强于 B 药物。",
+    "qualification": "仅基于 48 小时体外处理，未评估体内药效与毒性。",
+    "sources": [
+      {
+        "quote": "体外实验中 A 药物对肿瘤细胞活力的抑制强于 B 药物",
+        "locator": "material_compare.txt 结论段"
+      }
+    ]
+  },
+  "entities": [
+    {
+      "id": "A",
+      "label": "A 药物",
+      "role": "药物",
+      "sources": [
+        {
+          "quote": "A 药物",
+          "locator": "material_compare.txt 标题"
+        }
+      ]
+    },
+    {
+      "id": "B",
+      "label": "B 药物",
+      "role": "药物",
+      "sources": [
+        {
+          "quote": "B 药物",
+          "locator": "material_compare.txt 标题"
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "id": "r1",
+      "source": "A",
+      "target": "B",
+      "kind": "correlates",
+      "label": "对比（非因果）",
+      "sources": [
+        {
+          "quote": "A 药物与 B 药物",
+          "locator": "material_compare.txt 标题"
+        }
+      ]
+    }
+  ],
+  "materials": [
+    "material_compare.txt"
+  ]
+}
