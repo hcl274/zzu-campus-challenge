@@ -1,0 +1,13 @@
+{
+  "_material_text": "Ligand A activates kinase B.",
+  "layout_type": "flow",
+  "entities": [
+    {"id": "a", "label": "Ligand A", "category": "molecule"},
+    {"id": "b", "label": "Kinase B", "category": "protein",
+     "sources": [{"locator": "p1", "quote": "kinase B"}]}
+  ],
+  "relations": [
+    {"id": "r1", "source": "a", "target": "b", "type": "activates",
+     "sources": [{"locator": "p1", "quote": "Ligand A activates kinase B"}]}
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "_material_text": "Protein A phosphorylates protein B on serine.",
+  "layout_type": "flow",
+  "entities": [
+    {"id": "a", "label": "Protein A", "category": "protein",
+     "sources": [{"locator": "p1", "quote": "A attaches a phosphate group to B"}]},
+    {"id": "b", "label": "Protein B", "category": "protein",
+     "sources": [{"locator": "p1", "quote": "protein B"}]}
+  ],
+  "relations": [
+    {"id": "r1", "source": "a", "target": "b", "type": "phosphorylates",
+     "sources": [{"locator": "p1", "quote": "Protein A phosphorylates protein B"}]}
+  ]
+}

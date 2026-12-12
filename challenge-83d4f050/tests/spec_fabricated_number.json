@@ -1,0 +1,11 @@
+{
+  "_material_text": "Expression of Target X increased 2.5 fold (p=0.01).",
+  "layout_type": "flow",
+  "entities": [
+    {"id": "x", "label": "Target X", "category": "gene",
+     "sources": [{"locator": "p1", "quote": "Expression of Target X increased"}],
+     "attrs": {"fold_change": {"value": 9.9, "unit": "fold",
+                                "source": {"locator": "p1", "quote": "2.5 fold"}}}}
+  ],
+  "relations": []
+}

@@ -1,0 +1,36 @@
+{
+  "baseline": {
+    "editable_text": 0,
+    "addressable_ids": 0,
+    "source_map_entries": 0,
+    "machine_checks": 0
+  },
+  "skill": {
+    "editable_text": 17,
+    "addressable_ids": 11,
+    "named_layers": 4,
+    "source_map_entries": 5,
+    "contract_fields_filled": 3,
+    "machine_checks": 0,
+    "defect_flagged": null,
+    "status": "success",
+    "svg_sha256": "95b40ecdbd85"
+  },
+  "reproducible_byte_identical": true,
+  "defect_injection": {
+    "editable_text": 17,
+    "addressable_ids": 11,
+    "named_layers": 4,
+    "source_map_entries": 5,
+    "contract_fields_filled": 0,
+    "machine_checks": 2,
+    "defect_flagged": true,
+    "status": "partial",
+    "svg_sha256": "95b40ecdbd85"
+  },
+  "contract": {
+    "status": "success",
+    "svg": "diagram.svg",
+    "entities": true
+  }
+}

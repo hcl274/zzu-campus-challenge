@@ -162,7 +162,9 @@ Write `/app/work/spec.json`:
 
 - `compartments` appear in the order the biology implies (extracellular →
   membrane → cytoplasm → nucleus, or tissue → cell → organelle). Omit the key
-  entirely when the source gives no spatial structure.
+  entirely when the source gives no spatial structure. A compartment may carry
+  `style.shape`: `"membrane"` (bilayer band), `"nucleus"` (double envelope), or
+  the default box.
 - `layout_type`: `compartments` when compartments exist; otherwise `flow`
   (mostly directed regulation), `hierarchy` (mostly contains/part_of), or
   `concept` (undirected network). Leave unset to auto-select.
@@ -193,6 +195,8 @@ result.
 - Layers: `layer-compartments`, `layer-edges`, `layer-nodes`, `layer-legend`.
 - Every node: `<g id="node-<id>" data-entity-id=... data-category=... data-sources=...>`.
 - Every edge: `<g id="edge-<id>" data-relation-id=... data-type=... data-sources=...>`.
+- Edges are routed straight when clear, or as a quadratic curve **around**
+  any non-endpoint node they would otherwise cross (feedback/back edges).
 - Gene/rna labels are italic; protein labels upright; complexes double-bordered.
 - Never embed a base64 `<image>` to fake editability — that fails validation.
 
@@ -219,12 +223,21 @@ recorded in `result.json.changelog` and the change set in `result.json.diff`.
 
 - Every entity and relation must carry `sources` (locator + quote). The runner
   aggregates them into `result.json.sources`.
+- **Source anchoring gate**: a missing, empty, or `UNSPECIFIED` source is an
+  `error`. When material text is available, each verbatim `quote` is normalized
+  (lowercase, letters/digits/CJK/Greek only) and checked as a substring of the
+  material; a paraphrase that does not occur verbatim fires `quote_not_found`.
+- **Number traceability**: every numeric `attrs` value is canonicalized
+  (handles e-notation, `×10^n`, superscripts, thousands separators, and skips
+  names like `IL-10`) and must occur in the material; otherwise
+  `number_not_in_materials` fires (error, or warning when the value is marked
+  `derived`).
 - Unreadable or uncertain facts go into `uncertainty` on the entity/relation
   and into `result.json.human_confirm`; a **partial** result is honest and
   acceptable — keep the deliverable, list the limits, never fabricate.
-- Feedback loops (A→…→A) are legitimate and are detected and reported in
-  `result.json.checks.feedback_loops`; they are drawn as normal edges, not
-  silently removed.
+- Feedback loops (A→…→A) are legitimate, detected in
+  `result.json.checks.feedback_loops`, and drawn as **routed arcs** around
+  non-endpoint nodes rather than straight lines through them.
 
 ## 6. Style overrides (optional)
 
@@ -253,7 +266,13 @@ The runner performs, and `result.json.exports` records:
 - **Diagram checks** (`checks.issues`): node overlap, text overflow, self-loops,
   out-of-canvas, missing source, missing unit, dangling relation, unknown
   category, unknown relation type, compartment reference errors, legend/color
-  mismatch, and contradictory (opposite-sign) edges.
+  mismatch, contradictory (opposite-sign) edges, **edge routed through a
+  non-endpoint entity**, crossing edges, and the source/number gates above.
+- **Reproducibility**: `result.json.verification` records `spec_sha256` and
+  `svg_sha256`; the same spec re-renders byte-identically (no timestamps).
+- **Contract echo**: `result.json.output_contract` echoes every field of
+  `case.json.output_contract` (parsing dict / list / `required` / `properties`
+  shapes) and lists any field left unfilled in `unfilled_output_contract`.
 
 Read `result.json.checks.summary` after every run; fix `error` items first.
 

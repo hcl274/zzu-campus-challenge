@@ -17,6 +17,13 @@
    - 修复 2 处 bug：区室 `order` 的 `setdefault(None)` 不生效、ElementTree 元素真值判断导致自闭合 `<rect/>` 被 `or` 链误判为 None。
 7. **预检**：提交包 9 个 UTF-8 文本文件、约 100 KB、0 符号链接，满足 Harbor 上限（`.gitignore` 已排除 `__pycache__`/`*.pyc`）。
 
+## 迭代（2026-12-12，第二轮，用户授权借鉴同名公开仓库 + 多 agent + 多轮测试）
+
+8. **竞品深读**：3 个并行子代理分别研读 `Alita-xky/bohrium-efficiency-skills`（MIT）、`Xiasts/zzu-p2-03`、`ZhiangzhangTH/bohrium-nine-challenges` 的 `Challenge_03`，返回可落地技术摘要；未复制代码，仅提炼领域约定与算法思想。
+9. **落地改进**（详见 `RESEARCH.md` §6）：来源锚定门禁 + `quote_not_found`、数字溯源 `number_not_in_materials`、障碍感知边布线（反馈弧）、`edge_through_entity`/`edges_cross` 几何检查、`membrane`/`nucleus` 区室形状、契约多形态解析 + 诚实 status、`spec_sha256`/`svg_sha256` 可复现性、`gain_check.py` A/B 增益实测。
+10. **测试扩展**：新增 3 个负例夹具（unsourced / fabricated_number / paraphrased_quote），`run_tests.py` 改为“正例零 error + 负例命中预期检查码”双断言，全部通过（exit 0）。
+11. **修复**：ElementTree 元素真值陷阱（`or` 链把自闭合 `<rect/>` 判 None）、直线穿节点漏检（采样仅两端点）、若干 issue 缺 `code` 键。
+
 ## 未做/待办
 
 - 正式提交（按要求**不提交**）：本题只推 GitHub，不执行 `playground submit`。

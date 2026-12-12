@@ -12,6 +12,7 @@ Usage:
 """
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -66,42 +67,123 @@ def collect_sources(entities, relations):
     return out
 
 
+def _material_paths(materials):
+    """Normalize materials (list of dicts/strings) to filesystem paths."""
+    paths = []
+    for m in materials or []:
+        if isinstance(m, str):
+            paths.append(m)
+        elif isinstance(m, dict):
+            p = m.get("path") or m.get("file") or m.get("url") or m.get("name")
+            if isinstance(p, str):
+                paths.append(p)
+    return paths
+
+
+_META_KEYS = {"description", "notes", "comment", "format", "type", "title",
+              "$schema", "name", "field", "key", "id"}
+
+
+def _field_name(item):
+    if isinstance(item, str):
+        return item
+    if isinstance(item, dict):
+        return item.get("name") or item.get("field") or item.get("key") or ""
+    return ""
+
+
+def contract_fields(contract):
+    """Parse the many output_contract shapes into an ordered field-name list."""
+    if not contract:
+        return []
+    if isinstance(contract, str):
+        return [f.strip() for f in contract.split(",") if f.strip()]
+    if isinstance(contract, list):
+        return [f for f in (_field_name(i) for i in contract) if f]
+    if isinstance(contract, dict):
+        for wk in ("required", "fields", "required_fields", "result_fields",
+                   "keys", "outputs", "items", "result_json_fields", "result_json"):
+            if wk in contract:
+                sub = contract[wk]
+                if isinstance(sub, list):
+                    return [f for f in (_field_name(i) for i in sub) if f]
+                if isinstance(sub, dict):
+                    return [k for k in sub if k not in _META_KEYS and not k.startswith("$")]
+        if "properties" in contract and isinstance(contract["properties"], dict):
+            return [k for k in contract["properties"] if not k.startswith("$")]
+        return [k for k in contract if k not in _META_KEYS and not k.startswith("$")]
+    return []
+
+
+def _derive_legend(entities, relations):
+    """Machine-readable legend mirroring the SVG legend (categories + relation types)."""
+    cats, types = [], []
+    seen = set()
+    for e in entities:
+        c = e.get("category", "other")
+        if c not in seen:
+            seen.add(c); cats.append(c)
+    seen = set()
+    for r in relations:
+        t = r["type"]
+        if t not in seen:
+            seen.add(t); types.append(t)
+    return {"categories": cats, "relation_types": types,
+            "category_recipes": {c: {k: model.ENTITY_CATEGORIES.get(c, model.ENTITY_CATEGORIES["other"])[k]
+                                     for k in ("fill", "stroke", "shape")}
+                                 for c in cats},
+            "relation_recipes": {t: {"directed": model.RELATION_TYPES[t][0],
+                                     "arrow": model.RELATION_TYPES[t][1],
+                                     "line": model.RELATION_TYPES[t][2]}
+                                 for t in types}}
+
+
+def _map_field(key, result):
+    kl = key.lower()
+    files = result.get("files", {})
+    if kl in result:
+        return result[kl]
+    if "entity" in kl or "node" in kl:
+        return result.get("entities")
+    if "relation" in kl or "edge" in kl or "interaction" in kl:
+        return result.get("relations")
+    if "compartment" in kl:
+        return result.get("compartments")
+    if "legend" in kl:
+        return result.get("legend")
+    if "svg" in kl or "editable" in kl or "figure" in kl:
+        return files.get("svg")
+    if "png" in kl or "preview" in kl or "image" in kl:
+        return files.get("png")
+    if "pdf" in kl:
+        return files.get("pdf")
+    if "status" in kl:
+        return result.get("status")
+    if "change" in kl or "edit" in kl or "diff" in kl:
+        return result.get("changelog") or result.get("diff")
+    if "uncertain" in kl:
+        return result.get("uncertainty")
+    if "source" in kl or "evidence" in kl or "provenance" in kl:
+        return result.get("sources")
+    if "check" in kl or "audit" in kl:
+        return result.get("checks")
+    return None
+
+
 def fill_output_contract(contract, result):
     """Echo every output_contract field, filling what we can by name."""
     filled = {}
     unfilled = []
-    for key in contract:
-        val = None
-        kl = key.lower()
-        if kl in result:
-            val = result[kl]
-        elif "entity" in kl:
-            val = result.get("entities")
-        elif "relation" in kl or "edge" in kl:
-            val = result.get("relations")
-        elif "compartment" in kl:
-            val = result.get("compartments")
-        elif "svg" in kl or "source" in kl or "editable" in kl:
-            val = result.get("files", {}).get("svg") or result.get("files")
-        elif "png" in kl:
-            val = result.get("files", {}).get("png")
-        elif "pdf" in kl:
-            val = result.get("files", {}).get("pdf")
-        elif "status" in kl:
-            val = result.get("status")
-        elif "change" in kl or "edit" in kl:
-            val = result.get("changelog")
-        elif "uncertain" in kl:
-            val = result.get("uncertainty")
-        elif "source" in kl or "evidence" in kl or "provenance" in kl:
-            val = result.get("sources")
+    for key in contract_fields(contract):
+        val = _map_field(key, result)
         filled[key] = val
-        if val is None:
+        if val is None or val == "" or val == [] or val == {}:
             unfilled.append(key)
     return filled, unfilled
 
 
-def run(spec, case_id, output_contract, work_dir, out_dir, style_extra=None, layout_type=None):
+def run(spec, case_id, output_contract, work_dir, out_dir, style_extra=None,
+        layout_type=None, materials=None):
     os.makedirs(work_dir, exist_ok=True)
     os.makedirs(out_dir, exist_ok=True)
 
@@ -114,6 +196,11 @@ def run(spec, case_id, output_contract, work_dir, out_dir, style_extra=None, lay
     relations, r_issues = extract.normalize_relations(raw_relations, entities)
     contradictions = extract.detect_contradictions(relations)
     feedback = extract.find_feedback_loops(relations)
+
+    # Material index for verbatim-quote anchoring and number traceability.
+    material_texts = extract.read_material_files(_material_paths(materials))
+    material_index = extract.merge_material_index(
+        [extract.build_material_index(t) for t in material_texts])
 
     style = model.default_style(spec.get("style") or {})
     if style_extra:
@@ -136,6 +223,8 @@ def run(spec, case_id, output_contract, work_dir, out_dir, style_extra=None, lay
     diag = {"entities": entities, "relations": relations, "positions": positions, "canvas": canvas}
     diag_issues = validate.check_diagram(entities, relations, positions, canvas, style, compartments)
     svg_issues = validate.check_svg(svg_path)
+    source_issues = validate.check_sources(entities, relations, material_index)
+    number_issues = validate.check_numbers(entities, material_index)
 
     png_path = os.path.join(out_dir, "diagram.png")
     pdf_path = os.path.join(out_dir, "diagram.pdf")
@@ -163,11 +252,22 @@ def run(spec, case_id, output_contract, work_dir, out_dir, style_extra=None, lay
     uncertainty += [{"relation": r["id"], "note": r["uncertainty"]}
                     for r in relations if r.get("uncertainty")]
 
-    all_issues = e_issues + c_issues + r_issues + diag_issues + svg_issues
+    all_issues = e_issues + c_issues + r_issues + diag_issues + svg_issues + source_issues + number_issues
     errors = [i for i in all_issues if i["level"] == "error"]
-    status = "failed" if (not entities and errors) else ("partial" if (all_issues or not entities) else "success")
+    warnings = [i for i in all_issues if i["level"] == "warning"]
     if not entities:
         status = "failed"
+    elif errors or warnings or (not png_ok and not pdf_ok):
+        status = "partial"
+    else:
+        status = "success"
+
+    legend = _derive_legend(entities, relations)
+
+    # Reproducibility: stable fingerprints of input spec and emitted SVG.
+    spec_json = json.dumps(spec, ensure_ascii=False, sort_keys=True)
+    spec_sha256 = hashlib.sha256(spec_json.encode("utf-8")).hexdigest()
+    svg_sha256 = hashlib.sha256(svg_text.encode("utf-8")).hexdigest()
 
     result = {
         "case_id": case_id,
@@ -178,6 +278,7 @@ def run(spec, case_id, output_contract, work_dir, out_dir, style_extra=None, lay
         "entities": entities,
         "relations": relations,
         "compartments": compartments,
+        "legend": legend,
         "sources": sources,
         "files": {
             "svg": os.path.relpath(svg_path, out_dir),
@@ -190,6 +291,13 @@ def run(spec, case_id, output_contract, work_dir, out_dir, style_extra=None, lay
                    "contradictions": contradictions, "feedback_loops": feedback,
                    "layout_warnings": layout_warns},
         "exports": export_checks,
+        "verification": {
+            "spec_sha256": spec_sha256,
+            "svg_sha256": svg_sha256,
+            "material_index": {"n_files": len(material_texts),
+                               "n_chars": material_index["n_chars"],
+                               "n_number_keys": len(material_index["numbers"])},
+        },
         "changelog": changelog,
         "diff": diff,
         "uncertainty": uncertainty,
@@ -253,7 +361,8 @@ def main():
 
     spec = read_json(args.spec)
     case, task, case_id, contract, materials = load_case(args.case, args.task)
-    result = run(spec, case_id, contract, args.work, args.out, layout_type=args.layout)
+    result = run(spec, case_id, contract, args.work, args.out,
+                 layout_type=args.layout, materials=materials)
     print(json.dumps({
         "status": result["status"],
         "case_id": result["case_id"],

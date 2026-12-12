@@ -65,3 +65,18 @@
 - 区室按输入顺序（或显式 `order`）垂直排列，区室内按有向边分层左→右；布局确定性，复杂拓扑可用 `move` 编辑微调。
 - 颜色/形状按实体类别固定映射，关系端型按类型固定映射；图例由实际用到的类别与关系类型自动生成，从机制上保证图例↔图面一致。
 - 数值编码（表达量/log2FC 等）通过 `attrs` + `style` 覆盖表达，校验器对“图例未解释的自定义颜色”报 warning，防止图例与实际配色脱节。
+
+## 6. 基于竞品调研的迭代改进（已落地并实测）
+
+在既有实现上追加，按性价比吸收三家公开仓库的可复用技术点（不复制代码）：
+
+1. **来源锚定门禁 + 逐字引用校验**（借鉴 ZhiangzhangTH 的“只引原文给证据”、Alita 的 `quote_not_found`）：缺失/空/`UNSPECIFIED` 来源 = error；`quote` 经 `squash()` 归一化后必须作为材料子串出现，否则 `quote_not_found`。
+2. **数字溯源审计**（Alita `norm_text`+`num_keys`+负向 lookbehind）：`attrs` 数值经 `canonical_number` 归一化（e 记法、`×10^n`、上标、千分位、`IL-10` 名字排除）后必须出现在材料，否则 `number_not_in_materials`（`derived` 降级为 warning）。
+3. **障碍感知连线布线**（Alita 反馈弧 / Xiasts 连线穿字）：直线穿过非端点节点时改为垂直外凸的二次贝塞尔弧，反馈边不再穿节点。
+4. **几何质检**（Xiasts `bio_geometry_eye`）：`edge_through_entity`（按真实布线路径采样）、`edges_cross`，与既有 `node_overlap`/`text_overflow`/`dangling_marker` 合并为几何检查族。
+5. **膜/核区室视觉原语**（Alita `shape=membrane/nucleus`）：区室 `style.shape` 支持 `membrane`（双层带）与 `nucleus`（双包膜内虚线）。
+6. **契约稳健性**（Alita `contract_fields` 多形态 + ZhiangzhangTH 防御式透传）：解析 dict/list/`required`/`properties` 六种契约形态，逐字段按名回填，未填字段列入 `unfilled_output_contract`，`status` 只由证据决定。
+7. **可复现性指纹**（Alita `hashsalt`/去时间戳 + ZhiangzhangTH `spec_sha256`）：`verification.spec_sha256`/`svg_sha256`，同 spec 两次渲染字节一致。
+8. **A/B 增益实测**（Alita `gain_check.py`）：`gain_check.py` + `GAIN_REPORT.md` 用同一合成 spec 对比 matplotlib 默认直绘（0 可编辑文本、0 可寻址 id、0 检查、不可复现）与本 Skill（17 可编辑文本、11 可寻址 id、5 来源、字节一致、缺陷注入被拦截）。
+
+未采用：PyMuPDF/pdfplumber/networkx/playwright 等重依赖（受限评测环境风险高）；图标库与受体跨膜吸附留作后续（当前语义已由 `translocates`/`compartment` 表达）。

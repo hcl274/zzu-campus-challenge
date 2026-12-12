@@ -12,6 +12,7 @@ and deciding what each entity and each arrow is).  This module does the
 """
 
 import json
+import os
 import re
 
 from model import (new_entity, new_relation, new_compartment, RELATION_TYPES,
@@ -55,7 +56,7 @@ def _safe_id(raw, used, prefix):
 def normalize_entities(raw_entities):
     """Return (entities, issues). Accepts list of dicts or a single dict."""
     if raw_entities is None:
-        return [], [{"level": "error", "msg": "no entities supplied"}]
+        return [], [{"level": "error", "code": "no_entities", "msg": "no entities supplied"}]
     if isinstance(raw_entities, dict):
         items = []
         for k, v in raw_entities.items():
@@ -68,18 +69,18 @@ def normalize_entities(raw_entities):
         if isinstance(e, str):
             e = {"label": e}
         if not isinstance(e, dict):
-            issues.append({"level": "error", "msg": f"entity #{i} not an object"})
+            issues.append({"level": "error", "code": "bad_entity", "msg": f"entity #{i} not an object"})
             continue
         label = (e.get("label") or e.get("name") or "").strip()
         if not label:
-            issues.append({"level": "error", "msg": f"entity #{i} missing label"})
+            issues.append({"level": "error", "code": "missing_label", "msg": f"entity #{i} missing label"})
             continue
         eid = _safe_id(e.get("id"), used, f"e{i+1}")
         used.add(eid)
         cat = canonical_category(e.get("category") or e.get("type") or "other")
         if (e.get("category") or e.get("type")) and cat == "other" and \
                 (e.get("category") or e.get("type")) not in ("other", "concept", "component"):
-            issues.append({"level": "warning",
+            issues.append({"level": "warning", "code": "unknown_category",
                            "msg": f"entity {eid} has unrecognized category '{e.get('category')}', treated as 'other'"})
         entities.append(new_entity(
             eid, label, cat,
@@ -92,7 +93,7 @@ def normalize_entities(raw_entities):
             identifiers=e.get("identifiers") or e.get("ids") or {},
         ))
     if not entities:
-        issues.append({"level": "error", "msg": "no valid entities"})
+        issues.append({"level": "error", "code": "no_entities", "msg": "no valid entities"})
     # same label, different category: legitimate (gene vs protein of one symbol)
     # but must be called out so the reviewer knows it is intentional.
     by_label = {}
@@ -100,7 +101,7 @@ def normalize_entities(raw_entities):
         by_label.setdefault(e["label"], []).append(e)
     for lbl, es in by_label.items():
         if len(es) > 1 and len({e["category"] for e in es}) > 1:
-            issues.append({"level": "info",
+            issues.append({"level": "info", "code": "same_label_diff_category",
                            "msg": f"label '{lbl}' used by {len(es)} distinct entities of different categories "
                                   f"({[ (e['id'], e['category']) for e in es ]}); kept distinct, verify intent"})
     return entities, issues
@@ -205,18 +206,18 @@ def normalize_relations(raw_relations, entities):
         dst = _resolve(r.get("target") or r.get("to"), entities)
         rtype = normalize_relation_type(r.get("type") or r.get("relation"))
         if rtype is None:
-            issues.append({"level": "warning",
+            issues.append({"level": "warning", "code": "unknown_relation_type",
                            "msg": f"relation #{i} unknown type '{r.get('type')}', using 'regulates'"})
             rtype = "regulates"
         if src is None or dst is None:
-            issues.append({"level": "error",
+            issues.append({"level": "error", "code": "dangling_relation",
                            "msg": f"relation #{i} unresolved endpoint {r.get('source')!r}->{r.get('target')!r}"})
             continue
         rid = _safe_id(r.get("id"), used, f"r{i+1}")
         used.add(rid)
         srcs = r.get("sources") or r.get("evidence") or []
         if not srcs:
-            issues.append({"level": "warning",
+            issues.append({"level": "warning", "code": "missing_source",
                            "msg": f"relation {rid} ({src}->{dst}) has no source evidence"})
         relations.append(new_relation(
             rid, src, dst, rtype,
@@ -231,7 +232,7 @@ def normalize_relations(raw_relations, entities):
         linked.add(r["source"]); linked.add(r["target"])
     for e in entities:
         if e["id"] not in linked:
-            issues.append({"level": "warning",
+            issues.append({"level": "warning", "code": "isolated_entity",
                            "msg": f"entity {e['id']} ({e['label']}) is isolated (no relations)"})
     return relations, issues
 
@@ -286,3 +287,135 @@ def find_feedback_loops(relations):
     for n in list(adj.keys()):
         dfs(n, n, [n], {n})
     return loops
+
+
+# ---------------------------------------------------------------------------
+# Source-material indexing: verbatim-quote anchoring and number traceability.
+# ---------------------------------------------------------------------------
+_SUPER = str.maketrans({c: str(i) for i, c in enumerate("⁰¹²³⁴⁵⁶⁷⁸⁹")})
+_SUB = str.maketrans({c: str(i) for i, c in enumerate("₀₁₂₃₄₅₆₇₈₉")})
+
+
+def norm_text(s):
+    """Normalize typographic variants so quotes/numbers can be compared."""
+    s = str(s)
+    s = s.replace("\u2212", "-").replace("\u2013", "-").replace("\u2014", "-")
+    s = s.translate(_SUPER).translate(_SUB)
+    s = s.replace("\u00a0", " ").replace("\u2009", " ").replace("\u202f", " ")
+    s = s.replace("\ufb01", "fi").replace("\ufb02", "fl")
+    s = re.sub(r"\s+", " ", s)
+    return s
+
+
+def squash(s):
+    """Lowercase and keep only letters/digits/CJK/Greek for quote matching."""
+    out = []
+    for ch in norm_text(s).lower():
+        if ch.isalnum() or "\u4e00" <= ch <= "\u9fff" or "\u0370" <= ch <= "\u03ff":
+            out.append(ch)
+    return "".join(out)
+
+
+def float_key(v):
+    """Canonical decimal string so 2.3e19 == 2.3 × 10^19 == 23000000000000000000."""
+    try:
+        s = repr(float(v)).lower()
+    except (TypeError, ValueError):
+        return None
+    if "e" in s:
+        mant, exp = s.split("e")
+        mant = mant.rstrip("0").rstrip(".") or "0"
+        e = str(int(exp))
+        return mant if e == "0" else f"{mant}e{e}"
+    if "." in s:
+        s = s.rstrip("0").rstrip(".")
+    return s or "0"
+
+
+def canonical_number(tok):
+    """Map a number token to its canonical key (None if not a number).
+
+    Handles plain decimals, e-notation, 1,000 thousands, 3,3 euro-decimal,
+    ``2.3 × 10^19``, ``2.3·10^19``, ``10^19``, ``10^-3`` and superscript forms.
+    """
+    t = norm_text(str(tok)).strip()
+    m = re.fullmatch(r"([-+]?(?:\d+(?:\.\d+)?|\.\d+))\s*[\u00d7xX*]\s*10\s*\^?\s*([-+]?\d+)", t)
+    if m:
+        try:
+            return float_key(float(m.group(1)) * (10 ** int(m.group(2))))
+        except (ValueError, OverflowError):
+            return None
+    m = re.fullmatch(r"10\s*\^?\s*([-+]?\d+)", t)
+    if m:
+        try:
+            return float_key(10 ** int(m.group(1)))
+        except (ValueError, OverflowError):
+            return None
+    if re.fullmatch(r"\d{1,3}(?:,\d{3})+", t):  # thousands separator
+        t = t.replace(",", "")
+    elif re.fullmatch(r"\d+,\d+", t):           # euro decimal comma
+        t = t.replace(",", ".")
+    t = t.replace(",", "")
+    return float_key(t)
+
+
+# Tokens that look like numbers but are part of a name are excluded by the
+# negative lookbehind (e.g. IL-10, NF-kB2, G1, 5-HT).
+_NUM_TOKEN = re.compile(
+    r"(?<![A-Za-z0-9_.\-])[-+]?\d+(?:,\d{3})*(?:\.\d+)?(?:[eE][-+]?\d+)?"
+    r"|(?<![A-Za-z0-9_.\-])[-+]?(?:\d+(?:\.\d+)?|\.\d+)\s*[\u00d7xX*]\s*10\s*\^?\s*[-+]?\d+"
+    r"|(?<![A-Za-z0-9_.\-])10\s*\^?\s*[-+]?\d+"
+)
+
+
+def extract_numbers(text):
+    """Return the set of canonical numeric keys present in ``text``."""
+    keys = set()
+    for tok in _NUM_TOKEN.findall(norm_text(text)):
+        k = canonical_number(tok)
+        if k is not None:
+            keys.add(k)
+    return keys
+
+
+def build_material_index(text):
+    """Index one material text for anchoring and number traceability."""
+    if not text:
+        return {"squashed": "", "numbers": set(), "n_chars": 0}
+    return {"squashed": squash(text), "numbers": extract_numbers(text),
+            "n_chars": len(text)}
+
+
+def merge_material_index(indexes):
+    """Merge per-file indexes into one searchable index."""
+    merged = {"squashed": "", "numbers": set(), "n_chars": 0}
+    for ix in indexes:
+        merged["squashed"] += " " + ix.get("squashed", "")
+        merged["numbers"] |= ix.get("numbers", set())
+        merged["n_chars"] += ix.get("n_chars", 0)
+    return merged
+
+
+def read_material_files(paths, max_bytes=2000000):
+    """Read text from material file paths (txt/md/csv/json; binary skipped)."""
+    texts = []
+    for p in paths or []:
+        if not p or not os.path.exists(p):
+            continue
+        try:
+            if os.path.getsize(p) > max_bytes:
+                continue
+            with open(p, "rb") as f:
+                raw = f.read()
+            text = raw.decode("utf-8", errors="replace")
+        except (OSError, ValueError):
+            continue
+        # JSON inputs are quoted as text so numbers/quotes remain matchable.
+        if p.lower().endswith(".json"):
+            try:
+                obj = json.loads(text)
+                text = json.dumps(obj, ensure_ascii=False)
+            except Exception:
+                pass
+        texts.append(text)
+    return texts

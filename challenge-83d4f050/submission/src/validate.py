@@ -17,6 +17,8 @@ import re
 
 from layout import estimate_text_size, wrap_label
 from model import ENTITY_CATEGORIES, RELATION_TYPES, ARROW_TYPES
+from extract import canonical_number, squash
+from svg import route_edge, hits_boxes
 
 
 def _bbox_overlap(a, b, pad=0):
@@ -24,6 +26,15 @@ def _bbox_overlap(a, b, pad=0):
     bx, by, bw, bh = b
     return not (ax + aw + pad <= bx or bx + bw + pad <= ax or
                 ay + ah + pad <= by or by + bh + pad <= ay)
+
+
+def _seg_seg_cross(p1, p2, p3, p4):
+    def ccw(a, b, c):
+        return (c[1] - a[1]) * (b[0] - a[0]) - (b[1] - a[1]) * (c[0] - a[0])
+    d1, d2 = ccw(p3, p4, p1), ccw(p3, p4, p2)
+    d3, d4 = ccw(p1, p2, p3), ccw(p1, p2, p4)
+    return ((d1 > 0 and d2 < 0) or (d1 < 0 and d2 > 0)) and \
+           ((d3 > 0 and d4 < 0) or (d3 < 0 and d4 > 0))
 
 
 def check_diagram(entities, relations, positions, canvas, style=None, compartments=None):
@@ -131,6 +142,34 @@ def check_diagram(entities, relations, positions, canvas, style=None, compartmen
         if r.get("arrow") not in ARROW_TYPES:
             issues.append({"level": "error", "code": "bad_arrow",
                            "msg": f"relation {r['id']} has unknown arrow '{r.get('arrow')}'"})
+    # 12. edge through a non-endpoint entity (checks the actual routed path)
+    centers = {eid: (x + w / 2, y + h / 2) for eid, (x, y, w, h) in positions.items()}
+    for r in relations:
+        if r["source"] not in positions or r["target"] not in positions:
+            continue
+        src, dst = positions[r["source"]], positions[r["target"]]
+        obstacles = [pos for eid, pos in positions.items()
+                     if eid not in (r["source"], r["target"])]
+        _, pts, _ = route_edge(src, dst, obstacles)
+        for eid, pos in positions.items():
+            if eid in (r["source"], r["target"]):
+                continue
+            if hits_boxes(pts, [pos], pad=1):
+                issues.append({"level": "warning", "code": "edge_through_entity",
+                               "msg": f"edge {r['id']} passes through entity {eid}",
+                               "hint": "route the edge around the box or move the node"})
+                break
+    # 13. edges crossing each other (excluding shared endpoints)
+    rels = [r for r in relations if r["source"] in centers and r["target"] in centers]
+    for i in range(len(rels)):
+        for j in range(i + 1, len(rels)):
+            a, b = rels[i], rels[j]
+            if len({a["source"], a["target"], b["source"], b["target"]}) < 4:
+                continue
+            if _seg_seg_cross(centers[a["source"]], centers[a["target"]],
+                              centers[b["source"]], centers[b["target"]]):
+                issues.append({"level": "info", "code": "edges_cross",
+                               "msg": f"edges {a['id']} and {b['id']} cross"})
     return issues
 
 
@@ -173,3 +212,63 @@ def summarize(issues):
             "errors": sum(1 for i in issues if i["level"] == "error"),
             "warnings": sum(1 for i in issues if i["level"] == "warning"),
             "info": sum(1 for i in issues if i["level"] == "info")}
+
+
+def check_sources(entities, relations, material_index=None):
+    """Gate every element on a non-placeholder source, and check verbatim quotes
+    actually occur in the material text (when available)."""
+    issues = []
+    midx = material_index or {}
+    hay = midx.get("squashed", "")
+    has_material = midx.get("n_chars", 0) > 0
+    for kind, objs in (("entity", entities), ("relation", relations)):
+        for o in objs:
+            oid = o["id"]
+            srcs = o.get("sources") or []
+            if not srcs:
+                issues.append({"level": "error", "code": "unsourced",
+                               "msg": f"{kind} {oid} has no source locator or quote"})
+                continue
+            for s in srcs:
+                if isinstance(s, str):
+                    continue  # bare locator string; cannot verify further
+                loc = str(s.get("locator") or s.get("loc") or s.get("page") or "").strip()
+                quote = str(s.get("quote") or s.get("text") or "").strip()
+                if not loc and not quote:
+                    issues.append({"level": "error", "code": "unsourced",
+                                   "msg": f"{kind} {oid} has an empty source entry"})
+                    continue
+                if quote and quote.upper() in ("UNSPECIFIED", "NOT IN MATERIALS",
+                                               "N/A", "NA", "UNKNOWN"):
+                    issues.append({"level": "error", "code": "unsourced",
+                                   "msg": f"{kind} {oid} source is a placeholder ('{quote}')"})
+                    continue
+                if quote and has_material:
+                    q = squash(quote)
+                    if q and q not in hay:
+                        anchored = (q[:60] in hay and q[-60:] in hay) if len(q) > 120 else False
+                        if not anchored:
+                            issues.append({"level": "warning", "code": "quote_not_found",
+                                           "msg": f"{kind} {oid} verbatim quote not found in materials",
+                                           "hint": "quote the source text exactly (short span) or fix the paraphrase"})
+    return issues
+
+
+def check_numbers(entities, material_index=None):
+    """Every numeric attribute must trace to a number present in the material."""
+    issues = []
+    midx = material_index or {}
+    nums = midx.get("numbers") or set()
+    if midx.get("n_chars", 0) == 0:
+        return issues  # no material text: cannot trace numbers
+    for e in entities:
+        for k, v in (e.get("attrs") or {}).items():
+            if not isinstance(v, dict) or v.get("value") is None:
+                continue
+            key = canonical_number(v.get("value"))
+            if key is not None and key not in nums:
+                derived = bool(v.get("derived") or v.get("computed"))
+                issues.append({"level": "warning" if derived else "error",
+                               "code": "number_not_in_materials",
+                               "msg": f"attr '{k}' of {e['id']} value {v['value']!r} not found in materials"})
+    return issues

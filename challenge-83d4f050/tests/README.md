@@ -11,6 +11,14 @@
 | `spec_unknown_direction.json` | 无向结合边 + 未知方向关联（associates + uncertainty）+ 图例未解释的自定义颜色（warning） |
 | `spec_complex_labels.json` | 超长标签换行 + 自环（autoregulation，warning） |
 
+负例（`run_tests.py` 断言其触发预期检查码，见 `NEGATIVE` 表）：
+
+| 夹具 | 覆盖点 | 预期检查 |
+|---|---|---|
+| `spec_unsourced.json` | 某实体无来源 | `unsourced` |
+| `spec_fabricated_number.json` | `attrs` 数值不在材料中（带 `_material_text`） | `number_not_in_materials` |
+| `spec_paraphrased_quote.json` | 改写后的引用逐字不匹配材料 | `quote_not_found` |
+
 复现：
 
 ```bash

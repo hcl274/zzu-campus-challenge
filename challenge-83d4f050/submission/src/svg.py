@@ -85,14 +85,65 @@ _ARROW_MARKER = {"arrow": "url(#arrow)", "open": "url(#open)",
                  "tee": "url(#tee)", "circle": "url(#circle)", "none": ""}
 
 
-def _edge_path(src_pos, dst_pos, arrow, gray=False):
+def hits_boxes(pts, boxes, pad=1):
+    """True if any sampled point falls inside an obstacle box."""
+    for px, py in pts:
+        for (bx, by, bw, bh) in boxes:
+            if bx - pad <= px <= bx + bw + pad and by - pad <= py <= by + bh + pad:
+                return True
+    return False
+
+
+def _seg_pts(p0, p1, n=24):
+    return [(p0[0] + (p1[0] - p0[0]) * t / n, p0[1] + (p1[1] - p0[1]) * t / n)
+            for t in range(n + 1)]
+
+
+def _bezier_pts(p0, c, p1, n=24):
+    pts = []
+    for i in range(n + 1):
+        t = i / n
+        x = (1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * c[0] + t ** 2 * p1[0]
+        y = (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * c[1] + t ** 2 * p1[1]
+        pts.append((x, y))
+    return pts
+
+
+def route_edge(src_pos, dst_pos, obstacles=None):
+    """Route an edge between two node boxes, bending around obstacle boxes.
+
+    Returns ``(path_d, sample_pts, label_anchor)``. Straight when clear; a
+    quadratic curve bulging perpendicular to the chord otherwise.
+    """
+    obstacles = obstacles or []
     x1, y1 = _node_center(src_pos)
     x2, y2 = _node_center(dst_pos)
     ax, ay, bx, by = _trim_to_border(x1, y1, x2, y2, src_pos, dst_pos)
+    straight = _seg_pts((ax, ay), (bx, by))
+    if not hits_boxes(straight, obstacles):
+        return (f'M {ax:.1f} {ay:.1f} L {bx:.1f} {by:.1f}',
+                straight, ((ax + bx) / 2, (ay + by) / 2))
+    dx, dy = bx - ax, by - ay
+    length = math.hypot(dx, dy) or 1.0
+    nx, ny = -dy / length, dx / length
+    mx, my = (ax + bx) / 2, (ay + by) / 2
+    for sign in (1, -1):
+        for k in (0.5, 0.9, 1.4, 2.0, 2.8):
+            off = sign * k * max(40, length * 0.3)
+            cx, cy = mx + nx * off, my + ny * off
+            pts = _bezier_pts((ax, ay), (cx, cy), (bx, by))
+            if not hits_boxes(pts, obstacles):
+                return (f'M {ax:.1f} {ay:.1f} Q {cx:.1f} {cy:.1f} {bx:.1f} {by:.1f}',
+                        pts, (cx, cy))
+    return (f'M {ax:.1f} {ay:.1f} L {bx:.1f} {by:.1f}', straight, ((ax + bx) / 2, (ay + by) / 2))
+
+
+def _edge_path(src_pos, dst_pos, arrow, gray=False, obstacles=None):
+    d, _, mid = route_edge(src_pos, dst_pos, obstacles)
     prefix = "url(#g_" if gray else "url(#"
     marker = {"arrow": f"{prefix}arrow)", "open": f"{prefix}open)",
               "tee": f"{prefix}tee)", "circle": f"{prefix}circle)", "none": ""}[arrow]
-    return (f'M {ax:.1f} {ay:.1f} L {bx:.1f} {by:.1f}', marker, ((ax + bx) / 2, (ay + by) / 2))
+    return (d, marker, mid)
 
 
 def _node_shape_fragment(e, w, h, fill, stroke):
@@ -154,13 +205,26 @@ def generate_svg(entities, relations, positions, canvas, style=None,
             if not box:
                 continue
             x, y, w, h = box
-            cstroke = (c.get("style") or {}).get("stroke", "#9aa0a6")
-            cfill = (c.get("style") or {}).get("fill", "#fbfbfb")
+            cst = c.get("style") or {}
+            cstroke = cst.get("stroke", "#9aa0a6")
+            cfill = cst.get("fill", "#fbfbfb")
+            cshape = cst.get("shape", "box")
+            inner = ""
+            if cshape == "nucleus":
+                inner = (f'<rect x="{x+4:.1f}" y="{y+4:.1f}" width="{w-8:.1f}" height="{h-8:.1f}" '
+                         f'rx="9" fill="none" stroke="{cstroke}" stroke-width="1" stroke-dasharray="3 4"/>')
+            elif cshape == "membrane":
+                my = y + h / 2
+                inner = (f'<line x1="{x+8:.1f}" y1="{my-4:.1f}" x2="{x+w-8:.1f}" y2="{my-4:.1f}" '
+                         f'stroke="{cstroke}" stroke-width="2" stroke-linecap="round"/>'
+                         f'<line x1="{x+8:.1f}" y1="{my+4:.1f}" x2="{x+w-8:.1f}" y2="{my+4:.1f}" '
+                         f'stroke="{cstroke}" stroke-width="2" stroke-linecap="round"/>')
             parts.append(
                 f'<g id="comp-{_esc(c["id"])}" data-compartment-id="{_esc(c["id"])}" '
                 f'data-label="{_esc(c["label"])}">'
                 f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="12" '
                 f'fill="{cfill}" stroke="{cstroke}" stroke-width="1.4" stroke-dasharray="8 5"/>'
+                f'{inner}'
                 f'<text x="{x+12:.1f}" y="{y+16:.1f}" font-family="{_esc(font)}" font-size="12" '
                 f'fill="#444444">{_esc(c["label"])}</text>'
                 f'</g>')
@@ -172,7 +236,9 @@ def generate_svg(entities, relations, positions, canvas, style=None,
         if not src or not dst:
             continue
         gray = bool(r.get("uncertainty"))
-        d, marker, mid = _edge_path(src, dst, r["arrow"], gray=gray)
+        obstacles = [pos for eid, pos in positions.items()
+                     if eid not in (r["source"], r["target"])]
+        d, marker, mid = _edge_path(src, dst, r["arrow"], gray=gray, obstacles=obstacles)
         line = r.get("line", "solid")
         dash = (' stroke-dasharray="8 5"' if line == "dashed" else
                 (' stroke-dasharray="3 4"' if line == "dotted" else ""))

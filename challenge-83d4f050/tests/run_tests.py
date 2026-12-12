@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """Run the abstract (synthetic) test specs through the pipeline and report.
 
-These specs use abstract / clearly synthetic names (Stimulus A, Kinase B, ...)
-and are NOT formal answers — they only verify the toolchain behaviour.
+Positive specs must render cleanly (no errors). Negative specs must trigger
+their expected machine check (unsourced / number_not_in_materials /
+quote_not_found). Specs may carry a ``_material_text`` key that is written to a
+temporary material file and passed through as the case material.
+
+These specs use abstract / clearly synthetic names and are NOT formal answers —
+they only verify the toolchain behaviour.
 """
 import json
 import os
@@ -15,7 +20,7 @@ sys.path.insert(0, SRC)
 
 import runner  # noqa: E402
 
-SPECS = [
+POSITIVE = [
     "spec_linear.json",
     "spec_branch_feedback.json",
     "spec_multicompartment.json",
@@ -23,15 +28,30 @@ SPECS = [
     "spec_unknown_direction.json",
     "spec_complex_labels.json",
 ]
+# name -> expected issue code that must appear
+NEGATIVE = {
+    "spec_unsourced.json": "unsourced",
+    "spec_fabricated_number.json": "number_not_in_materials",
+    "spec_paraphrased_quote.json": "quote_not_found",
+}
 
 
-def run_one(spec_name):
-    with open(os.path.join(HERE, spec_name), encoding="utf-8") as f:
-        spec = json.load(f)
+def _run_spec(spec_name, spec):
     work = tempfile.mkdtemp(prefix="zzu_test_work_")
     out = tempfile.mkdtemp(prefix="zzu_test_out_")
+    materials = None
+    mt = spec.get("_material_text")
+    if mt:
+        mp = os.path.join(work, "material.txt")
+        with open(mp, "w", encoding="utf-8") as f:
+            f.write(mt)
+        materials = [mp]
     result = runner.run(spec, case_id=spec_name, output_contract={},
-                        work_dir=work, out_dir=out)
+                        work_dir=work, out_dir=out, materials=materials)
+    return result
+
+
+def _row(spec_name, result):
     s = result["checks"]["summary"]
     exports = {k: (v.get("valid") if isinstance(v, dict) else v)
                for k, v in result["exports"].items() if k in ("svg", "png", "pdf")}
@@ -51,15 +71,37 @@ def run_one(spec_name):
 
 def main():
     rows = []
-    for s in SPECS:
+    failures = []
+    for name in POSITIVE:
+        with open(os.path.join(HERE, name), encoding="utf-8") as f:
+            spec = json.load(f)
         try:
-            rows.append(run_one(s))
+            res = _run_spec(name, spec)
+            rows.append(_row(name, res))
+            if res["checks"]["summary"]["errors"]:
+                failures.append(f"{name}: unexpected errors")
         except Exception as e:
-            rows.append({"spec": s, "error": f"{type(e).__name__}: {e}"})
+            rows.append({"spec": name, "error": f"{type(e).__name__}: {e}"})
+            failures.append(f"{name}: {e}")
+    for name, expected_code in NEGATIVE.items():
+        with open(os.path.join(HERE, name), encoding="utf-8") as f:
+            spec = json.load(f)
+        try:
+            res = _run_spec(name, spec)
+            codes = {i["code"] for i in res["checks"]["issues"]}
+            ok = expected_code in codes
+            rows.append(dict(_row(name, res), expected_code=expected_code,
+                             expectation_met=ok))
+            if not ok:
+                failures.append(f"{name}: expected {expected_code}, got {sorted(codes)}")
+        except Exception as e:
+            rows.append({"spec": name, "error": f"{type(e).__name__}: {e}"})
+            failures.append(f"{name}: {e}")
     print(json.dumps(rows, ensure_ascii=False, indent=2))
-    # assert no hard errors on the synthetic suite
-    bad = [r for r in rows if "error" in r or r.get("checks", {}).get("errors", 0) > 0]
-    return 1 if bad else 0
+    if failures:
+        print("FAILURES:", failures, file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
