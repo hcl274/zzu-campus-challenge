@@ -170,6 +170,18 @@ def check_diagram(entities, relations, positions, canvas, style=None, compartmen
                               centers[b["source"]], centers[b["target"]]):
                 issues.append({"level": "info", "code": "edges_cross",
                                "msg": f"edges {a['id']} and {b['id']} cross"})
+    # 14. over-density: node area / canvas area (readability gate)
+    canvas_area = float(canvas.get("width", 1)) * float(canvas.get("height", 1))
+    if canvas_area > 0 and positions:
+        node_area = sum(float(p[2]) * float(p[3]) for p in positions.values())
+        density = node_area / canvas_area
+        if density > 0.35:
+            issues.append({"level": "warning", "code": "over_dense",
+                           "msg": f"node area covers {density:.0%} of the canvas",
+                           "hint": "enlarge the canvas, shrink nodes, or split the figure"})
+        elif density > 0.22:
+            issues.append({"level": "info", "code": "density_note",
+                           "msg": f"node area covers {density:.0%} of the canvas"})
     return issues
 
 
