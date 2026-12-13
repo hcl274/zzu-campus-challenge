@@ -26,3 +26,8 @@
 {"role": "tool", "content": "playground submit --dry-run --outputs submission --skill submission：bundle 内 outputs/ 顶层出现 SKILL.md + src/9 模块 + GITHUB_URL.txt，格式满足 Harbor 要求。"}
 {"role": "assistant", "content": "修正提交命令为 --outputs submission（顶层含 SKILL.md），重新校验轨迹并正式重提。"}
 {"role": "tool", "content": "playground submit --challenge-id challenge-98e5a474 --skill submission --outputs submission --trace log/submission-trace.jsonl：重新创建 attempt 并上传修正后的 bundle。"}
+{"role": "assistant", "content": "迭代5：据 RESEARCH.md §8 的六类增强取舍，独立重实现字节级保源编辑（svg.apply_edits span 级拼接 + preservation_proof + expected_sha256 前置）、visual_review 结构化门禁（source/page/sha256/findings/逐文件覆盖）、契约别名机（约40别名）、标签↔引文词元核验，并集成子代理产出的 readback.py（逐格式回读矩阵）与 proof.py（运行时双重证明）。"}
+{"role": "tool", "content": "python3 runner.py 全量回归：5 合成基线 + 6 真实材料（新增外部 SVG 编辑案例）+ 3 对抗注入 + 6 新负例（edit_not_found/edit_stale_source/visual_review_missing/visual_review_bad_sha256/visual_review_bad_page/visual_review_unknown_source）全部符合预期；runner --selfcheck 通过；提交包 13 个 UTF-8 文本文件、约 424 KB、无 .pyc、无符号链接。"}
+{"role": "assistant", "content": "迭代中发现并修复 7 个缺陷：_ID_PATTERN 误匹配 data-entity-id、顺序多 op 字节位移致 span 错位（transform 拼入前一节点后部、SVG 非法）、保存证明误判 layer-* 容器、proof.py 将 status=ok 记录当失败、图表扰动证明误把坐标轴刻度当旧数据（改按 data-y 属性断言）、run_proofs 把 skipped 计入 all_pass、标签↔引文核验对括号限定/中英混排/缩写的误报。"}
+{"role": "assistant", "content": "更新 SKILL-DETAILS.md/RESEARCH.md/session-log.md 记录迭代详情；推送 GitHub 后重新提交评测。"}
+{"role": "tool", "content": "playground submit --challenge-id challenge-98e5a474 --skill submission --outputs submission --trace log/submission-trace.jsonl：提交迭代5修正后的 bundle。"}

@@ -45,6 +45,30 @@ def _is_numeric(vals):
     return all(_num(v) is not None for v in vals)
 
 
+def build_chart_scales(chart_spec):
+    """Declare the scales actually used by the chart (axis ranges / units)."""
+    cs = chart_spec or {}
+    x_label = cs.get("x_label", "x")
+    y_label = cs.get("y_label", "y")
+    rows = [r for s in cs.get("series", []) for r in s.get("rows", [])]
+    xs = [r.get("x") for r in rows if r.get("x") is not None]
+    ys = [r.get("y") for r in rows if r.get("y") is not None]
+    errs = [r.get("err") for r in rows if r.get("err") is not None]
+    scales = {"x": {"label": x_label, "kind": "categorical" if
+                    cs.get("type") in ("bar",) and all(isinstance(x, str) for x in xs)
+                    else "linear"},
+              "y": {"label": y_label, "kind": "linear"}}
+    if xs and all(isinstance(x, (int, float)) for x in xs):
+        scales["x"]["min"] = min(xs); scales["x"]["max"] = max(xs)
+    if ys:
+        ymin = min(ys + ([0.0] if cs.get("type") == "bar" else []))
+        ymax = max(ys)
+        if errs:
+            ymax = max(ymax, max(a + b for a, b in zip(ys, errs)) if len(errs) == len(ys) else ymax)
+        scales["y"]["min"] = ymin; scales["y"]["max"] = ymax
+    return scales
+
+
 def build_data_map(chart):
     """Map every mark to its source row (used for data_map.json)."""
     out = []

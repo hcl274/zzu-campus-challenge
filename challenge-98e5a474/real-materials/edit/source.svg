@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="120" viewBox="0 0 320 120">
+  <g id="cell-A"><rect x="20" y="30" width="120" height="40" rx="4" fill="#cfe3f7" stroke="#2f5d8a"/><text x="40" y="55" font-size="13" fill="#111">Kinase A</text></g>
+  <g id="cell-B"><rect x="200" y="30" width="100" height="40" rx="4" fill="#f7d9c4" stroke="#8a5a2f"/><text x="220" y="55" font-size="13" fill="#111">TF X</text></g>
+  <path id="arrow-1" d="M 140 50 L 195 50" fill="none" stroke="#333" stroke-width="1.5" marker-end="url(#none)"/>
+  <!-- 保持此注释字节不变 -->
+</svg>

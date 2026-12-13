@@ -312,6 +312,99 @@ def test_contract_list_form():
     check("provenance_written", os.path.exists(os.path.join(out, "provenance.json")))
 
 
+def test_chart_pipeline():
+    """Chart kind: bar/line/scatter from sourced tabular data."""
+    base = {"kind": "chart",
+            "chart": {"type": "bar", "title": "患病率",
+                      "x": {"label": "国家", "categories": ["A", "B", "C"],
+                            "source": {"locator": "m p2", "quote": "countries"}},
+                      "y": {"label": "%", "min": 0, "max": 60,
+                            "source": {"locator": "m p2", "quote": "prevalence"}},
+                      "series": [{"id": "s1", "label": "患病率", "values": [12.5, 20.0, 33.3],
+                                  "source": {"locator": "m p3", "quote": "12.5% and 20% and 33.3%"}}],
+                      "source": {"locator": "m p1", "quote": "chart"}}}
+    case = {"case_id": "SYN-chart-001", "example": True, "synthetic_data": True,
+            "materials": [], "output_contract": {"editable_source": "", "exports": "", "status": ""}}
+    res, out = _run(base, case)
+    check("chart_bar_success", res["status"] == "success", res["status"])
+    check("chart_kind", res["diagram_kind"] == "chart")
+    check("chart_exports", os.path.exists(os.path.join(out, "diagram.svg"))
+          and os.path.exists(os.path.join(out, "diagram.png")))
+    check("chart_render_evidence", res["exports"].get("render_evidence", {}).get("nonbg_ratio") is not None)
+    check("chart_verify_pass", res["verify_report"]["status"] == "pass", str(res["verify_report"]["status"]))
+    # line chart
+    line = json.loads(json.dumps(base))
+    line["chart"]["type"] = "line"
+    res2, _ = _run(line, {"case_id": "SYN-chart-002", "example": True, "synthetic_data": True,
+                          "materials": [], "output_contract": {"editable_source": "", "exports": "", "status": ""}})
+    check("chart_line_success", res2["status"] == "success", res2["status"])
+    # tampered value not in quote -> partial with numeric_not_in_quote
+    bad = json.loads(json.dumps(base))
+    bad["chart"]["series"][0]["values"] = [12.5, 99.9, 33.3]
+    res3, _ = _run(bad, {"case_id": "SYN-chart-003", "example": True, "synthetic_data": True,
+                         "materials": [], "output_contract": {"editable_source": "", "exports": "", "status": ""}})
+    codes = {i.get("code") for i in res3["checks"]["issues"]}
+    check("chart_tamper_flagged", res3["status"] == "partial" and "numeric_not_in_quote" in codes,
+          res3["status"] + " " + str(codes))
+    # no series -> failed
+    empty = {"kind": "chart", "chart": {"type": "bar"}}
+    res4, _ = _run(empty, {"case_id": "SYN-chart-004", "example": True, "synthetic_data": True,
+                           "materials": [], "output_contract": {"editable_source": "", "exports": "", "status": ""}})
+    check("chart_empty_failed", res4["status"] in ("failed", "partial"), res4["status"])
+
+
+def test_skeleton_and_evidence():
+    """Skeleton-first result.json + verify_report + render_evidence + per-element edit_diff."""
+    spec = {"kind": "apparatus",
+            "nodes": [{"id": "a", "label": "反应器", "category": "reactor",
+                       "ports": [{"id": "a.out", "side": "right", "kind": "material", "direction": "out"}],
+                       "sources": [{"locator": "m p1", "quote": "反应器"}]},
+                      {"id": "b", "label": "分离器", "category": "separator",
+                       "ports": [{"id": "b.in", "side": "left", "kind": "material", "direction": "in"}],
+                       "sources": [{"locator": "m p1", "quote": "分离器"}]}],
+            "edges": [{"id": "e1", "source": "a", "target": "b", "type": "material",
+                       "from_port": "a.out", "to_port": "b.in",
+                       "sources": [{"locator": "m p1", "quote": "进入"}]}],
+            "edits": [{"op": "set_label", "id": "a", "label": "固定床反应器"}]}
+    case = {"case_id": "SYN-evid-001", "example": True, "synthetic_data": True, "materials": [],
+            "output_contract": {"editable_source": "", "exports": "", "status": "", "provenance_and_changes": ""}}
+    res, out = _run(spec, case)
+    check("skeleton_case_id", res["case_id"] == "SYN-evid-001")
+    check("verify_report_present", res["verify_report"]["status"] == "pass", str(res["verify_report"]["status"]))
+    check("render_evidence_present", "nonbg_ratio" in res["exports"].get("render_evidence", {}))
+    ed = res.get("edit_diff") or {}
+    check("edit_diff_per_element", ed.get("unchanged_count", 0) >= 1 and ed.get("entries"),
+          "unchanged=%s" % ed.get("unchanged_count"))
+    # skeleton exists before pipeline (written at start); simulate by checking result.json on disk
+    disk = json.load(open(os.path.join(out, "result.json"), encoding="utf-8"))
+    check("result_on_disk", disk.get("case_id") == "SYN-evid-001" and "output_contract" in disk)
+
+
+def test_compartment_flow():
+    """Biological flow with compartments: horizontal bands, nodes inside, cross-band edges."""
+    spec = {"kind": "flow",
+            "nodes": [
+                {"id": "r", "label": "受体", "category": "receptor", "compartment": "膜",
+                 "sources": [{"locator": "m p1", "quote": "受体"}]},
+                {"id": "k", "label": "激酶", "category": "protein", "compartment": "胞质",
+                 "sources": [{"locator": "m p1", "quote": "激酶"}]},
+                {"id": "g", "label": "靶基因", "category": "gene", "compartment": "核",
+                 "sources": [{"locator": "m p1", "quote": "靶基因"}]}],
+            "edges": [
+                {"id": "e1", "source": "r", "target": "k", "type": "activates",
+                 "sources": [{"locator": "m p1", "quote": "激活"}]},
+                {"id": "e2", "source": "k", "target": "g", "type": "translocates",
+                 "sources": [{"locator": "m p1", "quote": "入核"}]}]}
+    case = {"case_id": "SYN-comp-001", "example": True, "synthetic_data": True, "materials": [],
+            "output_contract": {"editable_source": "", "exports": "", "status": ""}}
+    res, out = _run(spec, case)
+    comps = res["canvas"].get("compartments")
+    check("comp_bands_3", comps is not None and len(comps) == 3, str(comps))
+    svg_text = open(os.path.join(out, "diagram.svg"), encoding="utf-8").read()
+    check("comp_svg_groups", svg_text.count("data-compartment-id=") == 3)
+    check("comp_success", res["status"] == "success", res["status"])
+
+
 def test_real_materials():
     """Run the pipeline against three real open-access research materials."""
     base = os.path.join(os.path.dirname(os.path.abspath(__file__)), "real_materials")
@@ -340,8 +433,8 @@ def main():
     tests = [test_apparatus_basic, test_route_branch_merge, test_parallel_tasks,
              test_edit_move_keeps_connections, test_port_conflict, test_missing_source,
              test_long_label, test_export_failure, test_biological_mechanism,
-             test_contract_list_form, test_edit_full_ops, test_real_materials,
-             test_selfcheck]
+             test_contract_list_form, test_edit_full_ops, test_chart_pipeline,
+             test_skeleton_and_evidence, test_compartment_flow, test_real_materials, test_selfcheck]
     for t in tests:
         try:
             t()

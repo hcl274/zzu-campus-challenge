@@ -16,14 +16,16 @@
 SKILL.md              # Skill 本体（frontmatter + 工作流 + 失败处理 + 终检）
 GITHUB_URL.txt        # 公开作品链接 + 相对路径
 src/
-├── model.py          # 实体/关系/区室/来源数据模型（12 种关系语义）
+├── model.py          # 实体/关系/区室/来源数据模型（12 种关系语义）+ 期刊预设
 ├── extract.py        # 抽取归一化 + 区室归一化 + 矛盾/缺证检测 + 类型校验
 ├── layout.py         # 确定性布局：flow/hierarchy/concept/grid/区室 + DFS 反馈环
-├── svg.py            # 可编辑分层 SVG（嵌套容器/反馈曲线/T-bar）+ 局部编辑 + diff
-├── chart.py          # 数据驱动图表：bar/line/scatter + data_map
+├── svg.py            # 可编辑分层 SVG + 字节级最小补丁编辑 + 保源证明
+├── chart.py          # 数据驱动图表：bar/line/scatter + data_map + chart_scales
 ├── validate.py       # 科学一致性 / 图面几何 / SVG 结构检查
 ├── export.py         # SVG→PNG/PDF 多级回退渲染（300 DPI）+ 校验
 ├── figeye.py         # 渲染级几何质检（PNG 空白/裁边/墨迹/DPI、PDF 文本层/边界）
+├── readback.py       # 逐格式回读矩阵（PDF 字体/文本操作符、PNG pHYs/像素、SVG 图元）
+├── proof.py          # 运行时双重证明（可编辑性重渲染、数据驱动重渲染）
 └── runner.py         # 编排入口：基线结果骨架 + 安全草稿 + PDF 源页渲染 + 溯源重锚定
 ```
 
@@ -47,16 +49,21 @@ src/
 - `verification[{check, result, detail}]`：逐项检查
 - `change_log[]`、`missing_information[]`、`uncertainty[]`
 - 可选 `visual_review[]`、`data_map[]`、`export_attempts[]`、`contract_compliance[]`
-- 每个原始 `output_contract` 键原样镜像到根（含 `{"type":"string|array"}` 描述符形式）
+- 可溯源与可证明性字段：`source_versions[]`（材料文件 sha256）、`layout`（画布+布局告警）、`edit_provenance`（编辑案例：source_sha256/changed_ids/preserved_ids/preservation_ok）、`runtime_proofs`（可编辑性/数据驱动运行时证明）、`chart_scales`（图表轴范围）
+- 每个原始 `output_contract` 键原样镜像到根（含 `{"type":"string|array"}` 描述符形式；约 40 个键别名与类型强转容错）
 
 ## 5. 关键能力
 
 - **关系语义**：激活（箭头）、抑制（T-bar）、结合（无端）、转化/时序（箭头）、包含→嵌套容器框、反馈→DFS 回边检测 + 虚线回环。
 - **证据重锚定**：每条 quote 做 Unicode 归一化 + 空白折叠后在材料中逐字检索；未命中 → `quote_not_anchored`。
-- **数值一致性**：实体 label/attrs、图表 x/y/err/n 中的数字必须出现在材料中，否则 `numeric_not_in_quote`。
-- **关系措辞核验**：关系 type 与其 quote 中的谓词措辞（抑制/激活）矛盾 → `relation_type_wording_mismatch`。
+- **三重证据匹配**：标签↔自身引文（`label_not_in_quote`，词元级匹配容忍括号限定/中英混排）、数值↔材料（`numeric_not_in_quote`）、关系类型↔措辞（`relation_type_wording_mismatch`）。
+- **字节级保源编辑**：`apply_edits` 仅拼接目标元素字节区间（支持 set_label/set_text/move/recolor/set_attribute 白名单/set_style/set_edge/remove）；未触碰元素逐字节重哈希证明（`preservation_proof`）；`expected_sha256` 前置防陈旧源；group/add_node 为结构操作，诚实降级为 ET 重序列化。编辑案例支持外部 SVG：`original.svg` 字节副本 + `edit_provenance.json`。
+- **visual_review 结构化门禁**：逐条校验 source 属材料文件、PDF page 在渲染页范围内、sha256 匹配、findings 非空；每个源图文件必须有记录，否则 `visual_review_missing` 降 incomplete。
+- **逐格式回读矩阵（readback）**：PDF 重解析（嵌入字体/Tj 文本操作符/页数/页面尺寸）；PNG 重读（pHYs DPI/像素尺寸/空白/边缘墨迹）；SVG 重扫（marker 几何/符号存在/字体 <5pt/线宽 <0.5pt）。
+- **运行时双重证明（proof）**：编辑案例在 work 目录副本上重放编辑并重渲染 PNG（可编辑性）；图表案例用扰动值重渲染并证明新值出现、旧数据标记消失（数据驱动）。
 - **渲染级质检（fig-eye）**：PNG 空白/边缘裁切/墨迹密度/DPI；PDF 页数/可检索文本层/边界越界/空白栅格。
 - **导出回退链**：cairosvg → rsvg-convert → inkscape → LibreOffice(+poppler/gs) → matplotlib；渲染器缺失不造假。
+- **期刊预设**：`style.preset`（nature_single/double、science、cell、elsevier）注入版心宽度与字体/线宽下限。
 - **安全草稿**：渲染前先写 `status=partial` 的基线 envelope；任何异常都落 `status=failed` 的合规 envelope（绝不空手）。
 
 ---
@@ -95,14 +102,33 @@ src/
   - 措辞词表误报（"phosphoryl" 被当激活词）→ 收紧为无歧义词表。
 - **更新**：上述全部修复，5 个真实材料 + 5 个合成基线 + 3 个对抗注入全部通过（对抗注入均被正确降为 partial）。
 
+### 迭代 5：字节级保源编辑 + 结构化门禁 + 运行时证明
+
+- **方法**：重新检索同题 GitHub 仓库（新增 hdciabichb/zgongzhang/wyl915663768/hua0317/Quanta-Byte 等 8 个），派 3 个并行子代理逐项比对 6 类候选增强；两路子代理独立产出 `readback.py`（逐格式回读矩阵）与 `proof.py`（运行时双重证明），由主进程集成进 runner。
+- **更新内容**：
+  - `svg.py`：`apply_edits` 重写为**字节级最小补丁**（仅拼接目标元素 span；set_attribute/set_style 新 op；not_found/ambiguous/bad_value/unknown_op 显式状态；expected_sha256 前置；结构 op 诚实降级）；新增 `preservation_proof()`（未触碰元素逐字节比对）。
+  - `runner.py`：新增 **edit-only 分支**（外部 SVG 字节级编辑，无需实体抽取；`original.svg` 字节副本 + `edit_provenance`）；**visual_review 结构化门禁**（逐条校验 source/page/sha256/findings + 逐文件覆盖）；**契约别名机扩至约 40 个别名** + 类型强转；集成 readback/proof；新增 `source_versions`/`layout`/`edit_provenance`/`runtime_proofs`/`chart_scales` 字段；`check_label_quotes` 词元级标签↔引文核验。
+  - `chart.py`：`build_chart_scales`（轴范围/单位声明）。
+  - `model.py`：`JOURNAL_PRESETS` + `apply_preset`（期刊版心/字体/线宽下限）。
+  - `SKILL.md`：编辑双模式、visual_review 结构化要求、期刊预设、回读矩阵与运行时证明文档化。
+- **迭代中发现并修复的缺陷**：
+  - `_ID_PATTERN` 误匹配 `data-entity-id="a"`（`\b` 在连字符后仍成立）→ 负向后顾 `(?<![\-\w])id=`，否则 span 定位错乱。
+  - 顺序多 op 时 span 字节位置过期（先改 op 使后续字节位移）→ **每个 op 前对当前文本重新定位**；曾导致 `transform` 属性被拼进前一个节点的 `</text>` 之后、SVG 变为非法 XML。
+  - 保存证明把 `layer-*` 容器与 `node-/edge-` 前缀误判为"被修改"→ 容器跳过 + 前缀归一化。
+  - proof.py 把带 `"status":"ok"` 的 changelog 记录全部当作失败（`changed_ids` 恒为空）→ 仅排除非 ok 状态。
+  - 图表扰动证明把坐标轴刻度值当成旧数据标记（`10.0` 出现在轴标签）→ 期望串改为 `data-y="..."` 属性形式。
+  - `run_proofs` 将 skipped 的证明计入 all_pass → 主/编辑/图表三路径分别只核算适用证明。
+  - 标签↔引文词元匹配的误报：标签含括号限定（"细胞 (Cell)"）、中英混排、缩写（TF）→ 词元级（CJK 连续串/拉丁词）匹配 + 测试夹具引文对齐。
+- **回归结果**：5 个合成基线（concept 含 14 项故意注入的负例）＋ 6 个真实材料（新增外部 SVG 编辑案例）全部符合预期；3 个对抗注入（数值篡改/关系反向/图表篡改）与 3 个新负例（edit_not_found/edit_stale_source/visual_review_missing）均正确降 partial。
+
 ---
 
 ## 7. 已知边界与待办
 
-- edit 案例当前为**结构级保源 + 逐元素语义 diff**（ElementTree 重序列化），非字节级 patch；对"未改动层字节逐字不变"的极端核验尚未满足。
-- `visual_review` 目前是"记录字段 + 缺失门控"，尚未升级为"凡图注来源关系必须存在对应 `visual_review.findings`"的机检。
-- 契约别名集可继续扩充（如 `source_register`/`edit_operations`/`export_plan` 等方言）。
+- `group`/`add_node` 结构操作走 ET 重序列化路径（诚实标注 `structural_fallback`），其"未改动层字节不变"不成立；如需纯字节级保证应把结构操作也改为 span 级插入/移动。
+- `visual_review.sha256` 已校验（渲染页哈希已随 `materials.json.rendered_pages[].sha256` 提供给 Agent）。
 - 图元级 `data_map` 双向回读（从 SVG 反查每个 mark 的 data-source 与 data_map 一致性）尚未实现。
+- 契约别名集可继续扩充（如 `edit_operations`/`export_plan` 等更冷门方言）。
 
 ## 8. 许可证与来源声明
 

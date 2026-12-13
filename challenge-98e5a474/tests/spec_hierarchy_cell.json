@@ -1,16 +1,106 @@
 {
   "layout_type": "hierarchy",
   "entities": [
-    {"id":"cell","label":"细胞 (Cell)","category":"cell","sources":[{"locator":"doc p1","quote":"cell"}]},
-    {"id":"nucleus","label":"细胞核","category":"organelle","sources":[{"locator":"doc p1","quote":"nucleus"}]},
-    {"id":"cyto","label":"细胞质","category":"organelle","sources":[{"locator":"doc p1","quote":"cytoplasm"}]},
-    {"id":"mito","label":"线粒体 (Mitochondrion)","category":"organelle","sources":[{"locator":"doc p1","quote":"mito"}]},
-    {"id":"atp","label":"ATP","category":"metabolite","sources":[{"locator":"doc p2","quote":"ATP"}]}
+    {
+      "id": "cell",
+      "label": "细胞 (Cell)",
+      "category": "cell",
+      "sources": [
+        {
+          "locator": "doc p1",
+          "quote": "细胞 (Cell)"
+        }
+      ]
+    },
+    {
+      "id": "nucleus",
+      "label": "细胞核",
+      "category": "organelle",
+      "sources": [
+        {
+          "locator": "doc p1",
+          "quote": "细胞核"
+        }
+      ]
+    },
+    {
+      "id": "cyto",
+      "label": "细胞质",
+      "category": "organelle",
+      "sources": [
+        {
+          "locator": "doc p1",
+          "quote": "细胞质"
+        }
+      ]
+    },
+    {
+      "id": "mito",
+      "label": "线粒体 (Mitochondrion)",
+      "category": "organelle",
+      "sources": [
+        {
+          "locator": "doc p1",
+          "quote": "线粒体 (Mitochondrion)"
+        }
+      ]
+    },
+    {
+      "id": "atp",
+      "label": "ATP",
+      "category": "metabolite",
+      "sources": [
+        {
+          "locator": "doc p2",
+          "quote": "ATP"
+        }
+      ]
+    }
   ],
   "relations": [
-    {"source":"cell","target":"nucleus","type":"contains","sources":[{"locator":"doc p1","quote":"nucleus in cell"}]},
-    {"source":"cell","target":"cyto","type":"contains","sources":[{"locator":"doc p1","quote":"cytoplasm"}]},
-    {"source":"cyto","target":"mito","type":"contains","sources":[{"locator":"doc p1","quote":"mito in cyto"}]},
-    {"source":"mito","target":"atp","type":"activates","sources":[{"locator":"doc p2","quote":"mito produces ATP"}]}
+    {
+      "source": "cell",
+      "target": "nucleus",
+      "type": "contains",
+      "sources": [
+        {
+          "locator": "doc p1",
+          "quote": "nucleus in cell"
+        }
+      ]
+    },
+    {
+      "source": "cell",
+      "target": "cyto",
+      "type": "contains",
+      "sources": [
+        {
+          "locator": "doc p1",
+          "quote": "cytoplasm"
+        }
+      ]
+    },
+    {
+      "source": "cyto",
+      "target": "mito",
+      "type": "contains",
+      "sources": [
+        {
+          "locator": "doc p1",
+          "quote": "mito in cyto"
+        }
+      ]
+    },
+    {
+      "source": "mito",
+      "target": "atp",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "doc p2",
+          "quote": "mito produces ATP"
+        }
+      ]
+    }
   ]
 }

@@ -130,7 +130,7 @@ def check_diagram(nodes, edges, positions, canvas, style=None, kind="route"):
     return issues
 
 
-def check_svg(path):
+def check_svg(path, kind=None):
     """Validate an SVG file: editable text, layers, no raster smuggling."""
     issues = []
     try:
@@ -142,16 +142,18 @@ def check_svg(path):
         issues.append({"level": "error", "code": "not_svg", "msg": "file has no <svg> element"})
     if "<text" not in text:
         issues.append({"level": "error", "code": "no_text", "msg": "SVG has no <text> (labels not selectable)"})
-    for layer in ("layer-nodes", "layer-edges", "layer-legend"):
+    layers = ("layer-grid", "layer-axes", "layer-series", "layer-labels", "layer-legend") \
+        if kind == "chart" else ("layer-nodes", "layer-edges", "layer-legend")
+    for layer in layers:
         if f'id="{layer}"' not in text:
             issues.append({"level": "warning", "code": "missing_layer",
                            "msg": f"SVG missing layer '{layer}'"})
     if re.search(r"<image[^>]*href=\"data:", text):
         issues.append({"level": "error", "code": "raster_embedded",
                        "msg": "SVG embeds a base64 raster image instead of vector/text objects"})
-    if "data-entity-id" not in text:
+    if "data-entity-id" not in text and "data-series-id" not in text:
         issues.append({"level": "warning", "code": "no_provenance_attrs",
-                       "msg": "SVG nodes lack data-entity-id provenance attributes"})
+                       "msg": "SVG objects lack data-entity-id/data-series-id provenance attributes"})
     return issues
 
 

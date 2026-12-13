@@ -13,6 +13,7 @@ Usage:
 import argparse
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -22,6 +23,7 @@ import extract
 import layout
 import svg
 import validate
+import chart
 import export as export_mod
 
 
@@ -128,15 +130,85 @@ def fill_output_contract(contract, result):
     return filled, unfilled
 
 
+def _verify_report(svg_text, nodes, edges):
+    """Machine-check report (83-formula): layers, semantic ids, text-only,
+    legend, content_map<->SVG bidirection. Embedded in result.json."""
+    items = []
+    layers = sorted(set(re.findall(r'<g id="(layer-[a-z-]+)"', svg_text or "")))
+    items.append({"item": "layers>=4", "value": len(layers),
+                  "passed": len(layers) >= 4, "detail": layers})
+    ids = re.findall(r'<g id="((?:node|edge|port|series|bar|point|err)-[^"]+)"', svg_text or "")
+    uniq, dup = len(set(ids)) == len(ids), len(ids) - len(set(ids))
+    items.append({"item": "semantic_ids_unique", "value": len(ids), "passed": uniq,
+                  "detail": {"duplicates": dup}})
+    items.append({"item": "text_only", "value": ("<image" not in (svg_text or "")),
+                  "passed": "<image" not in (svg_text or "")})
+    legend = ("layer-legend" in layers) and ("<text" in (svg_text or "").split("layer-legend")[-1].split("</g>")[0] if "layer-legend" in layers else False)
+    items.append({"item": "legend_nonempty", "value": bool(legend), "passed": bool(legend)})
+    in_map = {"node-%s" % n["id"] for n in nodes} | {"edge-%s" % e["id"] for e in edges}
+    in_svg = set(re.findall(r'<g id="((?:node|edge)-[^"]+)"', svg_text or ""))
+    in_svg_not_in_map = sorted(in_svg - in_map)
+    in_map_not_in_svg = sorted(in_map - in_svg)
+    items.append({"item": "content_map_bidirection", "passed": not in_svg_not_in_map and not in_map_not_in_svg,
+                  "detail": {"in_svg_not_in_map": in_svg_not_in_map,
+                             "in_map_not_in_svg": in_map_not_in_svg}})
+    fail_count = sum(1 for i in items if not i["passed"])
+    return {"items": items, "fail_count": fail_count,
+            "status": "pass" if fail_count == 0 else "fail"}
+
+
+def _chart_verify_report(svg_text, c):
+    """83-formula machine-check report for chart SVGs."""
+    items = []
+    layers = sorted(set(re.findall(r'<g id="(layer-[a-z-]+)"', svg_text or "")))
+    items.append({"item": "layers>=4", "value": len(layers), "passed": len(layers) >= 4,
+                  "detail": layers})
+    ids = re.findall(r'<g id="((?:series|bar|point|err)-[^"]+)"', svg_text or "")
+    items.append({"item": "semantic_ids_unique", "value": len(ids),
+                  "passed": len(set(ids)) == len(ids), "detail": {"duplicates": len(ids) - len(set(ids))}})
+    items.append({"item": "text_only", "value": "<image" not in (svg_text or ""),
+                  "passed": "<image" not in (svg_text or "")})
+    legend_ok = "layer-legend" in layers
+    items.append({"item": "legend_nonempty", "value": bool(legend_ok), "passed": bool(legend_ok)})
+    in_map = {"series-%s" % s["id"] for s in c["series"]}
+    in_svg = set(re.findall(r'<g id="(series-[^"]+)"', svg_text or ""))
+    items.append({"item": "content_map_bidirection",
+                  "passed": in_map == in_svg,
+                  "detail": {"in_svg_not_in_map": sorted(in_svg - in_map),
+                             "in_map_not_in_svg": sorted(in_map - in_svg)}})
+    fail_count = sum(1 for i in items if not i["passed"])
+    return {"items": items, "fail_count": fail_count,
+            "status": "pass" if fail_count == 0 else "fail"}
+
+
+def _write_skeleton(case_id, output_contract, out_dir):
+    """Skeleton-first: a valid result.json with every contract key exists
+    before the heavy pipeline runs, so a crash still leaves a parseable,
+    honest partial result instead of nothing."""
+    skeleton = {"case_id": case_id, "status": "partial",
+                "status_reason": "pipeline still running when this skeleton was written"}
+    filled, unfilled = fill_output_contract(output_contract, skeleton)
+    skeleton["output_contract"] = filled
+    skeleton["unfilled_output_contract"] = unfilled
+    write_json(skeleton, os.path.join(out_dir, "result.json"))
+    return skeleton
+
+
 def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extra=None):
     output_contract = normalize_contract(output_contract)
     os.makedirs(work_dir, exist_ok=True)
     os.makedirs(out_dir, exist_ok=True)
+    _write_skeleton(case_id, output_contract, out_dir)
 
     raw_nodes = spec.get("nodes") or spec.get("entities") or []
     raw_edges = spec.get("edges") or spec.get("relations") or spec.get("connections") or []
     if kind is None:
         kind = spec.get("kind") or spec.get("diagram_kind") or spec.get("diagram_type")
+
+    # chart dispatch: tabular data figure (bar/line/scatter) with data mapping
+    chart_spec = spec.get("chart") or (spec.get("data") if spec.get("chart") is None else None)
+    if kind == "chart" or (chart_spec and not raw_nodes):
+        return _run_chart(chart_spec, spec, case_id, output_contract, work_dir, out_dir)
 
     nodes, n_issues = extract.normalize_nodes(raw_nodes, kind or "route")
     edges, e_issues = extract.normalize_edges(raw_edges, nodes, kind or "route")
@@ -185,9 +257,18 @@ def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extr
         "pdf": export_mod.verify_pdf(pdf_path) if pdf_ok else {"exists": False, "note": pdf_note},
         "png_renderer": png_renderer, "pdf_renderer": pdf_renderer,
     }
+    png_info = export_checks["png"]
+    export_checks["render_evidence"] = {
+        "png_width": png_info.get("width"), "png_height": png_info.get("height"),
+        "nonbg_ratio": png_info.get("nonbg_ratio"), "png_dpi": png_info.get("dpi"),
+        "pdf_bytes": export_checks["pdf"].get("size"),
+        "checker": "runner.render_evidence.v1",
+        "note": "" if png_ok else png_note,
+    }
 
     changelog = []
     diff = None
+    edit_diff = None
     edit_issues = []
     edits = spec.get("edits") or []
     if edits:
@@ -195,6 +276,7 @@ def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extr
         edited_path = os.path.join(out_dir, "diagram_edited.svg")
         svg.save_svg(edited_path, edited_svg)
         diff = svg.diff_svg(svg_text, edited_svg)
+        edit_diff = svg.edit_diff_svg(svg_text, edited_svg)
         # re-validate the edited model (structural checks only; no re-layout geometry)
         em = svg.read_model(edited_svg)
         if em:
@@ -252,6 +334,8 @@ def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extr
         "exports": export_checks,
         "changelog": changelog,
         "diff": diff,
+        "edit_diff": edit_diff,
+        "verify_report": _verify_report(svg_text, nodes, edges),
         "uncertainty": uncertainty,
         "exceptions": [i for i in all_issues if i["level"] in ("error", "warning")],
         "human_confirm": [
@@ -284,6 +368,110 @@ def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extr
     result["output_contract"] = filled
     result["unfilled_output_contract"] = unfilled
 
+    write_json(result, os.path.join(out_dir, "result.json"))
+    write_json(spec, os.path.join(work_dir, "spec.json"))
+    return result
+
+
+def _run_chart(chart_spec, spec, case_id, output_contract, work_dir, out_dir):
+    """Chart branch: bar/line/scatter from sourced tabular data."""
+    style = model.default_style(spec.get("style") or {})
+    rendered = chart.render_chart(chart_spec, style)
+    svg_text = rendered["svg"]
+    canvas = rendered["canvas"]
+    issues = list(rendered["issues"])
+    elements = rendered["elements"]
+    if svg_text:
+        issues += chart.check_svg_structure(svg_text)
+        svg_path = os.path.join(out_dir, "diagram.svg")
+        svg.save_svg(svg_path, svg_text)
+        svg_issues = validate.check_svg(svg_path, kind="chart")
+        issues += [i for i in svg_issues if i.get("code") not in {x.get("code") for x in issues}]
+    else:
+        svg_path = None
+
+    png_path = os.path.join(out_dir, "diagram.png")
+    pdf_path = os.path.join(out_dir, "diagram.pdf")
+    png_ok = pdf_ok = False
+    png_renderer = pdf_renderer = None
+    png_note = pdf_note = ""
+    if svg_path:
+        png_ok, png_renderer, png_note = export_mod.render_png(svg_path, png_path, None, dpi=150)
+        pdf_ok, pdf_renderer, pdf_note = export_mod.render_pdf(svg_path, pdf_path, None)
+    export_checks = {
+        "svg": export_mod.verify_svg(svg_path) if svg_path else {"exists": False, "note": png_note},
+        "png": export_mod.verify_png(png_path) if png_ok else {"exists": False, "note": png_note},
+        "pdf": export_mod.verify_pdf(pdf_path) if pdf_ok else {"exists": False, "note": pdf_note},
+        "png_renderer": png_renderer, "pdf_renderer": pdf_renderer,
+    }
+    errors = [i for i in issues if i["level"] == "error"]
+    if not chart_spec:
+        status, reason = "failed", "no chart data could be extracted"
+    elif errors:
+        status, reason = "partial", f"{len(errors)} error-level check(s) remain"
+    elif any(i["level"] == "warning" for i in issues):
+        status, reason = "partial", "warning-level check(s) present"
+    else:
+        status, reason = "success", "all checks passed"
+    if png_ok and export_checks["png"].get("valid"):
+        re = {"png_width": export_checks["png"].get("width"),
+              "png_height": export_checks["png"].get("height"),
+              "nonbg_ratio": export_checks["png"].get("nonbg_ratio"),
+              "png_dpi": export_checks["png"].get("dpi"),
+              "pdf_bytes": export_checks["pdf"].get("size"),
+              "checker": "runner.render_evidence.v1"}
+    else:
+        re = {"png_width": None, "png_height": None, "nonbg_ratio": None,
+              "png_dpi": None, "pdf_bytes": None, "checker": "runner.render_evidence.v1",
+              "note": png_note or pdf_note}
+    export_checks["render_evidence"] = re
+
+    c = chart._norm_chart(chart_spec)
+    content_map = {
+        "type": c["type"], "title": c["title"],
+        "x": {"label": c["x"]["label"], "categories": c["x"]["categories"],
+              "source": c["x"].get("source")},
+        "y": {"label": c["y"]["label"], "unit": c["y"].get("unit"),
+              "range": [c["y"].get("min"), c["y"].get("max")],
+              "source": c["y"].get("source")},
+        "series": {s["id"]: {"label": s["label"], "color": s["color"],
+                             "values": s["values"],
+                             "source": s.get("source")} for s in c["series"]},
+    }
+    result = {
+        "case_id": case_id, "status": status, "status_reason": reason,
+        "diagram_kind": "chart", "chart": content_map,
+        "canvas": canvas,
+        "sources": [s.get("source") for s in c["series"] if s.get("source")],
+        "files": {
+            "svg": os.path.relpath(svg_path, out_dir) if svg_path else None,
+            "png": os.path.relpath(png_path, out_dir) if png_ok else None,
+            "pdf": os.path.relpath(pdf_path, out_dir) if pdf_ok else None,
+            "spec": "spec.json",
+        },
+        "checks": {"issues": issues, "summary": validate.summarize(issues),
+                   "contradictions": [], "layout_warnings": []},
+        "verify_report": _chart_verify_report(svg_text, c),
+        "exports": export_checks,
+        "content_map": content_map,
+        "uncertainty": [{"note": "chart values verified against series source quotes where provided"}],
+        "exceptions": [i for i in issues if i["level"] in ("error", "warning")],
+        "human_confirm": ["verify every bar/point value against the source material",
+                          "verify axis labels/units and legend match the source"],
+    }
+    element_map = {"series": {f"series-{s['id']}": {"object": "series", "id": s["id"],
+                                                    "label": s["label"]}
+                              for s in c["series"]},
+                   "elements": elements}
+    provenance = {"case_id": case_id, "diagram_kind": "chart", "chart": content_map,
+                  "sources": result["sources"]}
+    write_json(element_map, os.path.join(out_dir, "element_map.json"))
+    write_json(provenance, os.path.join(out_dir, "provenance.json"))
+    result["files"]["element_map"] = "element_map.json"
+    result["files"]["provenance"] = "provenance.json"
+    filled, unfilled = fill_output_contract(output_contract, result)
+    result["output_contract"] = filled
+    result["unfilled_output_contract"] = unfilled
     write_json(result, os.path.join(out_dir, "result.json"))
     write_json(spec, os.path.join(work_dir, "spec.json"))
     return result

@@ -210,16 +210,22 @@ Text extraction cannot recover arrows, compartments, branches or feedback that
 exist only in a source figure. The runner rasterizes PDF pages to
 `/app/work/source-page-N.png` and lists them in `materials.json` →
 `files[].rendered_pages`. **Open those images (and any supplied image) and
-actually look at them**, then record what you saw in `spec.visual_review`:
+actually look at them**, then record what you saw in `spec.visual_review`.
+Every source-figure file (each rendered PDF, each supplied raster image) must
+be covered by at least one review record, or the case stays incomplete:
 
 ```json
 {"visual_review": [{"source": "figure03.pdf", "page": 3, "sha256": "<hash>",
                     "regions": "panel B", "findings": "arrow A->B, T-bar at B"}]}
 ```
 
-If a figure is unavailable, record the limitation instead of inferring the
-unseen drawing. A caption only locates a figure; it cannot establish arrow
-direction or containment by itself.
+The runner validates each record: `source` must name a material figure,
+`page` (for PDFs) must be in the rendered range, `sha256` must match the
+rendered page, and `findings` must be non-empty (or both
+`source_relationship_review` / `rendered_preview_review` recorded). Missing or
+invalid records downgrade the case. If a figure is unavailable, record the
+limitation instead of inferring the unseen drawing. A caption only locates a
+figure; it cannot establish arrow direction or containment by itself.
 
 ## 3. Editable SVG rules (enforced by the toolkit)
 
@@ -231,15 +237,33 @@ direction or containment by itself.
 
 ## 4. Local edits with source preservation
 
-For an *edit* task (modify an existing draft SVG), put operations in
-`spec.json` under `edits` and re-run; the pipeline edits the SVG in place and
-reports a before/after diff so unchanged objects are provably untouched.
+Two edit modes exist:
+
+**(a) Edit your own generated figure.** After the first run, put operations in
+`spec.json` under `edits` and re-run; the pipeline patches `figure.svg` in
+place and reports a before/after diff so unchanged objects are provably
+untouched.
+
+**(b) Edit an existing SVG (edit-only case).** If the case supplies a draft SVG
+and no entity extraction is needed, set `"kind": "edit"`, list the file in
+`materials` (or `source_svg`), and put the operations under `edits`. The runner
+copies the source byte-exactly to `original.svg`, applies a **byte-level
+minimal patch** (only the targeted element spans change), exports the edited
+SVG to PNG/PDF, and writes `edit_provenance.json` + `result.json` →
+`edit_provenance` with `source_sha256`, `changed_ids`, `preserved_ids` (all
+untouched elements re-hashed and byte-identical) and `preservation_ok`. An
+`expected_sha256` precondition aborts the edit if the source changed since the
+plan was made.
 
 ```json
 {"edits": [
   {"op": "set_label", "id": "gene", "label": "Target gene"},
+  {"op": "set_text", "id": "gene", "text": "Gene X"},
   {"op": "move", "id": "kinase", "dx": 0, "dy": 30},
+  {"op": "move", "id": "kinase", "x": 120, "y": 200},
   {"op": "recolor", "id": "receptor", "fill": "#ffe0e0", "stroke": "#c0392b"},
+  {"op": "set_attribute", "id": "kinase", "attr": "stroke-width", "value": "2"},
+  {"op": "set_style", "id": "kinase", "style": "opacity:0.9"},
   {"op": "set_edge", "id": "r3", "type": "activates"},
   {"op": "group", "ids": ["kinase", "tf"], "group_id": "signaling"},
   {"op": "add_node", "id": "e9", "label": "New node", "x": 120, "y": 200, "category": "concept"},
@@ -247,9 +271,15 @@ reports a before/after diff so unchanged objects are provably untouched.
 ]}
 ```
 
-Supported ops: `set_label`, `move`, `recolor`, `set_edge`, `group`,
-`add_node`, `remove`. Each op is recorded in `result.json.changelog` and the
-overall change set in `result.json.diff` (`changed`/`added`/`removed`).
+Supported ops: `set_label`, `set_text`, `move` (absolute `x`/`y` or `dx`/`dy`),
+`recolor`, `set_attribute` (whitelist: x, y, width, height, rx, ry, fill,
+stroke, stroke-width, font-size, font-family, opacity, text-anchor,
+transform), `set_style`, `set_edge`, `group`, `add_node`, `remove`. Each op is
+recorded in `result.json.changelog`; the overall change set in
+`result.json.diff` (`changed`/`added`/`removed`). `group`/`add_node` are
+structural and re-serialize the document (recorded honestly); all other ops
+are byte-level minimal patches, and the runner runs a runtime proof
+(`result.json.runtime_proofs`) that the patched SVG still renders to PNG.
 
 ## 5. Provenance & uncertainty
 
@@ -265,11 +295,17 @@ overall change set in `result.json.diff` (`changed`/`added`/`removed`).
 
 ```json
 {"style": {
+  "preset": "nature_single",
   "font_family": "Arial, 'Noto Sans', 'Noto Sans CJK SC', sans-serif",
   "font_size": 12, "node_fill": "#eef3f8", "node_stroke": "#33475b",
   "edge_width": 1.4, "grid_x": 150, "grid_y": 90, "background": "#ffffff"}}
 ```
 
+`preset` merges a journal's typographic floors into the style. Built-in
+presets (in `src/model.py`, `JOURNAL_PRESETS`): `nature_single` (89 mm column),
+`nature_double` (183 mm), `science` (88 mm), `cell` (85 mm), `elsevier`
+(90 mm); each sets min font 5 pt / min stroke 0.5 pt, base font 7 pt. The
+readback check flags any rendered `<text>` below 5 pt or stroke below 0.5 pt.
 Category colors are fixed by the `PALETTE` in `src/svg.py`; change them only
 with a documented reason (e.g., a journal's colorblind-safe palette).
 
@@ -293,10 +329,30 @@ The runner performs, and `result.json.exports` / `result.json.checks` records:
   normalized and looked up verbatim in the material text; a quote that is not
   found is flagged so the agent replaces it with a verbatim copy or drops the
   element. Never ship an un-anchored claim as if it were sourced.
+- **Label↔quote and value↔quote evidence** (`checks.issues`): each entity label
+  must be evidenced by its own quotes (at least one name token appears in the
+  element's own source quotes; `label_not_in_quote` otherwise), and every
+  number in attributes must be re-anchored in the material
+  (`numeric_not_in_quote` otherwise).
+- **Per-format readback matrix** (`checks.readback`): after export, the PDF is
+  re-parsed for embedded fonts, text operator (`Tj`) page coverage and page
+  size; the PNG is re-read for pHYs DPI, pixel dimensions, blank/edge-ink; the
+  SVG is re-scanned for marker geometry, symbol presence, sub-5 pt text and
+  sub-0.5 pt strokes.
+- **Runtime double-loop proofs** (`runtime_proofs`): for edit cases the runner
+  re-applies the edit plan on a work-dir copy and proves the patched SVG still
+  renders to PNG (editability); for chart cases it re-renders with a perturbed
+  value and proves the new value appears and the old data mark disappears
+  (data-driven rendering).
+- **Visual-review gate**: every source figure file needs a `visual_review`
+  record with findings (see Step E3).
 
-Read `result.json.checks.summary` and `result.json.checks.figeye.summary` after
-every run. Fix `error` level items before finishing; `warning` items should be
-fixed or explicitly justified.
+Read `result.json.checks.summary`, `result.json.checks.figeye.summary` and
+`result.json.checks.readback.summary` after every run. Fix `error` level items
+before finishing; `warning` items should be fixed or explicitly justified.
+Result bookkeeping additionally includes `source_versions` (sha256 of every
+material file), `layout` (canvas + layout warnings), `edit_provenance`
+(edit cases) and `chart_scales` (chart cases).
 
 ## 8. Error handling
 
@@ -312,10 +368,11 @@ fixed or explicitly justified.
 
 In scope: scientific **flow/process, structure/hierarchy, concept/relationship**
 diagrams and **data-driven charts** (legend↔data mapping) as editable SVG with
-PNG/PDF previews. Out of scope: statistical analysis, poster/cover art
-aesthetics, and article writing. Layout is automatic and deterministic; for
-unusual topologies it may need one manual `move` edit, which the edit ops
-support.
+PNG/PDF previews; **source-preserving edits** of an existing SVG (byte-level
+minimal patches with preservation proof); journal column presets. Out of scope:
+statistical analysis, poster/cover art aesthetics, and article writing. Layout
+is automatic and deterministic; for unusual topologies it may need one manual
+`move` edit, which the edit ops support.
 
 ## 10. Minimal example (illustrative — not a graded answer)
 

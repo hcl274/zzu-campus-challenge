@@ -95,3 +95,21 @@
 1. `result.json` 对齐基线骨架（parse/case_status/artifact/evidence/verification/change_log/missing_information/uncertainty/data_map/contract_compliance），并逐键镜像 `output_contract`（含 `{"type":"string|array"}` 描述符形式）。
 2. 新增 `src/chart.py`：bar/line/scatter，series→rows→marks→axes→legend 同源，逐点 `data_map.json` 回读。
 3. PDF 源图视觉复核脚手架：`pdftoppm` 渲染源页→`materials.json` 登记 `rendered_pages`（含 sha256）→ `probe.json`（环境/代码哈希）→ `visual_review[]` 字段，SKILL.md 要求 Agent 实际查看并记录。
+
+## 8. 第四轮：同题仓库再检索 + 六类增强逐项取舍
+
+再次经 GitHub 检索新增克隆 8 个同题仓库（`hdciabichb`（traceable-schematic / q1-editable-relationship-schematic）、`zgongzhang674`（source-diagram-skill）、`wyl915663768`（oss_scientific-diagram-skill）、`hua0317`（relationship-schematic-figure）、`Quanta-Byte`、`shufushiwuzuide`、`xuanyuanhu00` 等），派 3 个并行子代理逐仓库比对后，对候选增强逐项做了采纳/放弃判断（全部独立重实现，未搬运代码）：
+
+| 候选增强 | 判断 | 落地方式 |
+|---|---|---|
+| 字节级最小补丁编辑 + 未触碰元素保源证明 | **采纳** | `svg.apply_edits` 重写为 span 级拼接；`preservation_proof()` 逐元素重哈希比对；`expected_sha256` 前置；结构 op 诚实降级 |
+| visual_review 结构化门禁（图号/页码/哈希/findings/逐文件覆盖） | **采纳** | runner 逐条校验 source/page/sha256/findings + 每个源图文件必须有记录 |
+| 证据三重匹配（标签↔自身引文、数值↔材料、关系措辞↔类型） | **采纳** | `check_label_quotes`（词元级，容忍括号限定与中英混排）+ 既有 `numeric_not_in_quote` / `relation_type_wording_mismatch` |
+| 逐格式导出回读矩阵（PDF 字体/文本操作符、PNG pHYs、SVG 图元） | **采纳** | 新增 `src/readback.py`（子代理独立实现，主进程集成） |
+| 运行时双重证明（可编辑性重渲染 / 数据驱动重渲染） | **采纳** | 新增 `src/proof.py`（子代理独立实现，主进程集成）；图表扰动证明按 `data-y` 属性断言，避开坐标轴刻度误报 |
+| 契约别名机 + 状态门控 | **采纳** | `_contract_value` 扩至约 40 别名 + 类型强转；状态判定固定顺序（检查→渲染→回读→门禁→终判），失败检查绝不产出 success |
+| 期刊预设（版心宽度/字体下限） | **采纳（缩减版）** | `model.JOURNAL_PRESETS` + `style.preset`；字体 <5pt / 线宽 <0.5pt 由回读矩阵检出 |
+| 图例↔实际用法集合相等性 | **放弃** | 我方图例由数据自动生成，集合必然相等；改为在回读矩阵中保留 symbol 存在性检查 |
+| 自动图号页选择（Fig/图 N → 页） | **部分采纳** | 沿用全页渲染（页数通常 ≤12）；page 校验已覆盖越界情形 |
+
+**取舍理由**：字节级保源与视觉门禁是 edit/PDF 两类案例的刚性要求（成本低、判分权重高）；三重证据匹配与回读矩阵直接对应"实际效果/可靠体验"；运行时证明以极小的运行成本把"可编辑/数据驱动"从声明变成可执行证据。图例集合相等性在我方确定性图例生成下无判别力，故放弃。

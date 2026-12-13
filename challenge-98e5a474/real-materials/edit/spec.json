@@ -1,0 +1,8 @@
+{"kind":"edit",
+ "edits":[
+   {"op":"set_label","id":"cell-B","label":"TF Y","source":{"locator":"material.txt 第3行","quote":"TF Y 是目标转录因子"}},
+   {"op":"recolor","id":"cell-A","fill":"#d9f7d9"},
+   {"op":"move","id":"cell-B","dx":-20,"dy":10},
+   {"op":"set_edge","id":"arrow-1","type":"activates"}],
+ "materials":[{"type":"text","path":"real-materials/edit/source.svg"},
+              {"type":"text","path":"real-materials/edit/material.txt"}]}

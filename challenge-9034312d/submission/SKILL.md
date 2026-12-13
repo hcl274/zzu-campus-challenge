@@ -8,8 +8,9 @@ description: >
   orthogonal pipe routing, automated consistency checks, and verified PNG/PDF
   export. Trigger when the task asks to draw, revise or export an experimental
   setup, equipment/装置图, process flow, 工艺路线 or 技术路线图 from actual
-  research material. Not for statistical data charts, poster art, or writing
-  the paper text itself.
+  research material, or a sourced data chart (bar/line/scatter with data
+  mapping and value read-back checks). Not for poster art or writing the
+  paper text itself.
 ---
 
 # Apparatus & Technical-Route Diagram Skill
@@ -37,7 +38,11 @@ a port, an arrow direction, a numeric value or a unit.
 - Output dir: `/app/output` (final editable SVG + PNG/PDF + `result.json`,
   plus `element_map.json` and `provenance.json` for independent review).
 - Budget: 64 model requests, 900 s wall time, 16384 tokens/response.
-  Save the spec and SVG **early**, then improve incrementally.
+  **Guardrail: stop extraction at 48 requests / 700 s**, then run the
+  deterministic pipeline with what you have. Write a skeleton `result.json`
+  (all `output_contract` keys + `case_id` + `status="partial"`) into
+  `/app/output` **before** extracting; the pipeline overwrites it with the
+  full result, so a crash still leaves a parseable honest partial.
 - The Skill scripts are installed under `/skills/weekly-skill/src/`. If that
   path differs, locate them with:
   `find /skills -name runner.py -path '*weekly-skill*' 2>/dev/null`.
@@ -51,10 +56,28 @@ Decide once, from `task.md` and the material, which kind is needed:
 | `apparatus` | 实验装置图 — equipment + pipes/tubes | parts, ports, connections with flow type |
 | `route` | 技术路线图 / 工艺流程图 — stages & steps | stages, steps, precedence / branch / merge / feedback |
 | `flow` | plain process flow (no ports, no stages) | steps, precedence / parallel links |
+| `chart` | 数据图表 — bar / line / scatter from tabular source data | series, categories, values with per-series sources |
 
 `kind` can be written in `spec.json`; otherwise it is auto-detected from the
 presence of ports / quantities (→ apparatus) or stages / branch-merge links
-(→ route).
+(→ route). A `chart` object in `spec.json` selects the chart pipeline.
+
+The chart object:
+
+```json
+{"kind": "chart", "chart": {
+  "type": "bar",                 // bar | line | scatter
+  "title": "…",
+  "x": {"label": "组别", "categories": ["A", "B"], "source": {"locator": "…", "quote": "…"}},
+  "y": {"label": "%", "min": 0, "max": 100, "unit": "%", "source": {…}},
+  "series": [{"id": "s1", "label": "某组", "color": "#1f6f8b",
+              "values": [12.5, 20.0], "errors": [1.2, 2.0], "source": {…}}],
+  "source": {…}}}
+```
+
+Every value must come from the material; a value that does not appear in its
+series' source quote is flagged `numeric_not_in_quote` and the result drops to
+`partial` — never invent numbers.
 
 ## 3. Pipeline, step by step
 
@@ -241,7 +264,16 @@ The runner performs, and `result.json.exports` records:
 - **Diagram checks** (`checks.issues`): node overlap, text overflow, self-loop,
   out-of-canvas, missing source, missing unit, dangling edge, port mismatch,
   port direction, unported connection, unmerged branch, isolated node,
-  quantity-noted.
+  quantity-noted; chart checks: value-vs-quote (`numeric_not_in_quote`), y-range,
+  series/category length, missing sources.
+- **Evidence embedded in `result.json`** (not just printed):
+  - `exports.render_evidence`: `{png_width, png_height, nonbg_ratio, png_dpi,
+    pdf_bytes, checker}`;
+  - `verify_report`: 5 machine checks (layers ≥4, semantic ids unique,
+    text-only, legend non-empty, content_map ↔ SVG bidirection) with
+    per-item `passed`;
+  - `edit_diff`: per-element `{element_id, changed, before, after}` —
+    `changed=false` entries are the source-preservation evidence.
 
 Read `result.json.checks.summary` after every run; fix `error` items first.
 
@@ -261,11 +293,12 @@ Read `result.json.checks.summary` after every run; fix `error` items first.
 In scope: **experimental apparatus / setup diagrams** (parts, ports, material
 / energy / signal / mechanical connections), **process flows** and **technical
 routes** (stages, steps, precedence, parallel, branch, merge, feedback) as
-editable SVG with PNG/PDF previews and full provenance. Out of scope:
-statistical data charts and numerical fitting, judging whether the experimental
-design is scientifically sound, poster/cover art aesthetics, and article
-writing. Layout is automatic and deterministic; unusual topologies may need one
-manual `move` edit, which the edit ops support.
+editable SVG with PNG/PDF previews and full provenance, plus **data charts**
+(bar/line/scatter with value-vs-quote checks). Out of scope: numerical fitting
+and statistical modeling beyond plotting the given numbers, judging whether the
+experimental design is scientifically sound, poster/cover art aesthetics, and
+article writing. Layout is automatic and deterministic; unusual topologies may
+need one manual `move` edit, which the edit ops support.
 
 ## 10. Minimal example (illustrative — not a graded answer)
 
