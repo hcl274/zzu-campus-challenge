@@ -245,59 +245,262 @@ def _node_children(node):
     return rect, text
 
 
-def apply_edits(svg_text, ops):
-    """Apply a list of edit operations. Returns (new_svg, changelog)."""
-    root = parse_svg(svg_text)
+_ID_PATTERN = re.compile(r'<([a-zA-Z][\w:.-]*)\b[^>]*?(?<![\-\w])id\s*=\s*"([^"]*)"[^>]*?>')
+
+_ATTR_WHITELIST = {"x", "y", "width", "height", "rx", "ry", "fill", "stroke",
+                   "stroke-width", "font-size", "font-family", "opacity",
+                   "text-anchor", "transform"}
+
+_MARKER_MAP = {"activates": "url(#arrowhead)", "causes": "url(#arrowhead)",
+               "precedes": "url(#arrowhead)", "regulates": "url(#arrowhead)",
+               "inhibits": "url(#teehead)", "interacts": "", "parallel": "",
+               "spatial": ""}
+
+
+def _element_spans(svg_text):
+    """Map every element id -> (start, end) byte span of the whole element."""
+    spans = {}
+    for m in _ID_PATTERN.finditer(svg_text):
+        eid = m.group(2)
+        if eid in spans:
+            continue
+        tag = m.group(1)
+        if m.group(0).rstrip().endswith("/>"):
+            spans[eid] = (m.start(), m.end())
+            continue
+        open_pat = re.compile(r"<" + re.escape(tag) + r"(?=[\s/>])")
+        close_pat = re.compile(r"</" + re.escape(tag) + r"(?=[\s/>])")
+        depth, pos = 1, m.end()
+        while depth:
+            cm = close_pat.search(svg_text, pos)
+            if cm is None:                       # unbalanced: take to EOF (honest, not a crash)
+                spans[eid] = (m.start(), len(svg_text))
+                break
+            om = open_pat.search(svg_text, pos)
+            while om is not None and om.start() < cm.start():
+                if svg_text[om.end()] == "/":    # self-closing <tag/>
+                    pos = om.end() + 1
+                else:
+                    depth += 1
+                    pos = om.end() + 1
+                om = open_pat.search(svg_text, pos)
+            depth -= 1
+            if depth == 0:
+                spans[eid] = (m.start(), cm.end() + 1)
+                break
+            pos = cm.end() + 1
+    return spans
+
+
+def _sha(s):
+    import hashlib
+    return hashlib.sha256(s.encode("utf-8")).hexdigest()
+
+
+def _patch_attr(open_tag, attr, value):
+    """Replace attr='...' or attr="..." in an opening tag; append if missing."""
+    val = str(value)
+    if re.search(r"\b" + re.escape(attr) + r"\s*=\s*[\"'][^\"']*[\"']", open_tag):
+        return re.sub(r"(\b" + re.escape(attr) + r"\s*=\s*)[\"'][^\"']*[\"']",
+                      r'\g<1>"' + _esc(val) + '"', open_tag)
+    # append right before the closing '>'
+    return open_tag.rstrip().rsplit(">", 1)[0] + f' {attr}="{_esc(val)}">'
+
+
+def apply_edits(svg_text, ops, expected_sha256=None):
+    """Byte-level minimal-patch edits. Returns (new_svg, changelog).
+
+    Only the byte spans of targeted elements are replaced; every untouched
+    element remains byte-identical (provable via preservation_proof). Structural
+    ops (group/add_node) fall back to a re-serializing path and say so honestly.
+    """
+    if expected_sha256 is not None and _sha(svg_text) != expected_sha256:
+        return svg_text, [{"op": "__precondition__", "id": None,
+                           "status": "stale_source",
+                           "msg": "expected_sha256 mismatch: source SVG changed"}]
+    spans = None
+    text = svg_text
     changelog = []
     for op in ops:
         kind = op.get("op")
-        elid = op.get("id")
-        rec = {"op": kind, "id": elid, "before": None, "after": None}
-        if kind == "set_label":
-            node = _find_by_id(root, f"node-{elid}")
-            if node is None:
-                rec["status"] = "not_found"; changelog.append(rec); continue
-            if "label" not in op and "text" not in op:
-                rec["status"] = "missing_field"; changelog.append(rec); continue
-            text = node.find(_tag("text"))
-            rec["before"] = {"label": node.get("data-label"), "text": text.text}
-            new_label = str(op.get("label", op.get("text", elid)))
-            text.text = new_label
-            node.set("data-label", new_label)
-            rec["after"] = {"label": new_label, "text": new_label}
-        elif kind == "move":
-            node = _find_by_id(root, f"node-{elid}")
-            if node is None:
-                rec["status"] = "not_found"; changelog.append(rec); continue
-            t = node.get("transform") or "translate(0 0)"
-            m = re.search(r"translate\(([-\d.]+)\s+([-\d.]+)\)", t)
-            cx, cy = (float(m.group(1)), float(m.group(2))) if m else (0.0, 0.0)
-            try:
+        elid = str(op.get("id", ""))
+        rec = {"op": kind, "id": elid, "before": None, "after": None, "status": "ok"}
+        if kind in ("group", "add_node"):
+            rec["status"] = "structural_fallback"
+            changelog.append(rec)
+            continue
+        if not elid:
+            rec["status"] = "missing_field"; changelog.append(rec); continue
+        # fresh positions for the CURRENT text (earlier ops may have shifted bytes)
+        spans = _element_spans(text)
+        # resolve target id: allow bare id or node-/edge- prefixes
+        target = elid
+        if target not in spans:
+            for cand in (f"node-{elid}", f"edge-{elid}"):
+                if cand in spans:
+                    target = cand
+                    break
+        if target not in spans:
+            rec["status"] = "not_found"; changelog.append(rec); continue
+        if sum(1 for m in _ID_PATTERN.finditer(text) if m.group(2) == target) != 1:
+            rec["status"] = "ambiguous"; changelog.append(rec); continue
+        s, e = spans[target]
+        span_before = text[s:e]
+        gt = text.find(">", s)
+        open_tag = text[s:gt + 1]
+        rec["before_sha256"] = _sha(span_before)
+        new_span = None
+        try:
+            if kind in ("set_label", "set_text"):
+                new_label = str(op.get("label", op.get("text", elid)))
+                tm = re.search(r"<text[^>]*>([^<]*)</text>", span_before)
+                old_text = tm.group(1) if tm else None
+                lm = re.search(r'data-label="([^"]*)"', open_tag)
+                rec["before"] = {"label": lm.group(1) if lm else None,
+                                 "text": old_text}
+                new_span = span_before
+                if kind == "set_label" and "data-label" in open_tag:
+                    new_span = re.sub(r'data-label="[^"]*"',
+                                      'data-label="' + _esc(new_label) + '"',
+                                      new_span, count=1)
+                if tm:
+                    new_span = re.sub(r"(<text[^>]*>)[^<]*(</text>)",
+                                      r"\g<1>" + _esc(new_label) + r"\g<2>",
+                                      new_span, count=1)
+                rec["after"] = {"label": new_label, "text": new_label}
+            elif kind == "move":
+                tm = re.search(r"translate\(([-\d.]+)\s+([-\d.]+)\)", open_tag)
+                cx, cy = (float(tm.group(1)), float(tm.group(2))) if tm else (0.0, 0.0)
                 if "x" in op or "y" in op:
                     nx = float(op.get("x", cx)); ny = float(op.get("y", cy))
-                    node.set("transform", f"translate({nx:.1f} {ny:.1f})")
                 else:
-                    dx = float(op.get("dx", 0)); dy = float(op.get("dy", 0))
-                    node.set("transform", f"translate({cx+dx:.1f} {cy+dy:.1f})")
-            except (TypeError, ValueError):
-                rec["status"] = "bad_value"; changelog.append(rec); continue
-            rec["before"] = {"transform": t}
-            rec["after"] = {"transform": node.get("transform")}
-        elif kind == "recolor":
-            node = _find_by_id(root, f"node-{elid}")
-            if node is None:
-                rec["status"] = "not_found"; changelog.append(rec); continue
-            rect, _ = _node_children(node)
-            rec["before"] = {"fill": rect.get("fill"), "stroke": rect.get("stroke")}
-            if "fill" in op: rect.set("fill", op["fill"])
-            if "stroke" in op: rect.set("stroke", op["stroke"])
-            rec["after"] = {"fill": rect.get("fill"), "stroke": rect.get("stroke")}
-        elif kind == "group":
-            ids = op.get("ids", [])
+                    nx = cx + float(op.get("dx", 0)); ny = cy + float(op.get("dy", 0))
+                new_trans = f"translate({nx:.1f} {ny:.1f})"
+                rec["before"] = {"transform": tm.group(0) if tm else None}
+                if tm:
+                    new_span = span_before.replace(tm.group(0), new_trans, 1)
+                else:
+                    new_span = span_before.replace(">", f' transform="{new_trans}">', 1)
+                rec["after"] = {"transform": new_trans}
+            elif kind == "recolor":
+                rm = re.search(r"<rect[^>]*>", span_before)
+                if rm is None:
+                    rec["status"] = "not_found"; changelog.append(rec); continue
+                rtag = rm.group(0)
+                fm = re.search(r'fill="([^"]*)"', rtag)
+                sm = re.search(r'stroke="([^"]*)"', rtag)
+                rec["before"] = {"fill": fm.group(1) if fm else None,
+                                 "stroke": sm.group(1) if sm else None}
+                nrt = rtag
+                if "fill" in op: nrt = _patch_attr(nrt, "fill", op["fill"])
+                if "stroke" in op: nrt = _patch_attr(nrt, "stroke", op["stroke"])
+                new_span = span_before.replace(rtag, nrt, 1)
+                rec["after"] = {"fill": op.get("fill", rec["before"]["fill"]),
+                                "stroke": op.get("stroke", rec["before"]["stroke"])}
+            elif kind == "set_attribute":
+                attr = op.get("attr", op.get("name", ""))
+                if not attr or attr not in _ATTR_WHITELIST:
+                    rec["status"] = "refused"
+                    rec["msg"] = f"attribute {attr!r} not in whitelist"
+                    changelog.append(rec); continue
+                val = op.get("value")
+                if val is None:
+                    rec["status"] = "missing_field"; changelog.append(rec); continue
+                fm = re.search(r"\b" + re.escape(attr) + r'\s*=\s*"([^"]*)"', open_tag)
+                rec["before"] = {attr: fm.group(1) if fm else None}
+                new_open = _patch_attr(open_tag, attr, val)
+                new_span = span_before.replace(open_tag, new_open, 1)
+                rec["after"] = {attr: str(val)}
+            elif kind == "set_style":
+                style = op.get("style", op.get("props", {}))
+                if isinstance(style, dict):
+                    style = ";".join(f"{k}:{v}" for k, v in style.items())
+                if not style:
+                    rec["status"] = "missing_field"; changelog.append(rec); continue
+                fm = re.search(r'style="([^"]*)"', open_tag)
+                rec["before"] = {"style": fm.group(1) if fm else None}
+                new_open = _patch_attr(open_tag, "style", str(style))
+                new_span = span_before.replace(open_tag, new_open, 1)
+                rec["after"] = {"style": str(style)}
+            elif kind == "set_edge":
+                new_type = str(op.get("type", ""))
+                rec["before"] = {"type": re.search(r'data-type="([^"]*)"', open_tag)}
+                rec["before"] = {"type": rec["before"]["type"].group(1)
+                                 if rec["before"]["type"] else None}
+                pm = re.search(r"<path[^>]*>", span_before)
+                if pm is None:
+                    rec["status"] = "not_found"; changelog.append(rec); continue
+                ptag = pm.group(0)
+                mkm = re.search(r'marker-end="([^"]*)"', ptag)
+                rec["before"]["marker"] = mkm.group(1) if mkm else None
+                marker = _MARKER_MAP.get(new_type, "")
+                new_span = span_before
+                if "data-type" in open_tag:
+                    new_span = re.sub(r'data-type="[^"]*"',
+                                      'data-type="' + _esc(new_type) + '"',
+                                      new_span, count=1)
+                npt = ptag
+                if mkm:
+                    npt = npt.replace(mkm.group(0), f'marker-end="{marker}"', 1)
+                elif marker:
+                    npt = npt.replace(">", f' marker-end="{marker}">', 1)
+                new_span = new_span.replace(ptag, npt, 1)
+                rec["after"] = {"type": new_type, "marker": marker}
+            elif kind == "remove":
+                rec["before"] = {"id": target}
+                rec["after"] = None
+                new_span = ""
+            else:
+                rec["status"] = "unknown_op"; changelog.append(rec); continue
+        except (TypeError, ValueError) as exc:
+            rec["status"] = "bad_value"
+            rec["msg"] = str(exc)[:120]
+            changelog.append(rec)
+            continue
+        if new_span is not None:
+            text = text[:s] + new_span + text[e:]
+            rec["after_sha256"] = _sha(new_span)
+        changelog.append(rec)
+    if any(r.get("op") in ("group", "add_node") for r in changelog):
+        try:
+            structural = [op for op in ops
+                          if op.get("op") in ("group", "add_node")]
+            root = parse_svg(text)
+            text = _apply_structural(root, structural, changelog)
+        except Exception:
+            for r in changelog:
+                if r.get("status") == "structural_fallback":
+                    r["status"] = "structural_failed"
+                    r["msg"] = "re-serializing fallback failed"
+    return text, changelog
+
+
+def _apply_structural(root, ops, changelog):
+    """ElementTree fallback for group/add_node (reformats the document)."""
+    for op in ops:
+        if op.get("op") == "add_node" and op.get("id"):
+            layers = [el for el in root.iter(_tag("g")) if el.get("id") == "layer-nodes"]
+            if not layers:
+                continue
+            x = _num(op.get("x", 0), 0); y = _num(op.get("y", 0), 0)
+            w = _num(op.get("w", 120), 120); h = _num(op.get("h", 40), 40)
+            fill, stroke = _cat_style(op.get("category", "concept"))
+            g = ET.Element(_tag("g"), {"id": f"node-{op['id']}",
+                                       "data-entity-id": op["id"],
+                                       "data-label": op.get("label", op["id"]),
+                                       "transform": f"translate({x:.1f} {y:.1f})"})
+            r = ET.SubElement(g, _tag("rect"), {"x": "0", "y": "0", "width": f"{w}",
+                                                "height": f"{h}", "rx": "6", "fill": fill,
+                                                "stroke": stroke, "stroke-width": "1.3"})
+            t = ET.SubElement(g, _tag("text"), {"x": f"{w/2}", "y": f"{h/2+4}",
+                                                "text-anchor": "middle", "font-size": "12",
+                                                "fill": "#111111"})
+            t.text = op.get("label", op["id"])
+            layers[0].append(g)
+        elif op.get("op") == "group" and op.get("ids"):
             gid = op.get("group_id", "g1")
             g = ET.Element(_tag("g"), {"id": gid, "data-role": "group"})
-            moved = []
-            for eid in ids:
+            for eid in op["ids"]:
                 node = _find_by_id(root, f"node-{eid}")
                 if node is None:
                     continue
@@ -305,62 +508,41 @@ def apply_edits(svg_text, ops):
                 if parent is not None:
                     parent.remove(node)
                 g.append(node)
-                moved.append(eid)
             layers = [el for el in root.iter(_tag("g")) if el.get("id") == "layer-nodes"]
-            if layers:
-                layers[0].append(g)
-            else:
-                root.append(g)
-            rec["before"] = {"ids": moved}
-            rec["after"] = {"group_id": gid, "ids": moved}
-        elif kind == "set_edge":
-            edge = _find_by_id(root, f"edge-{elid}")
-            if edge is None:
-                rec["status"] = "not_found"; changelog.append(rec); continue
-            path = edge.find(_tag("path"))
-            old_marker = path.get("marker-end")
-            rec["before"] = {"type": edge.get("data-type"), "marker": old_marker}
-            new_type = op.get("type", edge.get("data-type"))
-            marker_map = {"activates": "url(#arrowhead)", "causes": "url(#arrowhead)",
-                          "precedes": "url(#arrowhead)", "regulates": "url(#arrowhead)",
-                          "inhibits": "url(#teehead)", "interacts": "",
-                          "parallel": "", "spatial": ""}
-            path.set("marker-end", marker_map.get(new_type, ""))
-            edge.set("data-type", new_type)
-            rec["after"] = {"type": new_type, "marker": path.get("marker-end")}
-        elif kind == "remove":
-            node = _find_by_id(root, f"node-{elid}") or _find_by_id(root, f"edge-{elid}") or _find_by_id(root, elid)
-            if node is None:
-                rec["status"] = "not_found"; changelog.append(rec); continue
-            parent = _parent_of(root, node)
-            rec["before"] = {"id": node.get("id")}
-            if parent is not None:
-                parent.remove(node)
-            rec["after"] = None
-        elif kind == "add_node":
-            if "id" not in op:
-                rec["status"] = "missing_field"; changelog.append(rec); continue
-            # append a minimal node at explicit position into layer-nodes
-            layers = [el for el in root.iter(_tag("g")) if el.get("id") == "layer-nodes"]
-            if layers:
-                x = _num(op.get("x", 0), 0); y = _num(op.get("y", 0), 0)
-                w = _num(op.get("w", 120), 120); h = _num(op.get("h", 40), 40)
-                fill, stroke = _cat_style(op.get("category", "concept"))
-                g = ET.Element(_tag("g"), {
-                    "id": f"node-{op['id']}", "data-entity-id": op["id"],
-                    "data-label": op.get("label", op["id"]),
-                    "transform": f"translate({x:.1f} {y:.1f})"})
-                r = ET.SubElement(g, _tag("rect"), {"x": "0", "y": "0", "width": f"{w}", "height": f"{h}", "rx": "6", "fill": fill, "stroke": stroke, "stroke-width": "1.3"})
-                t = ET.SubElement(g, _tag("text"), {"x": f"{w/2}", "y": f"{h/2+4}", "text-anchor": "middle", "font-size": "12", "fill": "#111111"})
-                t.text = op.get("label", op["id"])
-                layers[0].append(g)
-                rec["before"] = None
-                rec["after"] = {"id": g.get("id")}
+            (layers[0] if layers else root).append(g)
+    return _serialize(root)
+
+
+def preservation_proof(before_text, after_text, changed_ids):
+    """Prove untouched elements are byte-identical after a patch edit."""
+    before = _element_spans(before_text)
+    after = _element_spans(after_text)
+
+    def _bare(eid):
+        for p in ("node-", "edge-"):
+            if eid.startswith(p):
+                return eid[len(p):]
+        return eid
+
+    changed_bare = set(changed_ids)
+    report = {"preserved": [], "violated": [], "missing_after": [],
+              "changed": sorted(changed_bare)}
+    for eid in sorted(before):
+        if eid.startswith("layer-") or eid.startswith("data-"):
+            continue  # structural containers: covered by their children
+        if _bare(eid) in changed_bare:
+            continue
+        if eid not in after:
+            report["missing_after"].append(eid)
+            continue
+        bs, be = before[eid]
+        as_, ae = after[eid]
+        if before_text[bs:be] == after_text[as_:ae]:
+            report["preserved"].append(eid)
         else:
-            rec["status"] = "unknown_op"
-        changelog.append(rec)
-    new_svg = _serialize(root)
-    return new_svg, changelog
+            report["violated"].append(eid)
+    report["ok"] = not report["violated"]
+    return report
 
 
 def _parent_of(root, el):

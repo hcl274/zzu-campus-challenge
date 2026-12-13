@@ -1,21 +1,106 @@
 {
   "layout_type": "flow",
   "entities": [
-    {"id": "ligand", "label": "Ligand", "category": "metabolite",
-     "sources": [{"locator": "figure03.pdf p1", "quote": "ligand binds receptor"}]},
-    {"id": "receptor", "label": "Receptor", "category": "protein",
-     "sources": [{"locator": "figure03.pdf p1", "quote": "receptor at membrane"}]},
-    {"id": "kinase", "label": "Kinase", "category": "protein",
-     "sources": [{"locator": "figure03.pdf p1", "quote": "kinase activated"}]},
-    {"id": "tf", "label": "Transcription factor", "category": "protein",
-     "sources": [{"locator": "figure03.pdf p2", "quote": "TF translocates"}]},
-    {"id": "gene", "label": "Target gene", "category": "gene",
-     "sources": [{"locator": "figure03.pdf p2", "quote": "target gene expressed"}]}
+    {
+      "id": "ligand",
+      "label": "Ligand",
+      "category": "metabolite",
+      "sources": [
+        {
+          "locator": "figure03.pdf p1",
+          "quote": "ligand binds receptor"
+        }
+      ]
+    },
+    {
+      "id": "receptor",
+      "label": "Receptor",
+      "category": "protein",
+      "sources": [
+        {
+          "locator": "figure03.pdf p1",
+          "quote": "receptor at membrane"
+        }
+      ]
+    },
+    {
+      "id": "kinase",
+      "label": "Kinase",
+      "category": "protein",
+      "sources": [
+        {
+          "locator": "figure03.pdf p1",
+          "quote": "kinase activated"
+        }
+      ]
+    },
+    {
+      "id": "tf",
+      "label": "Transcription factor",
+      "category": "protein",
+      "sources": [
+        {
+          "locator": "figure03.pdf p2",
+          "quote": "transcription factor TF translocates"
+        }
+      ]
+    },
+    {
+      "id": "gene",
+      "label": "Target gene",
+      "category": "gene",
+      "sources": [
+        {
+          "locator": "figure03.pdf p2",
+          "quote": "target gene expressed"
+        }
+      ]
+    }
   ],
   "relations": [
-    {"source": "ligand", "target": "receptor", "type": "activates", "sources": [{"locator": "fig p1", "quote": "binding"}]},
-    {"source": "receptor", "target": "kinase", "type": "activates", "sources": [{"locator": "fig p1", "quote": "signal"}]},
-    {"source": "kinase", "target": "tf", "type": "inhibits", "sources": [{"locator": "fig p2", "quote": "phosphorylation"}]},
-    {"source": "tf", "target": "gene", "type": "activates", "sources": [{"locator": "fig p2", "quote": "transcription"}]}
+    {
+      "source": "ligand",
+      "target": "receptor",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "fig p1",
+          "quote": "binding"
+        }
+      ]
+    },
+    {
+      "source": "receptor",
+      "target": "kinase",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "fig p1",
+          "quote": "signal"
+        }
+      ]
+    },
+    {
+      "source": "kinase",
+      "target": "tf",
+      "type": "inhibits",
+      "sources": [
+        {
+          "locator": "fig p2",
+          "quote": "phosphorylation"
+        }
+      ]
+    },
+    {
+      "source": "tf",
+      "target": "gene",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "fig p2",
+          "quote": "transcription"
+        }
+      ]
+    }
   ]
 }

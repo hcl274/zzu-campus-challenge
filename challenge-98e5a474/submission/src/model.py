@@ -105,10 +105,38 @@ def new_compartment(cid, label, members=None, style=None, sources=None):
     }
 
 
+JOURNAL_PRESETS = {
+    "nature_single": {"canvas_width_mm": 89, "min_font_pt": 5, "min_stroke_pt": 0.5, "base_font_pt": 7},
+    "nature_double": {"canvas_width_mm": 183, "min_font_pt": 5, "min_stroke_pt": 0.5, "base_font_pt": 7},
+    "science": {"canvas_width_mm": 88, "min_font_pt": 5, "min_stroke_pt": 0.5, "base_font_pt": 7},
+    "cell": {"canvas_width_mm": 85, "min_font_pt": 5, "min_stroke_pt": 0.5, "base_font_pt": 7},
+    "elsevier": {"canvas_width_mm": 90, "min_font_pt": 5, "min_stroke_pt": 0.5, "base_font_pt": 7},
+}
+
+
+def apply_preset(style, name):
+    """Merge a journal preset's typographic floors into the style."""
+    p = JOURNAL_PRESETS.get(str(name or "").lower())
+    if not p:
+        return dict(style)
+    out = dict(style)
+    out["preset"] = name
+    out["canvas_width_mm"] = p["canvas_width_mm"]
+    if not out.get("font_size"):
+        out["font_size"] = p["base_font_pt"]
+    if not out.get("min_font_pt"):
+        out["min_font_pt"] = p["min_font_pt"]
+    if not out.get("min_stroke_pt"):
+        out["min_stroke_pt"] = p["min_stroke_pt"]
+    return out
+
+
 def default_style(overrides=None):
     s = dict(STYLE_DEFAULT)
     if overrides:
         s.update(overrides)
+    if s.get("preset"):
+        s = apply_preset(s, s["preset"])
     return s
 
 

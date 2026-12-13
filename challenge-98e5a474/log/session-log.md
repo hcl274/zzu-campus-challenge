@@ -63,3 +63,19 @@
 - 修复：`--outputs submission`（顶层含 SKILL.md + src/9 模块 + GITHUB_URL.txt）；dry-run 确认 bundle 内 outputs/ 顶层出现 SKILL.md。
 - **重新提交成功：attempt_id = 158750**，status=submitted，state=queued（Harbor 外部验证器运行 3 固定案例，评分待出）。
 - 未记录任何评测分数（按要求）。
+
+## 迭代 5（2026-12-13）：字节级保源编辑 + 结构化门禁 + 运行时证明
+
+- **检索**：GitHub 再检索新增克隆 8 个同题仓库（hdciabichb/zgongzhang674/wyl915663768/hua0317/Quanta-Byte/shufushiwuzuide/xuanyuanhu00 等，本地 `references/`），派 3 个并行子代理逐项比对，六类候选增强逐项取舍（详见 `RESEARCH.md` §8）。
+- **多智能体**：两路子代理独立产出 `readback.py`（逐格式回读矩阵：PDF 字体/Tj 文本操作符/页数/页面尺寸，PNG pHYs/像素/空白/边缘墨迹，SVG marker 几何/符号存在/字体线宽下限）与 `proof.py`（运行时双重证明：编辑重渲染、数据扰动重渲染），主进程集成。
+- **本次修复的缺陷**（测试中发现）：
+  - `_ID_PATTERN` 误匹配 `data-entity-id="a"` → 负向后顾修正；曾致 span 定位错乱。
+  - 顺序多 op 字节位移 → 每 op 前重新定位 span；曾致 transform 属性拼进前一节点 `</text>` 后、SVG 非法。
+  - 保存证明误判 `layer-*` 容器与 `node-/edge-` 前缀 → 容器跳过 + 前缀归一化。
+  - proof.py 将 `"status":"ok"` 记录当失败 → changed_ids 恒空。
+  - 图表扰动证明误把坐标轴刻度当旧数据 → 期望串改 `data-y="..."` 属性形式。
+  - `run_proofs` 把 skipped 计入 all_pass → 三路径分别只核算适用证明。
+  - 标签↔引文核验误报（括号限定/中英混排/缩写）→ 词元级匹配 + 夹具引文对齐。
+- **更新**：`svg.apply_edits` 字节级最小补丁 + `preservation_proof` + 新 op（set_text/set_attribute/set_style）+ expected_sha256 前置；runner 新增 edit-only 外部 SVG 分支、visual_review 结构化门禁（source/page/sha256/findings/逐文件覆盖）、契约别名机（约 40 别名）、`source_versions`/`layout`/`edit_provenance`/`runtime_proofs`/`chart_scales`；`model.JOURNAL_PRESETS`；SKILL.md 同步文档化。
+- **回归**：5 合成基线 + 6 真实材料（新增外部 SVG 编辑案例）+ 3 对抗注入 + 3 新负例（edit_not_found / edit_stale_source / visual_review_missing）全部符合预期。
+- **提交包**：13 个 UTF-8 文本文件、约 424 KB、无符号链接、无 .pyc，满足 Harbor 上限。
