@@ -68,3 +68,30 @@
 用 5 组真实科研数据模式（中文显著性 + SD 多系列、log2FC、剂量-反应数值 x、基因热图、
 截尾/缺失值）迭代，修复上述 3、4、5 三处缺陷后全部 `complete`、0 fail。这些用例已固化为
 `tests/run_tests.py` 的回归测试（现共 12 项）。
+
+## 第三轮：追加 12 个同题仓库 + 高分阵营对标（72 分后）
+
+追加通读 `EXIST-D/SH-bohrium-cugb-skills`（sci-chart-ledger，MIT，80 分团队）、
+`kilo-409/cugb-source-bound-scientific-figures`、`hhb2326/cugb-agentic-science-skills`
+（figure-forge）、`zgongzhang674-dotcom/source-linked-scientific-figures-skill`（MIT）、
+`wpz-0/scifig-source-bound-figure`、`wxbde/scientific-figure-authoring`、
+`xuanyuanhu00-crypto/...-figures`、`mekiann/bohrium-p2-data-visualization`（MIT）等
+（Zrescent 两仓为空）。平台榜单证实 80+ 解法全部是「确定性引擎 + 机器回读验证」，
+与本作品同一技术路线；差距集中在案例覆盖与证据强度。完整调研笔记与证据清单见提交
+记录日志 `logs/round3-research-notes.md`。
+
+### 据此借鉴并规划（泛化思路，独立实现）
+
+1. **增益对照证据包**（思路来自 hhb2326 的 BASELINE_COMPARISON）：同输入双跑基础写法
+   与本 skill，脚本化计算「可编辑性 / 图元绑定率 / 校验项数 / 人工修改条目 / 效率」并留档
+   原始产物——把增益自述变成可复核数字。
+2. **审计硬门禁与失败隔离**（EXIST-D sci-chart-ledger）：错误级元素隔离不绘制，
+   fail/warn/info 分级，status 仅无错时 success。
+3. **PDF 表格重建**（EXIST-D parse_pdf 思路；Harbor 契约明文要求 PDF 解析）。
+4. **统计自算图注**（mekiann 思路：n/检验/效应量写入图注）。
+5. **期刊预设表**（wpz0 思路：nature/science/.../cn-journal GB/T 一套字段换目标期刊）。
+6. **保源编辑**（kilo/hhb 思路：非目标元素逐字节不变证明 + edit_record）。
+7. **出版量纲与可访问性检查**（EXIST-D：mm→pt、4.5:1 对比度、色盲安全+形状冗余）。
+
+以上按优先级、预期收益与成本排序，详见提交记录日志 `logs/IMPROVEMENT-PLAN.md`；
+实施后本文件将同步更新实测对比数字。
