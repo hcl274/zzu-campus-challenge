@@ -105,6 +105,7 @@ def run_edit_case(case_path: str, work_dir: str, out_dir: str) -> dict:
     edits = record.get("edits_applied") or []
     applied = [e for e in edits if e.get("status") == "applied"]
     touched_ok = bool(record.get("untouched_verified"))
+    geom_ok = bool(record.get("geometry_invariant"))
     status = "complete" if (applied and touched_ok) else "partial"
     checks = [
         {"check": "edit_targets_applied", "result": "pass" if applied else "fail",
@@ -113,9 +114,16 @@ def run_edit_case(case_path: str, work_dir: str, out_dir: str) -> dict:
          "class": "labels", "severity": "hard", "evidence": applied},
         {"check": "untouched_elements_verified", "result": "pass" if touched_ok else "fail",
          "note": f"{record.get('untouched_count')} non-target elements byte-identical"
+                 f" | preserved_fraction={record.get('preserved_fraction')}"
                  if touched_ok else "byte drift outside the edit targets detected",
          "class": "editable", "severity": "hard",
-         "evidence": {"untouched_count": record.get("untouched_count")}},
+         "evidence": {"untouched_count": record.get("untouched_count"),
+                      "preserved_fraction": record.get("preserved_fraction")}},
+        {"check": "edit_geometry_invariant", "result": "pass" if geom_ok else "fail",
+         "note": "changed elements keep coordinates/paths byte-identical"
+                 + ("" if geom_ok else f" — {len(record.get('unauthorized_changes') or [])} drift(s)"),
+         "class": "editable", "severity": "hard",
+         "evidence": {"unauthorized_changes": record.get("unauthorized_changes")}},
         {"check": "edit_preview_rendered", "result": "pass" if record.get("renderer_used") not in (None, "none") else "warn",
          "note": f"renderer: {record.get('renderer_used') or 'none (no SVG renderer available)'}",
          "class": "export", "severity": "soft", "evidence": None},

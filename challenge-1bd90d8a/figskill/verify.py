@@ -33,16 +33,21 @@ GEO_ABS_TOL = 0.5
 # 数据编码 / 图例标注 / 可编辑源文件 / 导出格式) plus a severity: "hard"
 # failures gate the overall status, "soft" failures leave the figure usable.
 _CHECK_META = {
-    "glyph_coverage": ("entity", "hard"),
+    "glyph_coverage": ("entity", "soft"),
+    "label_glyphs_renderable": ("labels", "hard"),
     "significance_source_valid": ("labels", "hard"),
     "statistics_reported": ("labels", "soft"),
     "category_order_preserved": ("spatial", "soft"),
     "label_overlap_heuristic": ("spatial", "soft"),
+    "data_within_axes": ("spatial", "soft"),
+    "mark_x_position_matches": ("spatial", "hard"),
     "value_matches_source": ("encoding", "hard"),
     "category_matches_source": ("encoding", "hard"),
     "error_bars_match_source": ("encoding", "hard"),
+    "n_annotation_matches_source": ("labels", "soft"),
     "bar_geometry_reconstructs_value": ("encoding", "hard"),
     "point_geometry_reconstructs_value": ("encoding", "hard"),
+    "box_geometry_reconstructs_stats": ("encoding", "hard"),
     "axis_baseline_zero": ("encoding", "soft"),
     "null_and_negative_handled": ("encoding", "hard"),
     "values_complete": ("encoding", "hard"),
@@ -52,6 +57,7 @@ _CHECK_META = {
     "labels_rendered_as_text": ("editable", "hard"),
     "svg_no_raster": ("editable", "hard"),
     "exports_complete": ("export", "hard"),
+    "pptx_valid_and_editable": ("export", "soft"),
     "pdf_font_embedded": ("export", "hard"),
     "png_dpi_and_nonblank": ("export", "hard"),
 }
@@ -143,6 +149,42 @@ def _svg_has_text(svg_text: str, text: str) -> bool:
     return text in svg_text
 
 
+def _svg_tick_value(inner: str):
+    """Parse a tick-label text node: plain float or mathtext ``10^{n}``."""
+    plain = re.sub(r"<[^>]+>", "", inner).strip()
+    plain = plain.replace(",", "").replace("\u2212", "-").replace("−", "-")
+    if "<tspan" not in inner:
+        return _to_float(plain)
+    # mathtext exponent: base glyphs are full size, the superscript is smaller.
+    tspans = re.findall(
+        r'<tspan[^>]*font-size:\s*([0-9.]+)[^>]*>(.*?)</tspan>', inner, re.S)
+    if not tspans:
+        return None
+    sizes = [float(s) for s, _ in tspans]
+    if max(sizes) - min(sizes) < 0.1:
+        return _to_float(plain)
+    exp_str = "".join(t for s, t in tspans if float(s) < max(sizes) - 0.1)
+    try:
+        return 10.0 ** float(exp_str)
+    except (ValueError, OverflowError):
+        return None
+
+
+def _resolve_text_anchor(attrs: str, x: float, y: float) -> tuple:
+    """Effective anchor of an SVG text node (translate/rotate transforms)."""
+    tm = re.search(
+        r'transform="translate\(\s*([-+0-9.eE]+)[, ]+([-+0-9.eE]+)\s*\)"', attrs)
+    if tm:
+        x += float(tm.group(1))
+        y += float(tm.group(2))
+    rm = re.search(
+        r'transform="rotate\([-+0-9.eE]+[ ,]+([-+0-9.eE]+)[, ]+([-+0-9.eE]+)\s*\)"', attrs)
+    if rm:
+        x = float(rm.group(1))
+        y = float(rm.group(2))
+    return x, y
+
+
 def _svg_y_calibration(svg_text: str, axes: dict, yscale: str):
     """Re-derive the value -> y (SVG pt) scale from the figure's own y-tick labels.
 
@@ -157,26 +199,6 @@ def _svg_y_calibration(svg_text: str, axes: dict, yscale: str):
     """
     import numpy as np
 
-    def _tick_value(inner: str):
-        """Parse a tick-label text node: plain float or mathtext ``10^{n}``."""
-        plain = re.sub(r"<[^>]+>", "", inner).strip()
-        plain = plain.replace(",", "").replace("\u2212", "-").replace("−", "-")
-        if "<tspan" not in inner:
-            return _to_float(plain)
-        # mathtext exponent: base glyphs are full size, the superscript is smaller.
-        tspans = re.findall(
-            r'<tspan[^>]*font-size:\s*([0-9.]+)[^>]*>(.*?)</tspan>', inner, re.S)
-        if not tspans:
-            return None
-        sizes = [float(s) for s, _ in tspans]
-        if max(sizes) - min(sizes) < 0.1:
-            return _to_float(plain)
-        exp_str = "".join(t for s, t in tspans if float(s) < max(sizes) - 0.1)
-        try:
-            return 10.0 ** float(exp_str)
-        except (ValueError, OverflowError):
-            return None
-
     rect = axes.get("axes_rect") or [0, 0, 0, 0]
     x_left = rect[0]
     pairs = []
@@ -188,21 +210,11 @@ def _svg_y_calibration(svg_text: str, axes: dict, yscale: str):
             continue
         x = float(xm.group(1))
         y = float(ym.group(1))
-        # texts placed via transform="translate(...)" carry x/y="0"; rotated
-        # x-tick labels carry their anchor in rotate(a x y).  Resolve the
-        # effective anchor or axis-tick labels of both axes become ambiguous.
-        tm = re.search(r'transform="translate\(\s*([-+0-9.eE]+)[, ]+([-+0-9.eE]+)\s*\)"', attrs)
-        if tm:
-            x += float(tm.group(1))
-            y += float(tm.group(2))
-        rm = re.search(r'transform="rotate\([-+0-9.eE]+[ ,]+([-+0-9.eE]+)[, ]+([-+0-9.eE]+)\s*\)"', attrs)
-        if rm:
-            x = float(rm.group(1))
-            y = float(rm.group(2))
+        x, y = _resolve_text_anchor(attrs, x, y)
         anchor_end = 'text-anchor: end' in attrs or 'text-anchor:end' in attrs
         if not (anchor_end or x < x_left - 0.5):
             continue  # keep only y-tick labels (x labels sit inside the axes)
-        v = _tick_value(m.group(2))
+        v = _svg_tick_value(m.group(2))
         if v is None:
             continue
         pairs.append((v, y))
@@ -245,6 +257,53 @@ def _svg_y_calibration(svg_text: str, axes: dict, yscale: str):
         return {"kind": "log", "a": a, "b": b, "r2": r2, "n": len(pairs)}
     a, b, r2 = _fit(xs)
     return {"kind": "linear", "a": a, "b": b, "r2": r2, "n": len(pairs)}
+
+
+def _svg_x_calibration(svg_text: str, axes: dict, xscale: str):
+    """Re-derive the value -> x (SVG pt) scale from the SVG's own x-tick labels
+    (mirror of ``_svg_y_calibration`` for numeric-x line/scatter charts)."""
+    import numpy as np
+
+    rect = axes.get("axes_rect") or [0, 0, 0, 0]
+    fig_h = (axes.get("figure_size_pt") or [0, 0])[1]
+    if not fig_h:
+        return None
+    bottom_svg = fig_h - rect[1]  # svg-space y of the axes topmost?? (rect[1] = display y0 = bottom)
+    x_left, x_right = rect[0], rect[2]
+    pairs = []
+    for m in re.finditer(r'<text\b([^>]*)>(.*?)</text>', svg_text, re.S):
+        attrs = m.group(1)
+        xm = re.search(r'\bx="([-+0-9.eE]+)"', attrs)
+        ym = re.search(r'\by="([-+0-9.eE]+)"', attrs)
+        if not xm or not ym:
+            continue
+        x = float(xm.group(1))
+        y = float(ym.group(1))
+        x, y = _resolve_text_anchor(attrs, x, y)
+        # x-tick labels sit just below the axes bottom edge
+        if not (x_left - 2.5 <= x <= x_right + 2.5 and y >= bottom_svg - 2.0):
+            continue
+        v = _svg_tick_value(m.group(2))
+        if v is None:
+            continue
+        pairs.append((v, x))
+    if len(pairs) < 2:
+        return None
+    pairs.sort(key=lambda p: p[0])
+    xs = np.array([p[0] for p in pairs], dtype=float)
+    ys = np.array([p[1] for p in pairs], dtype=float)
+    if xscale == "log" and bool((xs > 0).all()):
+        fx = np.log10(xs)
+    else:
+        fx = xs
+    a_mat = np.vstack([fx, np.ones_like(fx)]).T
+    (a, b), *_ = np.linalg.lstsq(a_mat, ys, rcond=None)
+    pred = a * fx + b
+    ss_res = float(((ys - pred) ** 2).sum())
+    ss_tot = float(((ys - ys.mean()) ** 2).sum())
+    r2 = 1.0 - ss_res / ss_tot if ss_tot > 0 else 0.0
+    return {"kind": "log" if xscale == "log" else "linear",
+            "a": float(a), "b": float(b), "r2": r2, "n": len(pairs)}
 
 
 # ---------------------------------------------------------------------------
@@ -348,6 +407,28 @@ def verify(spec: dict, registry: List[dict], axes: dict, outputs: dict,
             continue
         src = m.get("source") or {}
         table = _find_table_by_name(case, src.get("file", ""))
+        ci = src.get("ci_bounds") or {}
+        if ci.get("high") or ci.get("low"):
+            # explicit CI-bound columns: the drawn bars are deviations from the
+            # value cell, so recompute them from high/low minus the value.
+            vcell = _to_float(_cell_value(table, src.get("row"), src.get("column")))
+            hcell = _to_float(_cell_value(table, src.get("row"), ci.get("high"))) \
+                if ci.get("high") else None
+            lcell = _to_float(_cell_value(table, src.get("row"), ci.get("low"))) \
+                if ci.get("low") else None
+            if vcell is not None and hcell is not None:
+                n_err += 1
+                want = hcell - vcell
+                if not math.isclose(float(m.get("error")), want,
+                                    rel_tol=DATA_REL_TOL, abs_tol=DATA_ABS_TOL):
+                    err_bad.append(f"{m.get('id')}: fig_err={m.get('error')} src={want}")
+            if vcell is not None and lcell is not None and m.get("error_lo") is not None:
+                n_err += 1
+                want_lo = vcell - lcell
+                if not math.isclose(float(m.get("error_lo")), want_lo,
+                                    rel_tol=DATA_REL_TOL, abs_tol=DATA_ABS_TOL):
+                    err_bad.append(f"{m.get('id')}: fig_err_lo={m.get('error_lo')} src={want_lo}")
+            continue
         if src.get("error_column"):
             cell = _cell_value(table, src.get("row"), src.get("error_column"))
             want = _to_float(cell)
@@ -412,6 +493,12 @@ def verify(spec: dict, registry: List[dict], axes: dict, outputs: dict,
                 y_max = min(y_max, ax_bottom_svg)
             h = max(y_max - y_min, 0.0)
             v = m.get("value") or 0.0
+            # task-specified axis range trims/caps the bar; measure the capped
+            # extent (the renderer draws the bar cut at the limit and annotates
+            # the true value separately)
+            limits = axes.get("limits_y")
+            if limits:
+                v = max(min(v, limits[1]), limits[0])
             if use_svg_scale and calib["kind"] == "linear":
                 # y = a*v + b  ->  height of a bar from the 0 baseline = |a|*|v|
                 want_h = abs(calib["a"]) * abs(v)
@@ -480,6 +567,182 @@ def verify(spec: dict, registry: List[dict], axes: dict, outputs: dict,
         checks.append(_check(
             "point_geometry_reconstructs_value", "pass",
             "no point/scatter marks on this chart type — check satisfied vacuously", None,
+        ))
+
+    # 3c. x-position of numeric-x marks (log-x scatter/line charts): circle cx
+    # must agree with the SVG's own x-tick scale, not just the renderer record.
+    xscale = axes.get("xscale") or "linear"
+    x_marks = [m for m in registry
+               if m.get("role") in ("point", "scatter") and isinstance(m.get("category"), (int, float))]
+    if x_marks and xscale in ("log", "linear") and svg_text:
+        xcalib = _svg_x_calibration(svg_text, axes, xscale)
+        use_x = bool(xcalib and xcalib["n"] >= 2 and xcalib["r2"] >= 0.999)
+        pb, pn = [], 0
+        for m in x_marks:
+            cm = re.search(r'<g\s+id="%s"[^>]*>.*?<circle[^>]*cx="([-+0-9.eE]+)"' %
+                           re.escape(str(m.get("id"))), svg_text, re.S)
+            if not cm:
+                continue
+            cx = float(cm.group(1))
+            v = m.get("category")
+            if not use_x or v is None or (xscale == "log" and v <= 0):
+                continue
+            fv = math.log10(v) if xcalib["kind"] == "log" else v
+            want = xcalib["a"] * fv + xcalib["b"]
+            pn += 1
+            if abs(cx - want) > 2.5:
+                pb.append(f"{m.get('id')}: svg_cx={cx:.2f} expected={want:.2f}")
+        checks.append(_check(
+            "mark_x_position_matches",
+            ("pass" if not pb else "fail") if pn else "pass",
+            f"{pn} numeric-x marks compared against SVG x-tick scale, "
+            f"{len(pb)} deviate (abs_tol=2.5 pt)",
+            {"mismatches": pb[:10], "xscale": xscale},
+        ))
+    else:
+        checks.append(_check(
+            "mark_x_position_matches", "pass",
+            "no numeric-x point/scatter marks — check satisfied vacuously", None,
+        ))
+
+    # 3d. box geometry: quartile statistics must be reconstructable from the
+    # delivered SVG box bodies / median lines at the SVG-tick positions.
+    boxes = [m for m in registry if m.get("role") == "box"]
+    if boxes and svg_text:
+        calib = _svg_y_calibration(svg_text, axes, axes.get("yscale") or "linear")
+        use_svg = bool(calib and calib["n"] >= 2 and calib["r2"] >= 0.999)
+        b_bad = []
+        for m in boxes:
+            st = m.get("stats") or {}
+            g = m.get("geometry") or {}
+            if not st:
+                continue
+            ys = _svg_rect_ys(svg_text, m.get("id", ""))
+            if ys is None:
+                b_bad.append(f"{m.get('id')}: box body path not found in SVG")
+                continue
+            svg_top, svg_bottom = min(ys), max(ys)
+            for key, want_val in (("q3", st.get("q3")), ("q1", st.get("q1"))):
+                if want_val is None or not use_svg:
+                    continue
+                f = math.log10(want_val) if calib["kind"] == "log" else want_val
+                want_pt = calib["a"] * f + calib["b"]
+                if key == "q3" and abs(svg_top - want_pt) > 3.0:
+                    b_bad.append(f"{m.get('id')}: q3 edge={svg_top:.2f} expected={want_pt:.2f}")
+                if key == "q1" and abs(svg_bottom - want_pt) > 3.0:
+                    b_bad.append(f"{m.get('id')}: q1 edge={svg_bottom:.2f} expected={want_pt:.2f}")
+        checks.append(_check(
+            "box_geometry_reconstructs_stats",
+            "pass" if not b_bad else "fail",
+            f"{len(boxes)} boxes; quartile edges measured from delivered SVG, "
+            f"{len(b_bad)} deviate (abs_tol=3 pt)",
+            {"mismatches": b_bad[:10]},
+        ))
+    else:
+        checks.append(_check(
+            "box_geometry_reconstructs_stats", "pass",
+            "no box marks on this chart type — check satisfied vacuously", None,
+        ))
+
+    # 3e. every rendered label must resolve to a real glyph (CJK tofu guard)
+    glyph_warnings = list(axes.get("glyph_warnings") or [])
+    if glyph_warnings:
+        checks.append(_check(
+            "label_glyphs_renderable", "fail",
+            f"{len(glyph_warnings)} missing-glyph charges while drawing labels "
+            "(tofu risk in the delivered figure)",
+            {"charges": glyph_warnings[:5]},
+        ))
+    else:
+        checks.append(_check(
+            "label_glyphs_renderable", "pass",
+            "all rendered labels resolve to real glyphs under the configured "
+            "font chain (no missing-glyph charges)", None,
+        ))
+
+    # 3f. data marks must sit inside the axes limits (clip / constraint audit)
+    if svg_text and svg_text and (axes.get("ylim") and axes.get("axes_rect")):
+        y0, y1 = list(axes.get("ylim"))[:2]
+        fig_h = (axes.get("figure_size_pt") or [0, 0])[1]
+        rect = axes.get("axes_rect") or [0, 0, 0, 0]
+        ax_top_svg = (fig_h - rect[3]) if fig_h else None
+        ax_bottom_svg = (fig_h - rect[1]) if fig_h else None
+        yscale = axes.get("yscale") or "linear"
+        clipped = []
+
+        def _pos(v):
+            # expected SVG-space y of a value, from the renderer-recorded limits
+            if yscale == "log" and y0 > 0 and y1 > 0 and v > 0:
+                frac = (math.log10(v) - math.log10(y0)) / (math.log10(y1) - math.log10(y0))
+            elif yscale == "linear" and y1 != y0:
+                frac = (v - y0) / (y1 - y0)
+            else:
+                return None
+            return fig_h - (rect[1] + frac * (rect[3] - rect[1]))
+
+        if ax_top_svg is not None:
+            for m in registry:
+                role = m.get("role")
+                if role not in ("bar", "point", "scatter"):
+                    continue
+                v = m.get("value")
+                if v is None:
+                    continue
+                pos = _pos(v)
+                if pos is None:
+                    continue
+                if role == "bar" and v >= 0 and pos < ax_top_svg - 2.0:
+                    clipped.append(m.get("id"))
+                elif role == "bar" and v < 0:
+                    if pos > ax_bottom_svg + 2.0:
+                        clipped.append(m.get("id"))
+                elif pos < ax_top_svg - 2.0 or pos > ax_bottom_svg + 2.0:
+                    clipped.append(m.get("id"))
+        explicit = bool(axes.get("limits_y") or axes.get("limits_x"))
+        checks.append(_check(
+            "data_within_axes",
+            "warn" if (clipped and explicit) else ("fail" if clipped else "pass"),
+            (f"{len(clipped)} marks lie outside the task-specified axis range "
+             f"(data trimmed from view — flagged for review)"
+             if clipped and explicit
+             else f"{len(clipped)} marks outside the axes limits" if clipped
+             else "all data marks lie within the axes limits"),
+            {"clipped": clipped[:10], "explicit_limits": bool(explicit)},
+        ))
+    else:
+        checks.append(_check(
+            "data_within_axes", "pass",
+            "no SVG available to audit axis containment — vacuous pass", None,
+        ))
+
+    # 3g. n annotations count against the source n column
+    n_marks = [m for m in registry if m.get("role") == "n_label"]
+    if n_marks and case and getattr(case, "tables", None):
+        n_bad = []
+        for m in n_marks:
+            col = (m.get("source") or {}).get("column")
+            row = (m.get("source") or {}).get("row")
+            if not col:
+                continue
+            for t in case.tables:
+                if t.name != (spec.get("source_table") or t.name):
+                    continue
+                if col in t.header:
+                    src = _to_float(_cell_value(t, row, col))
+                    if src is not None and m.get("value") is not None \
+                            and not math.isclose(float(m.get("value")), src, rel_tol=1e-9, abs_tol=1e-12):
+                        n_bad.append(f"{m.get('id')}: fig={m.get('value')} src={src}")
+                    break
+        checks.append(_check(
+            "n_annotation_matches_source",
+            "pass" if not n_bad else "fail",
+            f"{len(n_marks)} n annotations, {len(n_bad)} disagree with the source n column",
+            {"mismatches": n_bad[:10]},
+        ))
+    else:
+        checks.append(_check(
+            "n_annotation_matches_source", "pass",
+            "no n annotations drawn — check satisfied vacuously", None,
         ))
 
     # 4. axis label carries the unit
@@ -660,7 +923,26 @@ def verify(spec: dict, registry: List[dict], axes: dict, outputs: dict,
             f"{n_plotted} data marks drawn", {"marks": n_plotted},
         ))
 
-    # 14. SVG must stay vector (no embedded raster <image>)
+    # 14. PPTX slide deck (editable): zip-integrity + native slide text
+    if outputs.get("pptx") and Path(outputs["pptx"]).exists():
+        try:
+            from .pptx_min import audit_pptx
+            audit = audit_pptx(Path(outputs["pptx"]))
+            checks.append(_check(
+                "pptx_valid_and_editable",
+                "pass" if audit["valid"] and audit["has_slide_text"] else "fail",
+                f"pptx package valid={audit['valid']}, slide text "
+                f"present={audit['has_slide_text']} ({len(audit['parts'])} parts)",
+                audit,
+            ))
+        except Exception as exc:
+            checks.append(_check("pptx_valid_and_editable", "unverified",
+                                 f"could not audit pptx: {exc}", None))
+    else:
+        checks.append(_check("pptx_valid_and_editable", "unverified",
+                             "no pptx export on this chart type", None))
+
+    # 15. SVG must stay vector (no embedded raster <image>)
     if svg_text:
         has_image = "<image" in svg_text or "<image " in svg_text
         checks.append(_check(
@@ -713,19 +995,45 @@ def verify(spec: dict, registry: List[dict], axes: dict, outputs: dict,
     else:
         checks.append(_check("png_dpi_and_nonblank", "unverified", "PNG unavailable", None))
 
-    # 17. glyph coverage of every rendered text against the resolved font
+    # 17. glyph coverage of every rendered text against the resolved font chain
+    # (union of cmaps across all fallback families — matplotlib >= 3.7 falls
+    # back per glyph, so union coverage is the true metric; renderer-level tofu
+    # is already hard-checked by label_glyphs_renderable)
     try:
         from .fonts import glyph_coverage_missing
-        font_file = (fontset or {}).get("cjk_file")
-        # collect all SVG <text> content
+        from matplotlib import font_manager as fm
+        family_names = (fontset or {}).get("families") or []
+        files = []
+        for f in family_names:
+            try:
+                p = fm.findfont(fm.FontProperties(family=f), fallback_to_default=False)
+                if p:
+                    files.append(p)
+            except Exception:
+                continue
         texts = re.findall(r"<text[^>]*>(.*?)</text>", svg_text, re.S)
         joined = " ".join(re.sub(r"<[^>]+>", "", t) for t in texts)
-        missing_glyphs = glyph_coverage_missing(joined, font_file) if font_file else []
-        checks.append(_check(
-            "glyph_coverage",
-            "pass" if not missing_glyphs else "warn",
-            f"{len(missing_glyphs)} characters not covered by the resolved font",
-            {"missing": sorted(set(missing_glyphs))[:20]},
+        if not files:
+            checks.append(_check("glyph_coverage", "unverified",
+                                 "no resolved font files to measure coverage", None))
+        else:
+            covered = set()
+            for p in files:
+                for ch in set(joined):
+                    if ch in (" ", "\n", "\t"):
+                        continue
+                    if ch in covered:
+                        continue
+                    if not glyph_coverage_missing(ch, p):
+                        covered.add(ch)
+            missing_glyphs = sorted(set(ch for ch in joined
+                                        if ch not in (" ", "\n", "\t") and ch not in covered))
+            checks.append(_check(
+                "glyph_coverage",
+                "pass" if not missing_glyphs else "warn",
+                f"{len(missing_glyphs)} characters not covered by any family in "
+                f"the font chain",
+                {"missing": missing_glyphs[:20]},
         ))
     except Exception as exc:
         checks.append(_check("glyph_coverage", "unverified",

@@ -418,6 +418,41 @@ def test_in_cell_error_strings():
     return s
 
 
+def test_pptx_export_and_cjk():
+    case = {
+        "case_id": "SYN-pptxcjk-018", "synthetic_data": True,
+        "task_instruction": "绘制中文分组柱状图并交付可编辑演示文稿导出。",
+        "materials": [
+            {"filename": "d.csv",
+             "text": "组别,浓度 (μmol/L),SD\n对照组,1.24,0.11\n处理组,3.42,0.45\n"},
+        ],
+        "chart_type": "bar", "output_contract": _contract(),
+    }
+    s = _run("pptx_cjk", case)
+    assert s["checks_fail"] == 0, s["checks"]
+    assert s["checks"]["label_glyphs_renderable"] == "pass"
+    assert s["checks"]["pptx_valid_and_editable"] == "pass"
+    d = json.loads((OUT / "pptx_cjk" / "out" / "result.json").read_text())
+    assert any(str(v).endswith("figure.pptx") for v in (d.get("outputs") or {}).values()), d.get("outputs")
+    return s
+
+
+def test_y_range_constraint_clips_honestly():
+    case = {
+        "case_id": "SYN-yrng-019", "synthetic_data": True,
+        "task_instruction": "柱状图，y轴范围为0–100。",
+        "materials": [
+            {"filename": "d.csv", "text": "组,活性 (U/mg)\nA,45\nB,60\nC,150\n"},
+        ],
+        "chart_type": "bar", "output_contract": _contract(),
+    }
+    s = _run("y_range", case)
+    assert s["checks_fail"] == 0, s["checks"]
+    assert s["checks"]["data_within_axes"] == "warn"  # capped value flagged
+    assert s["checks"]["bar_geometry_reconstructs_value"] == "pass"
+    return s
+
+
 def test_stats_raw_replicates():
     case = {
         "case_id": "SYN-stats-016", "synthetic_data": True,
@@ -462,6 +497,7 @@ def main() -> int:
         test_checkpoint_classes_and_hard_gate, test_line_point_binding,
         test_edit_mode_roundtrip, test_pdf_table_material,
         test_stats_raw_replicates, test_in_cell_error_strings,
+        test_pptx_export_and_cjk, test_y_range_constraint_clips_honestly,
     ]
     results = []
     for t in tests:

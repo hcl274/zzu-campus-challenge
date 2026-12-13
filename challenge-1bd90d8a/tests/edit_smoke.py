@@ -42,6 +42,7 @@ SVG = (
 RECORD_KEYS = {
     "before_sha256", "after_sha256", "edits_applied", "untouched_verified",
     "untouched_count", "changed_paths", "renderer_used", "input_notes",
+    "preserved_fraction", "geometry_invariant", "unauthorized_changes",
 }
 
 

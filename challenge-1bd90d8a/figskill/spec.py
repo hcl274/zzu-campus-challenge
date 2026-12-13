@@ -257,17 +257,57 @@ def _match_error_column(table: Table, value_col: str) -> Tuple[Optional[str], Op
 
 
 def _series_errors(table: Table, value_col: str):
-    """(err_col, errors, errors_lo, error_type) for a value column.
+    """(err_col, errors, errors_lo, error_type, ci_cols) for a value column.
 
     Prefers an explicit SD/SEM/CI column; else parses uncertainty embedded in
-    the value cells themselves (``mean ± sd`` or ``median (Q1–Q3)``).
+    the value cells (``mean ± sd`` or ``median (Q1–Q3)``).  For explicit
+    low/high CI columns, errors are expressed as deviations and ``ci_cols``
+    carries the source column names so the verifier can recompute them.
     """
     err_col, err_type = _match_error_column(table, value_col)
     if err_col:
-        return (err_col, table.numeric_column(err_col), None, err_type)
+        return (err_col, table.numeric_column(err_col), None, err_type, None)
+    # explicit low/high boundary columns (CI / range) around the value column:
+    #   activ (IU/mg), activ CI_low, activ CI_high   (or Lower/Upper / 下限/上限)
+    if value_col in table.header:
+        i = table.header.index(value_col)
+        hdr = table.header
+        lower = upper = None
+        lo_name = hi_name = None
+        for lo_j, hi_j in ((i + 1, i + 2), (i + 2, i + 1)):
+            if lo_j >= len(hdr) or hi_j >= len(hdr):
+                continue
+            names = {str(hdr[lo_j]), str(hdr[hi_j])}
+            lo_hits = [n for n in names if any(t in n.lower()
+                       for t in ("low", "lower", "lb", "下限", "lower_ci", "ci_low", "95低"))]
+            hi_hits = [n for n in names if any(t in n.lower()
+                       for t in ("high", "upper", "ub", "上限", "upper_ci", "ci_high", "95高", "'high"))]
+            if lo_hits and hi_hits and names == set(lo_hits + hi_hits):
+                lower = table.numeric_column(hdr[lo_j]) if str(hdr[lo_j]) in lo_hits else None
+                upper = table.numeric_column(hdr[hi_j]) if str(hdr[hi_j]) in hi_hits else None
+                if lower is not None or upper is not None:
+                    lo_name = str(hdr[lo_j]) if lower is not None else None
+                    hi_name = str(hdr[hi_j]) if upper is not None else None
+                    break
+        if lower or upper:
+            means = table.numeric_column(value_col) or []
+            errs = []
+            errs_lo = []
+            for k, mm in enumerate(means):
+                u = float(upper[k]) if upper and k < len(upper) and upper[k] is not None else None
+                l = float(lower[k]) if lower and k < len(lower) and lower[k] is not None else None
+                if mm is None:
+                    errs.append(None)
+                    errs_lo.append(None)
+                    continue
+                errs.append(u - mm if u is not None else None)
+                errs_lo.append(mm - l if l is not None else None)
+            if any(e is not None for e in errs) or any(e is not None for e in errs_lo):
+                ci_cols = {"high": hi_name, "low": lo_name}
+                return (None, errs, errs_lo, "CI bounds (explicit columns)", ci_cols)
     ic = in_cell_errors(table, value_col)
     if ic is None:
-        return (None, None, None, None)
+        return (None, None, None, None, None)
     if ic["kind"] == "iqr":
         label = "median (Q1–Q3)"
     else:
@@ -277,7 +317,45 @@ def _series_errors(table: Table, value_col: str):
             label = "SEM (in-cell)"
         elif "sd" in head_low or "s.d" in head_low:
             label = "SD (in-cell)"
-    return (None, ic["errors"], ic["errors_lo"], label)
+    return (None, ic["errors"], ic["errors_lo"], label, None)
+
+
+def _parse_axis_ranges(task_text: str) -> dict:
+    """Parse explicit axis-range constraints from the task text.
+
+    Recognises narrow formulations only, to avoid mistaking prose numbers for
+    limits:  ``y轴范围为0–100`` / ``y 轴 0~100`` / ``x axis 1e-3 to 10`` /
+    ``ylim(0, 1)``.  Returns ``{"x": [lo, hi], "y": [lo, hi]}`` (absent keys
+    mean no constraint).
+    """
+    out: dict = {}
+    if not task_text:
+        return out
+    num = r"[-+]?\d+(?:[,.]\d+)?(?:[eE][-+]?\d+)?"
+    for axis, tag in (("y", ("y轴", "纵轴", "ylim", "y-axis", "y axis")),
+                      ("x", ("x轴", "横轴", "xlim", "x-axis", "x axis"))):
+        for t in tag:
+            # 范围/取值范围 followed by a-b, or 'to' with plain lim text
+            bounds = (
+                rf"\s*[\(\[（]?({num})\s*(?:[,~～至到\-–—]|to)\s*({num})\s*[\)\]）]?"
+            )
+            pat = re.compile(
+                rf"{re.escape(t)}[^0-9。；;，,\n]{{0,14}}?"
+                rf"(?:范围|取值范围|为|在|to|[:=])?" + bounds
+                + rf"|\b{re.escape(t)}\s*[\(\[（]?({num})\s*,\s*({num})\s*[\)\]）]?"
+            )
+            m = pat.search(str(task_text))
+            if m:
+                lo = m.group(1) if m.group(1) is not None else m.group(3)
+                hi = m.group(2) if m.group(2) is not None else m.group(4)
+                try:
+                    flo, fhi = float(lo), float(hi)
+                except (TypeError, ValueError):
+                    continue
+                if flo != fhi:
+                    out[axis] = [min(flo, fhi), max(flo, fhi)]
+                    break
+    return out
 
 
 def _find_n_column(table: Table) -> Optional[str]:
@@ -361,7 +439,7 @@ def build_spec(case: Case, table: Optional[Table] = None) -> dict:
         # group column for wide layout is the x category itself
         spec["layout"] = "wide"
         for col in series_cols:
-            err_col, errs, errs_lo, err_type = _series_errors(table, col)
+            err_col, errs, errs_lo, err_type, ci_cols = _series_errors(table, col)
             label, unit = parse_unit_from_label(col)
             spec["series"].append({
                 "name": label or col,
@@ -374,6 +452,7 @@ def build_spec(case: Case, table: Optional[Table] = None) -> dict:
                 "error_type": err_type,
                 "errors": errs,
                 "errors_lo": errs_lo,
+                "ci_bounds": ci_cols,
                 "source_file": table.name,
                 "source_column": col,
                 "source_rows": list(range(table.n_rows())),
@@ -389,7 +468,7 @@ def build_spec(case: Case, table: Optional[Table] = None) -> dict:
         xvals = [str(v) if v is not None else "" for v in table.column(x_col)]
         yvals = table.numeric_column(y_col)
         label, unit = parse_unit_from_label(y_col)
-        err_col, errvals, errvals_lo, err_type = _series_errors(table, y_col)
+        err_col, errvals, errvals_lo, err_type, ci_cols = _series_errors(table, y_col)
 
         if group_col:
             groups = []
@@ -421,6 +500,7 @@ def build_spec(case: Case, table: Optional[Table] = None) -> dict:
                     "error_type": err_type,
                     "errors": [errvals[i] for i in idxs] if errvals else None,
                     "errors_lo": [errvals_lo[i] for i in idxs] if errvals_lo else None,
+                    "ci_bounds": ci_cols,
                     "source_file": table.name,
                     "source_column": y_col,
                     "source_rows": idxs,
@@ -453,6 +533,7 @@ def build_spec(case: Case, table: Optional[Table] = None) -> dict:
                 "error_type": err_type,
                 "errors": errvals,
                 "errors_lo": errvals_lo,
+                "ci_bounds": ci_cols,
                 "source_file": table.name,
                 "source_column": y_col,
                 "source_rows": list(range(table.n_rows())),
@@ -494,5 +575,14 @@ def build_spec(case: Case, table: Optional[Table] = None) -> dict:
                 xspec = dict(xspec)
                 xspec["scale"] = "log"
                 spec["x"] = xspec
+
+    # explicit axis-range constraints from the task text (e.g. "y轴范围为0–1")
+    ranges = _parse_axis_ranges(case.task or "")
+    if ranges.get("y"):
+        spec["y"]["limits"] = ranges["y"]
+    if ranges.get("x") and spec.get("x"):
+        xspec = dict(spec["x"])
+        xspec["limits"] = ranges["x"]
+        spec["x"] = xspec
 
     return spec

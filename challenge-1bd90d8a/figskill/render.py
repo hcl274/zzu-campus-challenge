@@ -18,7 +18,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from .fonts import FontSet, setup_fonts
+from .fonts import FontSet, missing_glyph_probe, setup_fonts
 
 DEFAULT_COLORS = [
     "#3B6EA5", "#D95F02", "#7570B3", "#1B9E77",
@@ -216,6 +216,8 @@ def render(spec: dict, out_dir: Path, style_dir: Optional[Path] = None,
     # x log scale (line/scatter charts of decades-spanning concentrations)
     if xspec.get("scale") == "log" and chart_type in ("line", "scatter"):
         ax.set_xscale("log")
+    if xspec.get("limits") and chart_type in ("line", "scatter"):
+        ax.set_xlim(*xspec["limits"])
 
     # axis labels
     if xspec.get("label"):
@@ -228,6 +230,23 @@ def render(spec: dict, out_dir: Path, style_dir: Optional[Path] = None,
         ax.set_ylabel(str(ylabel))
     if yspec.get("scale") == "log":
         ax.set_yscale("log")
+    if yspec.get("limits"):
+        ax.set_ylim(*yspec["limits"])
+        # bars trimmed by an explicit range still carry their true value: the
+        # capped bar is annotated at the limit so no number is silently lost
+        if chart_type == "bar" and yspec.get("scale") != "log":
+            n_series = max(len(series), 1)
+            total_w = 0.8
+            w = total_w / n_series
+            for si, s in enumerate(series):
+                for ci, v in enumerate(s.get("values") or []):
+                    if v is None or v <= yspec["limits"][1]:
+                        continue
+                    xpos = ci - total_w / 2 + w / 2 + si * w if n_series > 1 else ci
+                    ax.text(xpos, yspec["limits"][1],
+                            f"{float(v):g}", ha="center", va="bottom",
+                            fontsize=style["tick_size"] * 0.8, color="#b00020",
+                            gid=f"capped-{s.get('name','')}-{ci}")
     if spec.get("title"):
         ax.set_title(str(spec["title"]))
 
@@ -258,6 +277,19 @@ def render(spec: dict, out_dir: Path, style_dir: Optional[Path] = None,
     # (point/scatter/heatcell primitives are synthesized into the SVG from
     # these values; stale pre-layout transforms produced garbage positions).
     _refresh_mark_geometry(ax, registry, categories)
+
+    # glyph probe: every rendered label must resolve to a real glyph under the
+    # configured font fallback chain (matplotlib >= 3.7 warns per character
+    # when *no* family covers it — that is the tofu case we must never ship).
+    glyph_warnings: list = []
+    try:
+        from matplotlib.text import Text
+        all_text = "".join(
+            t.get_text() or "" for t in fig.findobj(Text) if t.get_text()
+        )
+        glyph_warnings = missing_glyph_probe(all_text)
+    except Exception:
+        pass
 
     # record the data limits and axes rect used, for the verifier
     xlim = list(ax.get_xlim())
@@ -299,10 +331,14 @@ def render(spec: dict, out_dir: Path, style_dir: Optional[Path] = None,
         "axes": {
             "xlim": xlim,
             "ylim": ylim,
+            "xscale": xspec.get("scale", "linear"),
             "axes_rect": axes_rect,
             "xlabel": xspec.get("label"),
             "ylabel": ylabel,
             "yscale": yspec.get("scale", "linear"),
+            "limits_y": yspec.get("limits"),
+            "limits_x": xspec.get("limits"),
+            "glyph_warnings": glyph_warnings,
             "categories": categories,
             "figure_size_pt": [fig_width_pt, fig_height_pt],
             "dpi": float(fig.dpi),
@@ -374,7 +410,8 @@ def _render_bars(ax, spec, series, categories, style, registry) -> None:
                 "value": v, "error": e, "error_lo": e_lo if (errs_lo and e_lo is not None) else None,
                 "error_type": s.get("error_type"),
                 "source": {"file": s.get("source_file"), "row": (s.get("source_rows") or [ci])[ci] if (s.get("source_rows") or [ci]) and ci < len(s.get("source_rows") or [ci]) else ci,
-                           "column": s.get("source_column"), "error_column": s.get("error_source_column")},
+                           "column": s.get("source_column"), "error_column": s.get("error_source_column"),
+                           "ci_bounds": s.get("ci_bounds")},
                 "geometry": {"x0": _disp(ax, xpos - w * 0.46, base)[0], "y0": _disp(ax, xpos - w * 0.46, base)[1],
                              "x1": _disp(ax, xpos + w * 0.46, v)[0], "y1": _disp(ax, xpos + w * 0.46, v)[1]},
             })
@@ -490,6 +527,28 @@ def _render_box(ax, spec, series, categories, style, registry) -> None:
         patch.set_gid(f"box-{i}")
     for i, med in enumerate(bp["medians"]):
         med.set_gid(f"box-{i}-median")
+    # compute the quartile stats ourselves (identical to matplotlib's defaults:
+    # np.percentile linear interpolation, whiskers snapped to the outermost
+    # datum still inside 1.5 IQR), so the geometry audit has known numbers.
+    for si, s in enumerate(series):
+        vals_ok = [v for v in (s.get("values") or []) if v is not None]
+        if not vals_ok:
+            continue
+        import numpy as _np
+        q1 = float(_np.percentile(vals_ok, 25))
+        med = float(_np.percentile(vals_ok, 50))
+        q3 = float(_np.percentile(vals_ok, 75))
+        iqr = q3 - q1
+        lo_cut, hi_cut = q1 - 1.5 * iqr, q3 + 1.5 * iqr
+        wlo = min((v for v in vals_ok if v >= lo_cut), default=q1)
+        whi = max((v for v in vals_ok if v <= hi_cut), default=q3)
+        registry.append({
+            "id": f"box-{si}", "role": "box", "series": s.get("name"),
+            "stats": {"q1": q1, "median": med, "q3": q3,
+                      "whisker_lo": wlo, "whisker_hi": whi, "n": len(vals_ok)},
+            "source": {"file": s.get("source_file"),
+                       "column": s.get("source_column")},
+        })
     for si, s in enumerate(series):
         vals = [v for v in (s.get("values") or []) if v is not None]
         for pi, v in enumerate(vals):
@@ -499,6 +558,33 @@ def _render_box(ax, spec, series, categories, style, registry) -> None:
                 "source": {"file": s.get("source_file"), "row": (s.get("source_rows") or [pi])[pi] if s.get("source_rows") and pi < len(s.get("source_rows")) else pi,
                            "column": s.get("source_column")},
             })
+
+
+def _refresh_box_geometry(ax, registry, category_count: int) -> None:
+    """After draw(), record each box's data->display positions so the verifier
+    can reconstruct the quartile statistics from the delivered SVG."""
+    try:
+        trans = ax.transData
+    except Exception:
+        return
+    n = category_count or 1
+    for m in registry:
+        if m.get("role") != "box" or not isinstance(m.get("stats"), dict):
+            continue
+        st = m["stats"]
+        idx = int(str(m.get("id", "box-0-")).split("-", 2)[1] or 0)
+        x = idx + 1.0 if n else 0.0
+        try:
+            g = {}
+            for key, v in (("y_q1", st["q1"]), ("y_median", st["median"]),
+                           ("y_q3", st["q3"]), ("y_wlo", st["whisker_lo"]),
+                           ("y_whi", st["whisker_hi"])):
+                g[key] = [float(trans.transform((x, v))[0]),
+                          float(trans.transform((x, v))[1])]
+            g["x_center"] = float(trans.transform((x, 0.0))[0])
+            m["geometry"] = g
+        except Exception:
+            continue
 
 
 def _render_heatmap(ax, spec, series, categories, style, registry) -> None:
@@ -559,3 +645,9 @@ def _draw_n(ax, spec, categories, style, registry) -> None:
         t = ax.text(i, ypos, f"n={int(n)}", ha="center", va="top",
                     fontsize=style["tick_size"] * 0.9, color="#555555")
         t.set_gid(f"n-{i}")
+        col = nspec.get("column")
+        registry.append({
+            "id": f"n-{i}", "role": "n_label", "value": float(int(n)),
+            "category": str(categories[i]) if i < len(categories) else None,
+            "source": {"column": col, "row": i},
+        })

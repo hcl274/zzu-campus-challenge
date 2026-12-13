@@ -63,7 +63,7 @@ correct figure.
 - [ ] Legend does not overlap data; panels align.
 - [ ] CJK and special glyphs (µ, ±, ×, °) render without missing-glyph boxes.
 
-## The 21 automated checks
+## The 27 automated checks
 
 | check | class | severity | what it verifies |
 |---|---|---|---|
@@ -79,6 +79,12 @@ correct figure.
 | null_and_negative_handled | encoding | hard | nulls isolated explicitly, negatives retained |
 | values_complete | encoding | hard | plotted + isolated == every source cell |
 | marks_present | encoding | hard | chart task drew data marks; source-less task fails instead of an empty figure |
+| label_glyphs_renderable | labels | hard | every rendered label resolves to a real glyph under the CJK font chain |
+| mark_x_position_matches | spatial | hard | numeric-x point/scatter mark cx vs the SVG's own x-tick scale (log included) |
+| box_geometry_reconstructs_stats | encoding | hard | box quartile edges measured from the delivered SVG vs per-box stats |
+| data_within_axes | spatial | soft | task axis ranges honoured; trimmed/capped marks flagged (cap annotated with the true value) |
+| n_annotation_matches_source | labels | soft | n annotations against the source n column |
+| pptx_valid_and_editable | export | soft | PPTX zip integrity + native slide text (16:9, editable table + SVG part) |
 | axis_unit_present | labels | hard | unit carried into the axis label |
 | legend_series_correspond | labels | soft | legend entries match plotted series |
 | significance_source_valid | labels | hard | brackets grounded in real category labels |

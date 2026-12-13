@@ -123,3 +123,29 @@
   迭代剥前缀 + `set_palette` 调色板操作）。
 - 三轮回均以 `checks=20p/0f` 收尾（clin 除 1 项诚实 unverified），回归测试 17/17，
   `tools/compare_gain.py` 证据随代码同版本再生。
+
+## 第五轮调研（2026-12-13）：新对手仓库与借鉴记录
+
+问题源线索：官方题面尾部「组织方具体输入修订」给出工作单代号 source_value_chart、
+figure03（与孪生题 challenge-38e0cc33 同句）。全网公开渠道未能确认 figure03 具体论文
+（多个仓库明文「编号不透露科学内容」，不凭记忆预设）。
+
+本轮新增调研仓库（12-11 后更新）与吸收范围（仅通用设计思想，全部独立重实现）：
+
+| 仓库 | 思想 | 本作品实现 |
+|---|---|---|
+| kilo-409/scifig-skills | 轴范围裁剪审计（clip-path 裁柱仍反读成功） | data_within_axes 检查：任务「y轴范围为a–b」照办，被裁图元画到上限并在柱顶标注真实值，整合进 27 项审计 |
+| zgongzhang674-dotcom/source-linked-scientific-figures-skill (MIT) | 箱体/热图格几何按 1e-10 容差重建 | box_geometry_reconstructs_stats：Q1/Q3 边缘从交付 SVG 实测回对统计量 |
+| yourhoneypomelo-cell/buct-source-value-charts-skill (MIT) | 对数空间坐标回读；编辑局部性审计 preserved_fraction；16:9 PPTX 导出 | mark_x_position_matches（log-x 点回读 SVG x 刻度）；编辑模式新增 geometry_invariant（改动元素坐标/path 字节级不变）+ preserved_fraction；figskill/pptx_min.py 手写 OOXML（无第三方依赖），16:9、原生数据表、内嵌 SVG 部件 |
+| asdggjskd/bohrium-source-value-chart-skill | SVG title/desc/metadata 保值 | 由 geometry_invariant + untouched_verified 双重覆盖（未改动元素字节级校验） |
+| wxbde/scientific-figure-authoring | RUBRIC_MAPPING 评分点证据映射 | 沿用本作品 checklist.md 六考点→检查项映射（原有机制，未借鉴） |
+
+未吸收/暂不实现（防过拟合，如实记录）：
+- figure03 论文定位：官方未公开，不猜测学科来源；材料到齐时按「PDF 复原+表格绑定」通用链路处理；
+- 森林图、双 y 轴：单工作单范围外，未实现；
+- OCR/图像曲线数字化：题型未见图像提取任务，保留诚实降级路径；
+- 遮挡检测用 fontTools OBB+SAT：评估环境无 fontTools；现有旋转+间距启发式保留。
+
+CJK 字体策略（环境实测）：评估镜像 matplotlib 只注册 Noto CJK TTC 的 JP 面，
+纯 GB 字体（Droid Sans Fallback、AR PL UMing CN、SungtiL GB、KaitiM GB）优先排序 + 
+sans-serif 列表逐字形回退 + 缺失字形零告警探测（label_glyphs_renderable 硬门）。

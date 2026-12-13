@@ -5,7 +5,7 @@ description: >-
   tables (CSV/TSV/XLSX/JSON/PDF tables) or reported values, and every visual
   mark must be traceable back to its source row and column. Produces an
   editable SVG with data-* source bindings, PNG/PDF exports, an
-  element-to-cell mapping, and a deterministic 21-check consistency audit
+  element-to-cell mapping, and a deterministic 27-check consistency audit
   grouped into six classes (scientific entities, spatial relations, data
   encoding, legend/labels, editable source, export formats) with a hard-fail
   status gate. Handles SD/SE/CI error bars, significance brackets, units, CJK
@@ -138,7 +138,7 @@ continues from the notes and says so instead of inventing numbers.
 
 ## What the audit checks
 
-`checks.json` reports 21 checks, each labelled with one of the six
+`checks.json` reports 27 checks, each labelled with one of the six
 challenge checkpoint classes (`entity|spatial|encoding|labels|editable|export`)
 and a severity (`hard|soft`). A hard fail gates `status` to `incomplete`;
 soft findings (layout heuristics) never block a correct figure.
@@ -151,10 +151,19 @@ roll-up — and `missing_information`/`uncertainty`/`exceptions`:
   SVG-tick scale, baseline zero, null/negative handling, completeness
   denominator (plotted + explicitly isolated = every source cell), and
   `marks_present` (a chart task that recovered no data refuses to pass rather
-  than delivering an empty figure). Value cells may carry their own
+  than delivering an empty figure), `label_glyphs_renderable` (every rendered
+  label resolves to a real glyph under the CJK font chain — no tofu),
+  `mark_x_position_matches` (log-x scatter/line points checked against the
+  SVG's own x ticks), `box_geometry_reconstructs_stats` (quartile edges
+  measured from the delivered SVG), `data_within_axes` (explicit task axis
+  ranges are honoured and trimmed/capped marks are flagged), and
+  `n_annotation_matches_source` (n labels against the source n column). Value cells may carry their own
   uncertainty — ``10.42 ± 11.07``, ``0.71 (0.25–1.29)`` (Median Q1–Q3, drawn
-  as asymmetric error bars), ``3.42 × 10^5`` — and every matched cell is
-  verified against the source text.
+  as asymmetric error bars), ``3.42 × 10^5``, and explicit CI low/high column
+  pairs become asymmetric bounds — and every matched cell is verified against
+  the source text.  Exports include an editable 16:9 PPTX slide deck
+  (hand-written OOXML: title + figure + native table + embedded SVG part for
+  vector re-import), audited for zip integrity and slide text.
 - **labels**: axis unit, legend-series correspondence, significance grounding
   against real category labels, statistics honesty (`statistics_reported`).
 - **entity**: per-glyph font coverage of every rendered text.

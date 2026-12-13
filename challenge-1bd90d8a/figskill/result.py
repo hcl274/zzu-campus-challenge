@@ -244,7 +244,7 @@ def build_result(case, spec: dict, render_out: dict, checks: List[dict],
 
     result = _mirror_contract(case, {
         "editable_source": "figure.svg — editable <text>, layered <g>, data-* source binding",
-        "exports": "figure.png (300 dpi) + figure.pdf (font-embedded vector)",
+        "exports": "figure.png (300 dpi) + figure.pdf (vector, font-embedded) + figure.pptx (editable slide: native table + SVG part)",
         "provenance_and_changes": f"{mapping_csv.name} (element -> row/column) + checks.json",
         "primary": "figure.svg",
     }, checks, mapping_csv.name, status, warnings)
@@ -259,7 +259,7 @@ def build_result(case, spec: dict, render_out: dict, checks: List[dict],
         "case_status": "complete" if n_fail == 0 else ("incomplete" if case.tables else "failed"),
         "artifact": {
             "editable_source": "figure.svg",
-            "exports": ["figure.png", "figure.pdf"],
+            "exports": ["figure.png", "figure.pdf", "figure.pptx"],
             "preview": "figure.png",
         },
         "outputs": {k: Path(v).name for k, v in outputs.items()},

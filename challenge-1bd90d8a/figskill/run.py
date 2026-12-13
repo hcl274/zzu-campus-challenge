@@ -100,6 +100,41 @@ def run_pipeline(case_path: str, work_dir: str, out_dir: str,
         Path(render_out["outputs"]["svg"]), render_out["marks"], spec, render_out["axes"]
     )
 
+    # editable slide deck (hand-written OOXML: title + figure + native table +
+    # embeddable SVG part), byte-deterministic for the same inputs
+    pptx_path = None
+    try:
+        from .pptx_min import build_pptx
+        rows = []
+        cats = (spec.get("x") or {}).get("categories") or []
+        series = spec.get("series") or []
+        header = [(spec.get("x") or {}).get("label") or "category"] + [
+            str(s.get("name") or "") for s in series]
+        for ci, cat in enumerate(cats):
+            row = [str(cat)]
+            for s in series:
+                vals = s.get("values") or []
+                v = vals[ci] if ci < len(vals) else None
+                errs = s.get("errors") or []
+                e = errs[ci] if ci < len(errs) else None
+                if v is None:
+                    row.append("—")
+                else:
+                    row.append((f"{float(v):g} ± {abs(float(e)):g}"
+                                if e is not None else f"{float(v):g}"))
+            rows.append(row)
+        title = str(spec.get("title") or (case.task or case.case_id)[:60])
+        caption = f"生成于 {case.case_id}；数值来自源表，图元与源行列的映射见 mapping.csv。"
+        pptx_path = build_pptx(
+            out / "figure.pptx", title, caption,
+            png_path=Path(render_out["outputs"]["png"]),
+            svg_path=Path(render_out["outputs"]["svg"]),
+            table={"header": header, "rows": rows} if rows else None,
+        )
+        render_out["outputs"]["pptx"] = str(pptx_path)
+    except Exception as exc:  # deck is a bonus deliverable; figure pipeline must not die
+        case.warnings.append(f"pptx export failed: {exc}")
+
     checks = verify(spec, render_out["marks"], render_out["axes"],
                     render_out["outputs"], case, case.warnings,
                     fontset=render_out.get("fontset"))

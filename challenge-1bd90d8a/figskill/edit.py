@@ -408,14 +408,41 @@ def apply_edits(svg_text, spec, out_dir):
         else:
             edits_applied.append(_entry(op, "", [], "unknown_op"))
     changed_paths, after_bytes = [], bytearray()
+    _, orig_root = _parse_svg(svg_text)
+    pre_paths = _build_paths(orig_root)
+    orig_elems = {pre_paths.get(e): canonical_element_bytes(e)
+                  for e in orig_root.iter() if pre_paths.get(e)}
+    changed_elements = []
     for elem in order:
         piece = canonical_element_bytes(elem)
         after_bytes.extend(piece)
-        if before.get(paths[elem]) != _sha256(piece):
-            changed_paths.append(paths[elem])
+        path = paths[elem]
+        if before.get(path) != _sha256(piece):
+            changed_paths.append(path)
+            changed_elements.append((path, piece))
     changed_paths = sorted(set(changed_paths))
     untouched_verified = bool(set(changed_paths) <= target_paths)
     untouched_count = len(before) - len(changed_paths)
+
+    # source-preserving edit proof: on every CHANGED element the geometry must
+    # stay byte-for-byte identical (only text content or style/fill/font-size
+    # may change).  Any drift of coordinates/paths is an unauthorized change.
+    geom_attrs = ("d", "x", "x1", "x2", "y", "y1", "y2", "cx", "cy", "r", "rx",
+                  "ry", "width", "height", "points", "viewBox", "transform",
+                  "pathLength", "matrix", "gradientTransform")
+    _attr_re = re.compile(r'([A-Za-z_:][\w:.-]*)\s*=\s*(".*?"|\'.*?\')', re.S)
+    geom_drift = []
+    for path, new_piece in changed_elements:
+        old_piece = orig_elems.get(path)
+        if old_piece is None:
+            geom_drift.append(f"{path}: old element not recoverable")
+            continue
+        new_attrs = dict(_attr_re.findall(new_piece.decode("utf-8", "replace")))
+        old_attrs = dict(_attr_re.findall(old_piece.decode("utf-8", "replace")))
+        for a in geom_attrs:
+            if new_attrs.get(a) != old_attrs.get(a):
+                geom_drift.append(f"{path}: attribute '{a}' changed")
+    preserved_fraction = round((len(before) - len(changed_paths)) / max(len(before), 1), 6)
     body = ET.tostring(root, encoding="unicode")
     edited = prolog + body
     if svg_text.endswith("\n") and not edited.endswith("\n"):
@@ -427,6 +454,9 @@ def apply_edits(svg_text, spec, out_dir):
         "before_sha256": before_sha256, "after_sha256": _sha256(bytes(after_bytes)),
         "edits_applied": edits_applied, "untouched_verified": untouched_verified,
         "untouched_count": untouched_count, "changed_paths": changed_paths,
+        "preserved_fraction": preserved_fraction,
+        "geometry_invariant": not geom_drift,
+        "unauthorized_changes": geom_drift[:20],
         "renderer_used": "none", "input_notes": notes,
     }
     _render_preview(edited, svg_path, out_dir, record)

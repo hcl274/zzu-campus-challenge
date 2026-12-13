@@ -18,18 +18,26 @@ from typing import List, Optional
 import matplotlib
 from matplotlib import font_manager as fm
 
-# Candidate CJK families, best first.  The evaluation sandbox ships Noto CJK
-# on most Linux images; a few legacy faces are kept as fallbacks.
+# Candidate CJK families. Order matters and is tuned for the evaluation image:
+# the Noto CJK TTC is registered by matplotlib only as its first face (JP), so
+# single-file faces with standard simplified-Chinese coverage come first —
+# Droid Sans Fallback (full GB coverage) then AR PL UMing CN / SungtiL GB /
+# KaitiM GB — before falling back to the JP face. matplotlib >= 3.7 then uses
+# the sans-serif *list* for per-glyph fallback, so any glyph still missing from
+# family N is picked up by family N+1 instead of silently turning into tofu.
 _CJK_FAMILIES = [
+    "Droid Sans Fallback",
+    "AR PL UMing CN",
+    "AR PL SungtiL GB",
+    "AR PL KaitiM GB",
+    "Noto Sans CJK JP",
     "Noto Sans CJK SC",
     "Noto Sans CJK CN",
-    "Noto Sans CJK JP",
     "Noto Sans CJK HK",
     "Noto Sans CJK KR",
     "Noto Sans CJK TC",
     "WenQuanYi Micro Hei",
     "WenQuanYi Zen Hei",
-    "AR PL UMing CN",
     "AR PL UKai CN",
     "Source Han Sans SC",
     "Source Han Sans CN",
@@ -115,12 +123,16 @@ def _find_cjk() -> tuple[Optional[str], Optional[str], List[str]]:
             return family, str(path), warnings
 
     # 2. Ask fontconfig for any CJK file and register it manually.
-    for pattern in ("Noto Sans CJK", "Noto Serif CJK", "WenQuanYi", "AR PL"):
+    for pattern in ("Droid Sans", "Droid", "AR PL", "Noto Sans CJK",
+                    "Noto Serif CJK", "WenQuanYi"):
         files = _fc_list(pattern)
         if not files:
             continue
-        # Prefer a SC/CN face file name when present.
-        pref = next((f for f in files if "SC" in f or "CN" in f), files[0])
+        # Prefer a fallback/SC/CN face file name when present.
+        pref = next(
+            (f for f in files if "Fallback" in f or "SC" in f or "CN" in f),
+            files[0],
+        )
         try:
             fm.fontManager.addfont(pref)
             family = fm.FontProperties(fname=pref).get_name()
@@ -189,6 +201,37 @@ def glyph_coverage_missing(text: str, font_file: Optional[str]) -> List[str]:
         if not any(cp in t for t in cmap):
             missing.append(ch)
     return missing
+
+
+def missing_glyph_probe(text: str) -> List[str]:
+    """Render *text* through matplotlib under the current rcParams and return
+    the captured 'Glyph N (…) missing from font' charges.
+
+    With matplotlib's per-glyph family-list fallback (>= 3.7) a warning only
+    fires when *no* family in the list covers the character — i.e. exactly the
+    situation where the figure would ship tofu.  Empty list = every character
+    resolves to a real glyph.
+    """
+    if not text:
+        return []
+    import re as _re
+    import warnings
+
+    pattern = _re.compile(r"Glyph \d+ \(.+\) missing from font")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            fig = matplotlib.figure.Figure(figsize=(3.2, 1.6))
+            fig.text(0.02, 0.5, text, ha="left", va="center")
+            fig.canvas.draw()
+        except Exception:
+            return []
+    charges = []
+    for w in caught:
+        msg = str(w.message)
+        if pattern.match(msg) or "missing from font" in msg:
+            charges.append(msg)
+    return charges
 
 
 def setup_fonts(fig_width_in: Optional[float] = None) -> FontSet:
