@@ -1,0 +1,12 @@
+NF-κB signaling (canonical pathway description, test material).
+
+TNF-α binds TNFR1. The receptor is activated by TNF-α, which triggers receptor
+trimerization. TNFR1 recruits and activates the IKK complex. The IKK complex
+phosphorylates IκBα at serines 32 and 36. SCF-βTrCP, an E3 ubiquitin ligase,
+ubiquitinates phosphorylated IκBα. The proteasome degrades IκBα, which
+terminates its inhibition of NF-κB. In resting cells, IκBα inhibits NF-κB by
+retaining it in the cytosol. Loss of IκBα releases NF-κB. Free NF-κB (p50/p65)
+translocates to the nucleus. In the nucleus, NF-κB activates transcription of
+IL-6. NF-κB also activates the TNF gene. IL-6 mRNA increased 2.5-fold upon
+TNF-α stimulation. NF-κB induces transcription of IκBα. The newly synthesized
+IκBα inhibits NF-κB, completing a negative feedback loop.
