@@ -1,0 +1,10 @@
+PI3K/AKT/mTOR signaling (canonical pathway description, test material).
+
+Insulin activates the insulin receptor INSR, which phosphorylates the adaptor
+IRS1. PI3K is recruited to the activated receptor. PI3K converts PIP2 to PIP3
+at the plasma membrane. Membrane-recruited PDK1 phosphorylates AKT at Thr308.
+mTORC2 phosphorylates AKT at Ser473. PTEN dephosphorylates PIP3, limiting the
+pathway. FOXO is inhibited by AKT-mediated phosphorylation. AKT activates
+mTORC1, and mTORC1 activates S6K. S6K phosphorylates IRS1 at Ser636/639, which
+inhibits IRS1 activity and closes a negative feedback loop. Insulin treatment
+produced a 3.2-fold increase in AKT phosphorylation.
