@@ -1,0 +1,139 @@
+{
+  "total_minutes": 15.0,
+  "qa_included": true,
+  "qa_minutes": 3.0,
+  "content_budget_seconds": 720.0,
+  "estimated_content_seconds": 362.1,
+  "over_budget": false,
+  "overtime_plan": {
+    "strategy": "keep must slides; cut lowest-priority/longest first; never delete evidence — move cut slides to the backup appendix",
+    "kept": [
+      "s2",
+      "s7",
+      "s1",
+      "s5",
+      "s9",
+      "s3",
+      "s6",
+      "s8",
+      "s4"
+    ],
+    "cut_to_backup": [],
+    "drop": [],
+    "remaining_after_cut_seconds": 362.1,
+    "still_over_budget": false
+  },
+  "slides": [
+    {
+      "id": "s1",
+      "section": "title",
+      "title": "低温盐模板合成高密度 Fe–N–C 氧还原催化剂",
+      "priority": 1.0,
+      "est_seconds": 40.8,
+      "cumulative_seconds": 40.8
+    },
+    {
+      "id": "s2",
+      "section": "background",
+      "title": "为什么要在意氧还原反应",
+      "priority": 1.0,
+      "est_seconds": 39.4,
+      "cumulative_seconds": 80.2
+    },
+    {
+      "id": "s3",
+      "section": "problem",
+      "title": "Fe–N–C 的替代难题",
+      "priority": 1.0,
+      "est_seconds": 45.3,
+      "cumulative_seconds": 125.5
+    },
+    {
+      "id": "s4",
+      "section": "method",
+      "title": "650°C 盐模板路线",
+      "priority": 0.7,
+      "est_seconds": 39.6,
+      "cumulative_seconds": 165.1
+    },
+    {
+      "id": "s5",
+      "section": "results",
+      "title": "活性：半波电位 0.91 V",
+      "priority": 1.0,
+      "est_seconds": 41.4,
+      "cumulative_seconds": 206.5
+    },
+    {
+      "id": "s6",
+      "section": "results",
+      "title": "Fe–N4 位点密度",
+      "priority": 0.7,
+      "est_seconds": 34.7,
+      "cumulative_seconds": 241.2
+    },
+    {
+      "id": "s7",
+      "section": "results",
+      "title": "锌空电池器件验证",
+      "priority": 1.0,
+      "est_seconds": 40.0,
+      "cumulative_seconds": 281.2
+    },
+    {
+      "id": "s8",
+      "section": "conclusion",
+      "title": "已知局限：稳定性边界与未验证项",
+      "priority": 0.7,
+      "est_seconds": 38.9,
+      "cumulative_seconds": 320.1
+    },
+    {
+      "id": "s9",
+      "section": "conclusion",
+      "title": "贡献与适用边界",
+      "priority": 1.0,
+      "est_seconds": 42.0,
+      "cumulative_seconds": 362.1
+    }
+  ],
+  "sections": {
+    "title": {
+      "slides": 1,
+      "est_seconds": 40.8,
+      "cumulative_seconds": 0.0
+    },
+    "background": {
+      "slides": 1,
+      "est_seconds": 39.4,
+      "cumulative_seconds": 0.0
+    },
+    "problem": {
+      "slides": 1,
+      "est_seconds": 45.3,
+      "cumulative_seconds": 0.0
+    },
+    "method": {
+      "slides": 1,
+      "est_seconds": 39.6,
+      "cumulative_seconds": 0.0
+    },
+    "results": {
+      "slides": 3,
+      "est_seconds": 116.1,
+      "cumulative_seconds": 0.0
+    },
+    "conclusion": {
+      "slides": 2,
+      "est_seconds": 80.9,
+      "cumulative_seconds": 0.0
+    }
+  },
+  "speech_rate": {
+    "cjk_chars_per_minute": 220,
+    "english_words_per_minute": 130,
+    "per_slide_overhead_seconds": 8,
+    "note": "Estimated speaking rates for a rehearsed-but-natural delivery; NOT measured rehearsal. CJK 220 chars/min and English 130 wpm are mid-range presentation rates. Timing is an estimate until a real run-through is recorded."
+  },
+  "is_estimate": true
+}

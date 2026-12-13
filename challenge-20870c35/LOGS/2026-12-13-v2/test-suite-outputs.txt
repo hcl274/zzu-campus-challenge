@@ -1,0 +1,79 @@
+# 测试套件输出（2026-12-13, v2 提交前）
+
+## tests/run_tests.py
+PASS  interdisciplinary renders pdf
+PASS  interdisciplinary echoes case_id
+PASS  interdisciplinary echoes output_contract
+PASS  interdisciplinary slide count
+PASS  interdisciplinary has notes
+{"case_id": "local-committee", "status": "success", "slides": 9, "deterministic": true, "estimated_content_seconds": 335.7, "over_budget": false, "checks": {"errors": 0, "warnings": 0, "info": 7}, "render": "ok"}
+PASS  committee rc==0
+PASS  committee no errors
+PASS  committee qa_included=false
+{"case_id": "local-committee", "status": "partial", "slides": 9, "deterministic": true, "estimated_content_seconds": 335.7, "over_budget": false, "checks": {"errors": 0, "warnings": 1, "info": 7}, "render": "ok"}
+PASS  warning claim_number_not_in_quote
+{"case_id": "local-committee", "status": "partial", "slides": 6, "deterministic": true, "estimated_content_seconds": 226.1, "over_budget": false, "checks": {"errors": 0, "warnings": 1, "info": 11}, "render": "ok"}
+PASS  warning missing_section
+{"case_id": "local-committee", "status": "failed", "slides": 9, "deterministic": true, "estimated_content_seconds": 335.7, "over_budget": false, "checks": {"errors": 1, "warnings": 0, "info": 7}, "render": "ok"}
+PASS  error template_missing
+PASS  template_missing -> failed
+PASS  template_missing -> rc!=0
+{"case_id": "local-committee", "status": "failed", "slides": 9, "deterministic": true, "estimated_content_seconds": 335.7, "over_budget": false, "checks": {"errors": 1, "warnings": 0, "info": 7}, "render": "ok"}
+PASS  error slide_count_over_limit
+PASS  slide_count_over_limit -> failed
+{"case_id": "local-committee", "status": "failed", "slides": 9, "deterministic": true, "estimated_content_seconds": 335.7, "over_budget": true, "checks": {"errors": 1, "warnings": 0, "info": 6}, "render": "ok"}
+PASS  over budget detected
+PASS  must slides kept
+
+all local tests passed
+
+## tests/test_v2.py
+error: timing failed: slide s2: estimated seconds is not finite — check note text and reading_seconds for non-numeric content
+PASS  key_number_not_visible flagged
+PASS  key number visible is clean
+PASS  notes_duplicate_visible flagged
+PASS  qa_missing_adversarial flagged
+PASS  adversarial QA present is clean
+PASS  not_answerable without reason flagged
+PASS  not_answerable with reason is clean
+PASS  qa_answer_number_not_in_quote flagged
+PASS  source_item_unused flagged
+PASS  generic_slide_title flagged
+PASS  non-finite timing rejected (rc=2)
+
+all v2 tests passed
+
+## tests/test_gain_check.py
+PASS  baseline caught 0/5
+PASS  skill caught 5/5
+PASS  d1 caught by skill
+PASS  d1 missed by baseline
+PASS  d2 caught by skill
+PASS  d2 missed by baseline
+PASS  d3 caught by skill
+PASS  d3 missed by baseline
+PASS  d4 caught by skill
+PASS  d4 missed by baseline
+PASS  d5 caught by skill
+PASS  d5 missed by baseline
+PASS  gain_report.json written
+PASS  report fields complete
+PASS  gain computed correctly
+PASS  deterministic across runs
+PASS  naive plan has 6 slides
+
+all gain_check tests passed
+
+## tests/test_adapt.py
+PASS  original untouched
+PASS  adapt ok
+PASS  output exists
+PASS  mapped slides rewritten
+PASS  appended slide present
+PASS  unmapped original kept verbatim
+PASS  change_log has keep/modify/append
+PASS  change_log source numbers right
+PASS  change_log.json written
+PASS  missing deck -> unavailable
+
+all adapt tests passed

@@ -1,0 +1,24 @@
+{
+ "case_id": "example-interdisciplinary",
+ "task_id": "example",
+ "output_contract": {
+  "pptx": true,
+  "notes": true,
+  "evidence": true,
+  "qa": true,
+  "timing": true,
+  "tradeoffs": true,
+  "preview": true
+ },
+ "materials": [
+  "material.md"
+ ],
+ "constraints": {
+  "total_minutes": 15,
+  "qa_included": true,
+  "qa_minutes": 3,
+  "audience": "interdisciplinary",
+  "language": "zh",
+  "goal": "explain_to_cross_field"
+ }
+}
