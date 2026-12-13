@@ -1,7 +1,7 @@
 {
   "all_pass": true,
   "counts": {
-    "pass": 20,
+    "pass": 21,
     "fail": 0,
     "warn": 0,
     "unverified": 0
@@ -170,6 +170,16 @@
         "plotted": 3,
         "skipped": 1,
         "expected": 4
+      },
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
+      "check": "marks_present",
+      "result": "pass",
+      "note": "3 data marks drawn",
+      "evidence": {
+        "marks": 3
       },
       "class": "encoding",
       "severity": "hard"

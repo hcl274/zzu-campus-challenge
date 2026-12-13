@@ -1,2 +1,2 @@
-bar of Conc in ng/mL. Conc (n=3; error bars show SD). Verification: 20 pass, 0 warn, 0 fail.
+bar of Conc in ng/mL. Conc (n=3; error bars show SD). Verification: 21 pass, 0 warn, 0 fail.
 Statistics: source is summary format (mean ± error); significance statements are quoted from the source text, no statistical test is invented from aggregates.

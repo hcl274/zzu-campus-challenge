@@ -63,7 +63,7 @@ correct figure.
 - [ ] Legend does not overlap data; panels align.
 - [ ] CJK and special glyphs (µ, ±, ×, °) render without missing-glyph boxes.
 
-## The 20 automated checks
+## The 21 automated checks
 
 | check | class | severity | what it verifies |
 |---|---|---|---|
@@ -78,6 +78,7 @@ correct figure.
 | axis_baseline_zero | encoding | soft | zero baseline unless log/line/scatter |
 | null_and_negative_handled | encoding | hard | nulls isolated explicitly, negatives retained |
 | values_complete | encoding | hard | plotted + isolated == every source cell |
+| marks_present | encoding | hard | chart task drew data marks; source-less task fails instead of an empty figure |
 | axis_unit_present | labels | hard | unit carried into the axis label |
 | legend_series_correspond | labels | soft | legend entries match plotted series |
 | significance_source_valid | labels | hard | brackets grounded in real category labels |
@@ -91,6 +92,7 @@ correct figure.
 ## Float tolerance basis
 
 - Data-layer comparison: `rel_tol=1e-9, abs_tol=1e-12` (far above IEEE-754 double round-off).
+- In-cell uncertainty cells (`mean ± sd`, `median (Q1–Q3)`, `× 10^n`) are parsed as measurements; both the value and the spread are verified against the cell text.
 - Bar geometry reconstruction: `rel_tol=1e-3, abs_tol=0.5` pt (matplotlib path rounding is ~1e-6 pt).
 - Point geometry reconstruction: `abs_tol=2.5` pt at the rendered circle size (r=2.4).
 - Completeness denominator: plotted + explicitly isolated marks must equal source cells (categories × series).

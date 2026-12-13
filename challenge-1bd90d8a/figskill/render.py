@@ -335,6 +335,8 @@ def _render_bars(ax, spec, series, categories, style, registry) -> None:
     for si, s in enumerate(series):
         vals = s.get("values") or []
         errs = s.get("errors") or [None] * len(vals)
+        errs_lo = s.get("errors_lo")
+        errs_lo = errs_lo if isinstance(errs_lo, list) and len(errs_lo) == len(vals) else None
         color = _series_color(series, si, style)
         for ci, (v, e) in enumerate(zip(vals, errs)):
             if v is None:
@@ -348,6 +350,7 @@ def _render_bars(ax, spec, series, categories, style, registry) -> None:
                                "column": s.get("source_column")},
                 })
                 continue
+            e_lo = errs_lo[ci] if errs_lo else None
             xpos = ci - total_w / 2 + w / 2 + si * w if n_series > 1 else ci
             b = ax.bar([xpos], [v - base], width=w * 0.92, bottom=base,
                        color=color,
@@ -358,8 +361,9 @@ def _render_bars(ax, spec, series, categories, style, registry) -> None:
             err_top = err_bottom = None
             if e is not None and not (isinstance(e, float) and math.isnan(e)):
                 err_top, err_bottom = v + e, v - e
+                yerr = [[e_lo], [e]] if (errs_lo and e_lo is not None) else [e]
                 (_, caps, _) = ax.errorbar(
-                    [xpos], [v], yerr=[e], fmt="none",
+                    [xpos], [v], yerr=yerr, fmt="none",
                     ecolor="#333333", elinewidth=style["line_width"] * 0.8,
                     capsize=style.get("capsize", 2.0), capthick=style["line_width"] * 0.8,
                 )
@@ -367,7 +371,8 @@ def _render_bars(ax, spec, series, categories, style, registry) -> None:
                     c.set_gid(f"{gid}-errbar")
             registry.append({
                 "id": gid, "role": "bar", "series": s.get("name"), "category": categories[ci] if ci < n_cat else str(ci),
-                "value": v, "error": e, "error_type": s.get("error_type"),
+                "value": v, "error": e, "error_lo": e_lo if (errs_lo and e_lo is not None) else None,
+                "error_type": s.get("error_type"),
                 "source": {"file": s.get("source_file"), "row": (s.get("source_rows") or [ci])[ci] if (s.get("source_rows") or [ci]) and ci < len(s.get("source_rows") or [ci]) else ci,
                            "column": s.get("source_column"), "error_column": s.get("error_source_column")},
                 "geometry": {"x0": _disp(ax, xpos - w * 0.46, base)[0], "y0": _disp(ax, xpos - w * 0.46, base)[1],
@@ -381,6 +386,8 @@ def _render_lines(ax, spec, series, categories, style, registry) -> None:
     for si, s in enumerate(series):
         vals = s.get("values") or []
         errs = s.get("errors") or [None] * len(vals)
+        errs_lo = s.get("errors_lo")
+        errs_lo = errs_lo if isinstance(errs_lo, list) and len(errs_lo) == len(vals) else None
         xs = s.get("x_values") if s.get("x_values") else list(range(len(vals)))
         color = _series_color(series, si, style)
         valid = []
@@ -394,28 +401,32 @@ def _render_lines(ax, spec, series, categories, style, registry) -> None:
                                "column": s.get("source_column")},
                 })
                 continue
-            valid.append((x, v, e))
+            valid.append((x, v, e, errs_lo[pi] if errs_lo else None))
         if not valid:
             continue
-        xx = [x for x, _, _ in valid]
-        yy = [v for _, v, _ in valid]
+        xx = [x for x, _, _, _ in valid]
+        yy = [v for _, v, _, _ in valid]
         (line,) = ax.plot(xx, yy, color=color, linewidth=style["line_width"], marker="o",
                           markersize=3.0, label=s.get("name"))
         line.set_gid(f"line-{si}")
         # points as individual marks
-        for pi, (x, v, e) in enumerate(valid):
+        for pi, (x, v, e, e_lo) in enumerate(valid):
             gid = f"point-{si}-{pi}"
             registry.append({
                 "id": gid, "role": "point", "series": s.get("name"),
-                "category": x, "value": v, "error": e, "error_type": s.get("error_type"),
+                "category": x, "value": v, "error": e,
+                "error_lo": e_lo if (errs_lo and e_lo is not None) else None,
+                "error_type": s.get("error_type"),
                 "color": color,
                 "source": {"file": s.get("source_file"), "row": (s.get("source_rows") or [pi])[pi] if s.get("source_rows") and pi < len(s.get("source_rows")) else pi,
                            "column": s.get("source_column")},
                 "geometry": {"x0": _disp(ax, x, v)[0], "y0": _disp(ax, x, v)[1]},
             })
-        if any(e is not None for _, _, e in valid):
-            err_arr = [e for _, _, e in valid]
-            ax.errorbar(xx, yy, yerr=err_arr, fmt="none", ecolor="#333333",
+        if any(e is not None or lo is not None for _, _, e, lo in valid):
+            err_arr = [e for _, _, e, _ in valid]
+            lo_arr = [lo for _, _, _, lo in valid]
+            yerr = [lo_arr, err_arr] if any(lo is not None for lo in lo_arr) else err_arr
+            ax.errorbar(xx, yy, yerr=yerr, fmt="none", ecolor="#333333",
                         elinewidth=style["line_width"] * 0.8, capsize=style.get("capsize", 2.0))
     if categories and not any(s.get("x_values") for s in series):
         _set_categorical_xticks(ax, categories)
@@ -426,6 +437,8 @@ def _render_scatter(ax, spec, series, categories, style, registry) -> None:
         vals = s.get("values") or []
         xs = s.get("x_values") if s.get("x_values") else list(range(len(vals)))
         errs = s.get("errors") or [None] * len(vals)
+        errs_lo = s.get("errors_lo")
+        errs_lo = errs_lo if isinstance(errs_lo, list) and len(errs_lo) == len(vals) else None
         color = _series_color(series, si, style)
         valid = []
         for pi, (x, v, e) in enumerate(zip(xs, vals, errs)):
@@ -438,24 +451,28 @@ def _render_scatter(ax, spec, series, categories, style, registry) -> None:
                                "column": s.get("source_column")},
                 })
                 continue
-            valid.append((x, v, e))
+            valid.append((x, v, e, errs_lo[pi] if errs_lo else None))
         if not valid:
             continue
-        xx = [x for x, _, _ in valid]
-        yy = [v for _, v, _ in valid]
+        xx = [x for x, _, _, _ in valid]
+        yy = [v for _, v, _, _ in valid]
         ax.scatter(xx, yy, color=color, s=12, linewidths=0.4, edgecolors="white", label=s.get("name"))
-        for pi, (x, v, e) in enumerate(valid):
+        for pi, (x, v, e, e_lo) in enumerate(valid):
             gid = f"scatter-{si}-{pi}"
             registry.append({
                 "id": gid, "role": "scatter", "series": s.get("name"), "category": x,
                 "value": v, "error": e, "error_type": s.get("error_type"),
+                "error_lo": e_lo if (errs_lo and e_lo is not None) else None,
                 "color": color,
                 "source": {"file": s.get("source_file"), "row": (s.get("source_rows") or [pi])[pi] if s.get("source_rows") and pi < len(s.get("source_rows")) else pi,
                            "column": s.get("source_column")},
                 "geometry": {"x0": _disp(ax, x, v)[0], "y0": _disp(ax, x, v)[1]},
             })
-        if any(e is not None for _, _, e in valid):
-            ax.errorbar(xx, yy, yerr=[e for _, _, e in valid], fmt="none", ecolor="#333333",
+        if any(e is not None or lo is not None for _, _, e, lo in valid):
+            lo_arr = [lo for _, _, _, lo in valid]
+            err_arr = [e for _, _, e, _ in valid]
+            yerr = [lo_arr, err_arr] if any(lo is not None for lo in lo_arr) else err_arr
+            ax.errorbar(xx, yy, yerr=yerr, fmt="none", ecolor="#333333",
                         elinewidth=style["line_width"] * 0.8, capsize=style.get("capsize", 2.0))
     if categories and not any(s.get("x_values") for s in series):
         _set_categorical_xticks(ax, categories)

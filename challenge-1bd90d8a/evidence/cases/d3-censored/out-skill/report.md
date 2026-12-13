@@ -7,7 +7,7 @@
 
 ## Caption
 
-bar of Conc in ng/mL. Conc (n=3; error bars show SD). Verification: 20 pass, 0 warn, 0 fail.
+bar of Conc in ng/mL. Conc (n=3; error bars show SD). Verification: 21 pass, 0 warn, 0 fail.
 Statistics: source is summary format (mean ± error); significance statements are quoted from the source text, no statistical test is invented from aggregates.
 
 ## Verification summary
@@ -27,6 +27,7 @@ Statistics: source is summary format (mean ± error); significance statements ar
 - [PASS] exports_complete: formats svg/png/pdf present = True
 - [PASS] null_and_negative_handled: 1 null marks skipped explicitly, 0 negative values retained
 - [PASS] values_complete: 4/4 source cells handled (3 plotted, 1 explicitly isolated)
+- [PASS] marks_present: 3 data marks drawn
 - [PASS] svg_no_raster: delivered SVG contains no embedded raster <image>
 - [PASS] pdf_font_embedded: PDF font embedding: embedded=yes, Type3=no
 - [PASS] png_dpi_and_nonblank: PNG dpi=299.9994 (target 300.0), pixel_std=70.87

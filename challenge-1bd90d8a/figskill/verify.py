@@ -46,6 +46,7 @@ _CHECK_META = {
     "axis_baseline_zero": ("encoding", "soft"),
     "null_and_negative_handled": ("encoding", "hard"),
     "values_complete": ("encoding", "hard"),
+    "marks_present": ("encoding", "hard"),
     "axis_unit_present": ("labels", "hard"),
     "legend_series_correspond": ("labels", "soft"),
     "labels_rendered_as_text": ("editable", "hard"),
@@ -257,6 +258,7 @@ def verify(spec: dict, registry: List[dict], axes: dict, outputs: dict,
     checks: List[dict] = []
     warnings = warnings or []
 
+    from .io import parse_value_cell
     svg_text = ""
     svg_path = outputs.get("svg")
     if svg_path and Path(svg_path).exists():
@@ -284,6 +286,10 @@ def verify(spec: dict, registry: List[dict], axes: dict, outputs: dict,
                 bad_examples.append(f"{m.get('id')}: fig={got} > bound={bound}")
             continue
         want = _to_float(cell)
+        if want is None and isinstance(cell, str):
+            d = parse_value_cell(cell)
+            if d is not None and d["kind"] in ("plain", "sci", "pm", "iqr"):
+                want = d["value"]
         if want is None and got is None:
             n_value += 1
             continue
@@ -338,17 +344,36 @@ def verify(spec: dict, registry: List[dict], axes: dict, outputs: dict,
     n_err = 0
     err_bad = []
     for m in registry:
-        if m.get("error") is None:
+        if m.get("error") is None and m.get("error_lo") is None:
             continue
         src = m.get("source") or {}
         table = _find_table_by_name(case, src.get("file", ""))
-        cell = _cell_value(table, src.get("row"), src.get("error_column"))
-        want = _to_float(cell)
+        if src.get("error_column"):
+            cell = _cell_value(table, src.get("row"), src.get("error_column"))
+            want = _to_float(cell)
+        else:
+            # in-cell uncertainty: re-parse the value cell itself
+            cell = _cell_value(table, src.get("row"), src.get("column"))
+            d = parse_value_cell(cell) if isinstance(cell, str) else None
+            want = None
+            if d is not None:
+                if d["kind"] == "iqr":
+                    want = d["hi"]
+                elif d["kind"] == "pm":
+                    want = d["err"]
+                elif d["kind"] in ("censored", "plain", "sci"):
+                    want = None
         if want is None:
             continue
         n_err += 1
         if not math.isclose(float(m.get("error")), want, rel_tol=DATA_REL_TOL, abs_tol=DATA_ABS_TOL):
             err_bad.append(f"{m.get('id')}: fig_err={m.get('error')} src={want}")
+        if m.get("error_lo") is not None:
+            d = parse_value_cell(cell) if isinstance(cell, str) else None
+            want_lo = d["lo"] if d is not None and d["kind"] == "iqr" else None
+            if want_lo is not None and not math.isclose(float(m.get("error_lo")), want_lo,
+                                                       rel_tol=DATA_REL_TOL, abs_tol=DATA_ABS_TOL):
+                err_bad.append(f"{m.get('id')}: fig_err_lo={m.get('error_lo')} src={want_lo}")
     checks.append(_check(
         "error_bars_match_source",
         "pass" if not err_bad else "fail",
@@ -616,6 +641,24 @@ def verify(spec: dict, registry: List[dict], axes: dict, outputs: dict,
         f"({plotted} plotted, {skipped} explicitly isolated)",
         {"plotted": plotted, "skipped": skipped, "expected": expected},
     ))
+
+    # 13b. a chart task with zero drawn marks is an empty figure, never a pass
+    n_plotted = sum(1 for m in registry
+                    if m.get("role") in ("bar", "point", "scatter", "heatcell", "boxpoint"))
+    if n_plotted == 0:
+        reason = ("no data recovered from the source materials"
+                  if not (case and getattr(case, "tables", None))
+                  else "source tables present but no mark could be drawn")
+        checks.append(_check(
+            "marks_present", "fail",
+            f"0 marks drawn — {reason} (refusing to deliver an empty figure)",
+            None,
+        ))
+    else:
+        checks.append(_check(
+            "marks_present", "pass",
+            f"{n_plotted} data marks drawn", {"marks": n_plotted},
+        ))
 
     # 14. SVG must stay vector (no embedded raster <image>)
     if svg_text:

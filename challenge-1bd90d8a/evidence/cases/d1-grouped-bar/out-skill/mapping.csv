@@ -1,8 +1,8 @@
-mark_id,role,series,category,value,error,error_type,source_file,source_sha256,source_sheet,source_row,source_column,source_column_letter,source_quote
-bar-0-0,bar,Expression,WT,12.4,1.1,SD,data.csv,89909abba77f037f8992426441e4eb5909e41d8c419787bcbc03228cb03436db,,0,Expression (a.u.),B,
-bar-0-1,bar,Expression,KO,7.8,0.9,SD,data.csv,89909abba77f037f8992426441e4eb5909e41d8c419787bcbc03228cb03436db,,1,Expression (a.u.),B,
-bar-0-2,bar,Expression,OE,18.1,1.4,SD,data.csv,89909abba77f037f8992426441e4eb5909e41d8c419787bcbc03228cb03436db,,2,Expression (a.u.),B,
-bar-0-3,bar,Expression,KD,6.5,0.8,SD,data.csv,89909abba77f037f8992426441e4eb5909e41d8c419787bcbc03228cb03436db,,3,Expression (a.u.),B,
-bar-0-4,bar,Expression,R,11.9,1.0,SD,data.csv,89909abba77f037f8992426441e4eb5909e41d8c419787bcbc03228cb03436db,,4,Expression (a.u.),B,
-sig-0,significance,,,,,,notes,,,,,,KO significantly lower than WT (
-sig-1,significance,,,,,,notes,,,,,,KO significantly lower than WT (p < 0.01). OE significantly higher than WT (
+mark_id,role,series,category,value,error,error_lo,error_type,source_file,source_sha256,source_sheet,source_row,source_column,source_column_letter,source_quote
+bar-0-0,bar,Expression,WT,12.4,1.1,,SD,data.csv,89909abba77f037f8992426441e4eb5909e41d8c419787bcbc03228cb03436db,,0,Expression (a.u.),B,
+bar-0-1,bar,Expression,KO,7.8,0.9,,SD,data.csv,89909abba77f037f8992426441e4eb5909e41d8c419787bcbc03228cb03436db,,1,Expression (a.u.),B,
+bar-0-2,bar,Expression,OE,18.1,1.4,,SD,data.csv,89909abba77f037f8992426441e4eb5909e41d8c419787bcbc03228cb03436db,,2,Expression (a.u.),B,
+bar-0-3,bar,Expression,KD,6.5,0.8,,SD,data.csv,89909abba77f037f8992426441e4eb5909e41d8c419787bcbc03228cb03436db,,3,Expression (a.u.),B,
+bar-0-4,bar,Expression,R,11.9,1.0,,SD,data.csv,89909abba77f037f8992426441e4eb5909e41d8c419787bcbc03228cb03436db,,4,Expression (a.u.),B,
+sig-0,significance,,,,,,,notes,,,,,,KO significantly lower than WT (
+sig-1,significance,,,,,,,notes,,,,,,KO significantly lower than WT (p < 0.01). OE significantly higher than WT (

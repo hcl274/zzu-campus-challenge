@@ -9,7 +9,7 @@ The package is written to be portable: Python 3.10+ standard library plus
 numpy / pandas / matplotlib, no network access, and relative imports only.
 """
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 __all__ = [
     "io",
     "fonts",

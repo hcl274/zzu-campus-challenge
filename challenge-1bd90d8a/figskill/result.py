@@ -81,6 +81,7 @@ def _mapping_rows(registry: List[dict], case=None) -> List[dict]:
             "category": m.get("category"),
             "value": m.get("value"),
             "error": m.get("error"),
+            "error_lo": m.get("error_lo"),
             "error_type": m.get("error_type"),
             "source_file": fname,
             "source_sha256": (tbl.sha256 if tbl is not None else None),

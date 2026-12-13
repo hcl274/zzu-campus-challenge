@@ -1,5 +1,5 @@
-mark_id,role,series,category,value,error,error_type,source_file,source_sha256,source_sheet,source_row,source_column,source_column_letter,source_quote
-bar-0-0,bar,Conc,Ctrl,0.01,0.0,SD,data.csv,1829a2193e28386f2e7604b505eb4b31b838df8c38f91b1a5cee14486749a21c,,0,Conc (ng/mL),B,
-bar-0-1,bar,Conc,A,12.4,1.1,SD,data.csv,1829a2193e28386f2e7604b505eb4b31b838df8c38f91b1a5cee14486749a21c,,1,Conc (ng/mL),B,
-bar-0-2,skipped,Conc,B,,,SD,data.csv,1829a2193e28386f2e7604b505eb4b31b838df8c38f91b1a5cee14486749a21c,,2,Conc (ng/mL),B,
-bar-0-3,bar,Conc,C,25.7,2.3,SD,data.csv,1829a2193e28386f2e7604b505eb4b31b838df8c38f91b1a5cee14486749a21c,,3,Conc (ng/mL),B,
+mark_id,role,series,category,value,error,error_lo,error_type,source_file,source_sha256,source_sheet,source_row,source_column,source_column_letter,source_quote
+bar-0-0,bar,Conc,Ctrl,0.01,0.0,,SD,data.csv,1829a2193e28386f2e7604b505eb4b31b838df8c38f91b1a5cee14486749a21c,,0,Conc (ng/mL),B,
+bar-0-1,bar,Conc,A,12.4,1.1,,SD,data.csv,1829a2193e28386f2e7604b505eb4b31b838df8c38f91b1a5cee14486749a21c,,1,Conc (ng/mL),B,
+bar-0-2,skipped,Conc,B,,,,SD,data.csv,1829a2193e28386f2e7604b505eb4b31b838df8c38f91b1a5cee14486749a21c,,2,Conc (ng/mL),B,
+bar-0-3,bar,Conc,C,25.7,2.3,,SD,data.csv,1829a2193e28386f2e7604b505eb4b31b838df8c38f91b1a5cee14486749a21c,,3,Conc (ng/mL),B,

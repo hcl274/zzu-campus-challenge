@@ -397,6 +397,27 @@ def test_pdf_table_material():
     return s
 
 
+def test_in_cell_error_strings():
+    case = {
+        "case_id": "SYN-inccell-017", "synthetic_data": True,
+        "task_instruction": "Mean ± SD kept inside value cells; some ND; one median (Q1–Q3) column.",
+        "materials": [
+            {"filename": "d.csv",
+             "text": "Group,A (mg/kg),B (pg/mL),C Median (Q1–Q3)\n"
+                     "X,1.24 ± 0.11,3.42 × 10^5 ± 1.7 × 10^4,0.71 (0.25–1.29)\n"
+                     "Y,2.08 ± 0.19,ND,1.01 (0.55–2.37)\n"},
+        ],
+        "chart_type": "bar", "output_contract": _contract(),
+    }
+    s = _run("in_cell_errors", case)
+    assert s["checks_fail"] == 0, s["checks"]
+    assert s["checks"]["value_matches_source"] == "pass"
+    assert s["checks"]["error_bars_match_source"] == "pass"
+    result = json.loads((OUT / "in_cell_errors" / "out" / "result.json").read_text())
+    assert result["summary"]["elements"] == 6  # 5 plotted + 1 ND isolated
+    return s
+
+
 def test_stats_raw_replicates():
     case = {
         "case_id": "SYN-stats-016", "synthetic_data": True,
@@ -440,7 +461,7 @@ def main() -> int:
         test_censored_and_missing, test_chinese_significance,
         test_checkpoint_classes_and_hard_gate, test_line_point_binding,
         test_edit_mode_roundtrip, test_pdf_table_material,
-        test_stats_raw_replicates,
+        test_stats_raw_replicates, test_in_cell_error_strings,
     ]
     results = []
     for t in tests:

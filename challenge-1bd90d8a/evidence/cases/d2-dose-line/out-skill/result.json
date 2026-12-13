@@ -33,8 +33,8 @@
     "chart_type": "line",
     "series": 1,
     "elements": 6,
-    "checks": 20,
-    "checks_pass": 20,
+    "checks": 21,
+    "checks_pass": 21,
     "checks_fail": 0,
     "checks_warn": 0,
     "checks_unverified": 0,
@@ -71,7 +71,7 @@
       {
         "class": "encoding",
         "label": "数据编码",
-        "pass": 8,
+        "pass": 9,
         "fail": 0,
         "warn": 0,
         "unverified": 0,
@@ -83,7 +83,8 @@
           "point_geometry_reconstructs_value",
           "axis_baseline_zero",
           "null_and_negative_handled",
-          "values_complete"
+          "values_complete",
+          "marks_present"
         ]
       },
       {
@@ -312,6 +313,16 @@
       "severity": "hard"
     },
     {
+      "check": "marks_present",
+      "result": "pass",
+      "note": "6 data marks drawn",
+      "evidence": {
+        "marks": 6
+      },
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
       "check": "svg_no_raster",
       "result": "pass",
       "note": "delivered SVG contains no embedded raster <image>",
@@ -372,6 +383,7 @@
       "category": 0.1,
       "value": 8.2,
       "error": 1.1,
+      "error_lo": null,
       "error_type": "SEM",
       "source_file": "data.csv",
       "source_sha256": "fae9ce27f2b3b7785b99415b1eddd0cddeb06b31237a5117deb1dd18268334e2",
@@ -388,6 +400,7 @@
       "category": 0.3,
       "value": 15.6,
       "error": 1.4,
+      "error_lo": null,
       "error_type": "SEM",
       "source_file": "data.csv",
       "source_sha256": "fae9ce27f2b3b7785b99415b1eddd0cddeb06b31237a5117deb1dd18268334e2",
@@ -404,6 +417,7 @@
       "category": 1.0,
       "value": 32.1,
       "error": 2.0,
+      "error_lo": null,
       "error_type": "SEM",
       "source_file": "data.csv",
       "source_sha256": "fae9ce27f2b3b7785b99415b1eddd0cddeb06b31237a5117deb1dd18268334e2",
@@ -420,6 +434,7 @@
       "category": 3.0,
       "value": 58.7,
       "error": 2.8,
+      "error_lo": null,
       "error_type": "SEM",
       "source_file": "data.csv",
       "source_sha256": "fae9ce27f2b3b7785b99415b1eddd0cddeb06b31237a5117deb1dd18268334e2",
@@ -436,6 +451,7 @@
       "category": 10.0,
       "value": 81.4,
       "error": 3.1,
+      "error_lo": null,
       "error_type": "SEM",
       "source_file": "data.csv",
       "source_sha256": "fae9ce27f2b3b7785b99415b1eddd0cddeb06b31237a5117deb1dd18268334e2",
@@ -452,6 +468,7 @@
       "category": 30.0,
       "value": 94.2,
       "error": 2.6,
+      "error_lo": null,
       "error_type": "SEM",
       "source_file": "data.csv",
       "source_sha256": "fae9ce27f2b3b7785b99415b1eddd0cddeb06b31237a5117deb1dd18268334e2",
@@ -468,7 +485,7 @@
   "missing_information": [],
   "uncertainty": [],
   "statistics": null,
-  "caption": "line of Inhibition (). Inhibition () (n=6; error bars show SEM). Verification: 20 pass, 0 warn, 0 fail.\nStatistics: source is summary format (mean ± error); significance statements are quoted from the source text, no statistical test is invented from aggregates.",
+  "caption": "line of Inhibition (). Inhibition () (n=6; error bars show SEM). Verification: 21 pass, 0 warn, 0 fail.\nStatistics: source is summary format (mean ± error); significance statements are quoted from the source text, no statistical test is invented from aggregates.",
   "axes": {
     "xlim": [
       -1.395,
@@ -502,7 +519,7 @@
     "dpi": 300.0
   },
   "environment": {
-    "generator": "figskill 1.1.0",
+    "generator": "figskill 1.2.0",
     "fontset": {
       "families": [
         "DejaVu Sans",

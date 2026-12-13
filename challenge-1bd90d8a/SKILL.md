@@ -5,7 +5,7 @@ description: >-
   tables (CSV/TSV/XLSX/JSON/PDF tables) or reported values, and every visual
   mark must be traceable back to its source row and column. Produces an
   editable SVG with data-* source bindings, PNG/PDF exports, an
-  element-to-cell mapping, and a deterministic 20-check consistency audit
+  element-to-cell mapping, and a deterministic 21-check consistency audit
   grouped into six classes (scientific entities, spatial relations, data
   encoding, legend/labels, editable source, export formats) with a hard-fail
   status gate. Handles SD/SE/CI error bars, significance brackets, units, CJK
@@ -138,7 +138,7 @@ continues from the notes and says so instead of inventing numbers.
 
 ## What the audit checks
 
-`checks.json` reports 20 checks, each labelled with one of the six
+`checks.json` reports 21 checks, each labelled with one of the six
 challenge checkpoint classes (`entity|spatial|encoding|labels|editable|export`)
 and a severity (`hard|soft`). A hard fail gates `status` to `incomplete`;
 soft findings (layout heuristics) never block a correct figure.
@@ -149,7 +149,12 @@ roll-up — and `missing_information`/`uncertainty`/`exceptions`:
   shift with equal values), error-bar source, bar-geometry reconstruction from
   the delivered SVG's own tick labels, point/circle geometry against the same
   SVG-tick scale, baseline zero, null/negative handling, completeness
-  denominator (plotted + explicitly isolated = every source cell).
+  denominator (plotted + explicitly isolated = every source cell), and
+  `marks_present` (a chart task that recovered no data refuses to pass rather
+  than delivering an empty figure). Value cells may carry their own
+  uncertainty — ``10.42 ± 11.07``, ``0.71 (0.25–1.29)`` (Median Q1–Q3, drawn
+  as asymmetric error bars), ``3.42 × 10^5`` — and every matched cell is
+  verified against the source text.
 - **labels**: axis unit, legend-series correspondence, significance grounding
   against real category labels, statistics honesty (`statistics_reported`).
 - **entity**: per-glyph font coverage of every rendered text.

@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from .io import Case, Table, parse_unit_from_label
+from .io import Case, Table, in_cell_errors, parse_unit_from_label
 
 # ---------------------------------------------------------------------------
 # error / n column detection
@@ -35,7 +35,7 @@ def error_type_of(name: str) -> Optional[str]:
         up = token.upper()
         if up in ("SD", "STD", "STDEV", "DEVIATION"):
             return "SD"
-        if up in ("SEM", "SE", "SEM"):
+        if up in ("SEM", "SE", "S.E.", "STE", "STDE", "ERROR", "ERR", "STD.ERROR"):
             return "SEM"
         if up == "CI" or up.startswith("CI") or up.startswith("CONF"):
             return "CI"
@@ -256,6 +256,30 @@ def _match_error_column(table: Table, value_col: str) -> Tuple[Optional[str], Op
     return candidates[0][1], candidates[0][2]
 
 
+def _series_errors(table: Table, value_col: str):
+    """(err_col, errors, errors_lo, error_type) for a value column.
+
+    Prefers an explicit SD/SEM/CI column; else parses uncertainty embedded in
+    the value cells themselves (``mean ± sd`` or ``median (Q1–Q3)``).
+    """
+    err_col, err_type = _match_error_column(table, value_col)
+    if err_col:
+        return (err_col, table.numeric_column(err_col), None, err_type)
+    ic = in_cell_errors(table, value_col)
+    if ic is None:
+        return (None, None, None, None)
+    if ic["kind"] == "iqr":
+        label = "median (Q1–Q3)"
+    else:
+        label = "in-cell ±"
+        head_low = (value_col or "").lower()
+        if "sem" in head_low or "s.e" in head_low:
+            label = "SEM (in-cell)"
+        elif "sd" in head_low or "s.d" in head_low:
+            label = "SD (in-cell)"
+    return (None, ic["errors"], ic["errors_lo"], label)
+
+
 def _find_n_column(table: Table) -> Optional[str]:
     for h in table.header:
         if is_n_column(h):
@@ -337,7 +361,7 @@ def build_spec(case: Case, table: Optional[Table] = None) -> dict:
         # group column for wide layout is the x category itself
         spec["layout"] = "wide"
         for col in series_cols:
-            err_col, err_type = _match_error_column(table, col)
+            err_col, errs, errs_lo, err_type = _series_errors(table, col)
             label, unit = parse_unit_from_label(col)
             spec["series"].append({
                 "name": label or col,
@@ -348,11 +372,12 @@ def build_spec(case: Case, table: Optional[Table] = None) -> dict:
                 "x_values": x_values,
                 "error_column": err_col,
                 "error_type": err_type,
-                "errors": table.numeric_column(err_col) if err_col else None,
+                "errors": errs,
+                "errors_lo": errs_lo,
                 "source_file": table.name,
                 "source_column": col,
                 "source_rows": list(range(table.n_rows())),
-                "error_source_column": err_col,
+                "error_source_column": err_col if err_col else col,
             })
     else:
         # long layout: cat + value (+ optional group)
@@ -364,8 +389,7 @@ def build_spec(case: Case, table: Optional[Table] = None) -> dict:
         xvals = [str(v) if v is not None else "" for v in table.column(x_col)]
         yvals = table.numeric_column(y_col)
         label, unit = parse_unit_from_label(y_col)
-        err_col, err_type = _match_error_column(table, y_col)
-        errvals = table.numeric_column(err_col) if err_col else None
+        err_col, errvals, errvals_lo, err_type = _series_errors(table, y_col)
 
         if group_col:
             groups = []
@@ -396,10 +420,11 @@ def build_spec(case: Case, table: Optional[Table] = None) -> dict:
                     "error_column": err_col,
                     "error_type": err_type,
                     "errors": [errvals[i] for i in idxs] if errvals else None,
+                    "errors_lo": [errvals_lo[i] for i in idxs] if errvals_lo else None,
                     "source_file": table.name,
                     "source_column": y_col,
                     "source_rows": idxs,
-                    "error_source_column": err_col,
+                    "error_source_column": err_col  if err_col else y_col,
                 })
         else:
             x_is_numeric = _is_numeric(table, x_col) and not _is_categorical(table, x_col)
@@ -427,10 +452,11 @@ def build_spec(case: Case, table: Optional[Table] = None) -> dict:
                 "error_column": err_col,
                 "error_type": err_type,
                 "errors": errvals,
+                "errors_lo": errvals_lo,
                 "source_file": table.name,
                 "source_column": y_col,
                 "source_rows": list(range(table.n_rows())),
-                "error_source_column": err_col,
+                "error_source_column": err_col if err_col else y_col,
             }]
 
     # shared y label / unit from the first series
