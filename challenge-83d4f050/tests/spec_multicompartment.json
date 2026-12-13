@@ -1,37 +1,169 @@
 {
   "layout_type": "compartments",
   "compartments": [
-    {"id": "extracellular", "label": "Extracellular"},
-    {"id": "membrane", "label": "Plasma membrane"},
-    {"id": "cytosol", "label": "Cytosol"},
-    {"id": "nucleus", "label": "Nucleus"}
+    {
+      "id": "extracellular",
+      "label": "Extracellular"
+    },
+    {
+      "id": "membrane",
+      "label": "Plasma membrane"
+    },
+    {
+      "id": "cytosol",
+      "label": "Cytosol"
+    },
+    {
+      "id": "nucleus",
+      "label": "Nucleus"
+    }
   ],
   "entities": [
-    {"id": "ligand", "label": "Ligand A", "category": "molecule", "compartment": "extracellular",
-     "sources": [{"locator": "synthetic p1", "quote": "Ligand A"}]},
-    {"id": "receptor", "label": "Receptor B", "category": "protein", "compartment": "membrane",
-     "sources": [{"locator": "synthetic p1", "quote": "Receptor B"}]},
-    {"id": "kinase", "label": "Kinase C", "category": "protein", "compartment": "cytosol",
-     "sources": [{"locator": "synthetic p2", "quote": "Kinase C"}]},
-    {"id": "phos", "label": "Kinase C*", "category": "protein", "compartment": "cytosol",
-     "sources": [{"locator": "synthetic p2", "quote": "phosphorylated Kinase C"}]},
-    {"id": "tf", "label": "TF D", "category": "protein", "compartment": "cytosol",
-     "sources": [{"locator": "synthetic p2", "quote": "TF D"}]},
-    {"id": "gene", "label": "Gene E", "category": "gene", "compartment": "nucleus",
-     "sources": [{"locator": "synthetic p3", "quote": "Gene E"}]}
+    {
+      "id": "ligand",
+      "label": "Ligand A",
+      "category": "molecule",
+      "compartment": "extracellular",
+      "sources": [
+        {
+          "locator": "synthetic p1",
+          "quote": "Ligand A"
+        }
+      ]
+    },
+    {
+      "id": "receptor",
+      "label": "Receptor B",
+      "category": "protein",
+      "compartment": "membrane",
+      "sources": [
+        {
+          "locator": "synthetic p1",
+          "quote": "Receptor B"
+        }
+      ]
+    },
+    {
+      "id": "kinase",
+      "label": "Kinase C",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "synthetic p2",
+          "quote": "Kinase C"
+        }
+      ]
+    },
+    {
+      "id": "phos",
+      "label": "Phospho-Kinase C",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "synthetic p2",
+          "quote": "phosphorylated Kinase C"
+        }
+      ]
+    },
+    {
+      "id": "tf",
+      "label": "TF D",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "synthetic p2",
+          "quote": "TF D"
+        }
+      ]
+    },
+    {
+      "id": "gene",
+      "label": "Gene E",
+      "category": "gene",
+      "compartment": "nucleus",
+      "sources": [
+        {
+          "locator": "synthetic p3",
+          "quote": "Gene E"
+        }
+      ]
+    }
   ],
   "relations": [
-    {"id": "r1", "source": "ligand", "target": "receptor", "type": "binds",
-     "sources": [{"locator": "synthetic p1", "quote": "Ligand A binds Receptor B"}]},
-    {"id": "r2", "source": "receptor", "target": "kinase", "type": "activates",
-     "sources": [{"locator": "synthetic p2", "quote": "Receptor B activates Kinase C"}]},
-    {"id": "r3", "source": "kinase", "target": "phos", "type": "phosphorylates",
-     "sources": [{"locator": "synthetic p2", "quote": "Kinase C autophosphorylates"}]},
-    {"id": "r4", "source": "phos", "target": "tf", "type": "translocates",
-     "sources": [{"locator": "synthetic p2", "quote": "phosphorylated C translocates TF D"}]},
-    {"id": "r5", "source": "tf", "target": "gene", "type": "activates",
-     "sources": [{"locator": "synthetic p3", "quote": "TF D activates Gene E"}]},
-    {"id": "r6", "source": "gene", "target": "kinase", "type": "inhibits",
-     "sources": [{"locator": "synthetic p3", "quote": "Gene E product inhibits Kinase C (negative feedback)"}]}
+    {
+      "id": "r1",
+      "source": "ligand",
+      "target": "receptor",
+      "type": "binds",
+      "sources": [
+        {
+          "locator": "synthetic p1",
+          "quote": "Ligand A binds Receptor B"
+        }
+      ]
+    },
+    {
+      "id": "r2",
+      "source": "receptor",
+      "target": "kinase",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "synthetic p2",
+          "quote": "Receptor B activates Kinase C"
+        }
+      ]
+    },
+    {
+      "id": "r3",
+      "source": "kinase",
+      "target": "phos",
+      "type": "phosphorylates",
+      "sources": [
+        {
+          "locator": "synthetic p2",
+          "quote": "Kinase C autophosphorylates to yield Phospho-Kinase C"
+        }
+      ]
+    },
+    {
+      "id": "r4",
+      "source": "phos",
+      "target": "tf",
+      "type": "translocates",
+      "sources": [
+        {
+          "locator": "synthetic p2",
+          "quote": "phosphorylated C translocates TF D"
+        }
+      ]
+    },
+    {
+      "id": "r5",
+      "source": "tf",
+      "target": "gene",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "synthetic p3",
+          "quote": "TF D activates Gene E"
+        }
+      ]
+    },
+    {
+      "id": "r6",
+      "source": "gene",
+      "target": "kinase",
+      "type": "inhibits",
+      "sources": [
+        {
+          "locator": "synthetic p3",
+          "quote": "Gene E product inhibits Kinase C (negative feedback)"
+        }
+      ]
+    }
   ]
 }
