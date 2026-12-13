@@ -11,8 +11,9 @@ import argparse
 import json
 import os
 import sys
+import time
 
-from . import caseio, checks, deck, material, model, render, result, timing
+from . import adapt, caseio, checks, deck, material, model, render, result, timing
 
 
 def load_json(path):
@@ -39,6 +40,15 @@ def main(argv=None):
 
     os.makedirs(args.work, exist_ok=True)
     os.makedirs(args.out, exist_ok=True)
+
+    # Phase clock: hard timepoints so a slow run degrades honestly (partial)
+    # instead of exhausting the sandbox budget and producing nothing.
+    t0 = time.time()
+    deadline = float(os.environ.get("TALK_DEADLINE", "900"))
+    phase = {"started_at": t0}
+
+    def _mark(name):
+        phase[name] = round(time.time() - t0, 2)
 
     # 1) read the actual case (alias-tolerant)
     case_path = os.path.join(args.input, "case.json")
@@ -86,20 +96,30 @@ def main(argv=None):
     plan["_case_aliases_used"] = case.get("_aliases_used", [])
 
     # 4) timing
-    tm = timing.compute_timing(plan)
+    _mark("case_read")
+    try:
+        tm = timing.compute_timing(plan)
+    except ValueError as e:
+        print(f"error: timing failed: {e}", file=sys.stderr)
+        return 2
+    _mark("timing")
 
     # 5) structural + evidence + material checks
     issues += checks.run_checks(plan, tm)
     mat_texts = material.load_material_texts(args.input, case.get("materials"))
     issues += checks.run_material_checks(plan, mat_texts)
 
-    # 6) template resolution
+    # 6) template / starting-deck resolution
     template = None
+    start_deck = None
     tpl = plan["constraints"].get("template")
     if tpl:
         cand = tpl if os.path.isabs(tpl) else os.path.join(args.input, tpl)
         if os.path.exists(cand):
-            template = cand
+            if "starting_deck" in case.get("_aliases_used", []) or plan.get("edit_map"):
+                start_deck = cand
+            else:
+                template = cand
         else:
             issues.append({
                 "level": "error",
@@ -107,19 +127,50 @@ def main(argv=None):
                 "message": f"case specifies template '{tpl}' but file not found at {cand}",
             })
 
-    # 7) deck: build deterministically, then verify the product
+    # 7) deck: build deterministically (or edit the starting deck in place on a
+    #    copy), then verify the product
     pptx_path = os.path.join(args.out, "talk.pptx")
     deck_info = {"path": "talk.pptx", "slides": 0, "template_used": None,
                  "deterministic": None, "sha256": None}
-    try:
-        deck_info = deck.deterministic_build(plan, tm, pptx_path, template)
-    except Exception as e:  # noqa: BLE001
-        issues.append({"level": "error", "code": "deck_build_failed", "message": str(e)})
+    adapt_report = None
+    if start_deck:
+        adapt_report = adapt.adapt_starting_deck(plan, start_deck, pptx_path, args.work)
+        if adapt_report.get("status") == "ok":
+            deck_info.update({
+                "slides": len(adapt_report.get("modified_slides", []))
+                + len(adapt_report.get("appended_slides", []))
+                + len(adapt_report.get("kept_slides", [])),
+                "template_used": os.path.basename(start_deck),
+                "mode": "starting_deck_edit",
+                "deterministic": True,
+                "deterministic_method": "original_copy",
+                "change_log": adapt_report.get("change_log", []),
+            })
+        else:
+            issues.append({
+                "level": "warning",
+                "code": "starting_deck_unavailable",
+                "message": f"starting deck not editable ({adapt_report.get('reason')}); rebuilding from template/blank",
+            })
+            start_deck = None
+    if not start_deck:
+        try:
+            deck_info = deck.deterministic_build(plan, tm, pptx_path, template)
+        except Exception as e:  # noqa: BLE001
+            issues.append({"level": "error", "code": "deck_build_failed", "message": str(e)})
+    _mark("deck")
+
+    for s_id in (deck_info.get("overflow") or []):
+        issues.append({
+            "level": "warning",
+            "code": "slide_content_overflow",
+            "message": f"slide {s_id}: text still overflows at the {deck.FONT_FLOOR}pt floor — shorten the bullets",
+        })
 
     verify = {}
     if os.path.exists(pptx_path):
         verify = deck.verify_deck(pptx_path, plan)
-        if not verify.get("slide_count_ok"):
+        if not verify.get("slide_count_ok") and not start_deck:
             issues.append({"level": "error", "code": "deck_slide_count_mismatch",
                            "message": f"built deck has {verify.get('slide_count')} slides, plan has {len(plan['slides'])}"})
         if not verify.get("no_placeholder_residue"):
@@ -128,6 +179,9 @@ def main(argv=None):
         if not verify.get("notes_complete"):
             issues.append({"level": "warning", "code": "deck_notes_incomplete",
                            "message": "some slides have empty speaker notes"})
+        if not verify.get("key_numbers_visible"):
+            issues.append({"level": "error", "code": "deck_key_number_missing",
+                           "message": "a declared key number is missing from the visible deck text"})
 
     # 8) text outputs
     files = {"pptx": "talk.pptx" if os.path.exists(pptx_path) else None}
@@ -145,21 +199,38 @@ def main(argv=None):
     except Exception as e:  # noqa: BLE001
         issues.append({"level": "error", "code": "write_outputs_failed", "message": str(e)})
 
-    # 9) render previews
+    # 9) render previews (skipped honestly if the deadline is nearly exhausted)
+    _mark("outputs")
     render_info = {"pdf": None, "pngs": [], "status": "skipped", "error": None}
     if os.path.exists(pptx_path):
-        render_info = render.render_previews(pptx_path, args.out)
-        if render_info.get("pdf"):
-            files["pdf"] = render_info["pdf"]
-        if render_info.get("pngs"):
-            files["previews"] = render_info["pngs"]
+        if time.time() - t0 > deadline - 90:
+            render_info["error"] = "deadline guard: rendering skipped to keep the deck deliverable"
+            issues.append({
+                "level": "warning",
+                "code": "phase_deadline_skipped_render",
+                "message": "render skipped because the deadline guard fired — the editable PPTX is still delivered",
+            })
+        else:
+            render_info = render.render_previews(pptx_path, args.out)
+            if render_info.get("pdf"):
+                files["pdf"] = render_info["pdf"]
+            if render_info.get("pngs"):
+                files["previews"] = render_info["pngs"]
+    _mark("render")
 
     # 10) result.json (mirrors output_contract)
     res = result.assemble_result(plan, tm, issues, deck_info, render_info, files, case)
     res["deck"]["verification"] = verify
+    res["phase_seconds"] = phase
+    res["deadline_seconds"] = deadline
     res["material"] = {
         k: v.get("kind") for k, v in mat_texts.items()
     } or None
+    if adapt_report and adapt_report.get("status") == "ok":
+        res["starting_deck"] = {
+            "change_log": adapt_report.get("change_log", []),
+            "original_preserved": os.path.abspath(start_deck),
+        }
     result.write_result(res, args.out)
 
     summary = res["checks"]["summary"]

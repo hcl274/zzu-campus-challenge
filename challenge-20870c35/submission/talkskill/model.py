@@ -132,12 +132,41 @@ def normalize_plan(raw: dict) -> dict:
                     f"slide {s['id']}: evidence.strength must be {sorted(EVIDENCE_STRENGTHS)}"
                 )
             e.setdefault("kind", None)  # number|figure|table|section|quote
+            # key_numbers: the numbers the audience will SEE on this slide.
+            # display must be a verbatim substring of the material; value must
+            # be a finite number (never NaN/Inf/bool/string).
+            kn = e.setdefault("key_numbers", [])
+            if not isinstance(kn, list):
+                raise ValueError(f"slide {s['id']}: evidence.key_numbers must be a list")
+            for k in kn:
+                if not isinstance(k, dict):
+                    raise ValueError(f"slide {s['id']}: key_numbers items must be objects")
+                if not _as_str(k.get("display")).strip():
+                    raise ValueError(
+                        f"slide {s['id']}: key_numbers[].display (verbatim string) is required"
+                    )
+                if "value" in k:
+                    v = k["value"]
+                    if not isinstance(v, (int, float)) or isinstance(v, bool):
+                        raise ValueError(
+                            f"slide {s['id']}: key_numbers[].value must be a number"
+                        )
+                    if v != v or v in (float("inf"), float("-inf")):
+                        raise ValueError(
+                            f"slide {s['id']}: key_numbers[].value must be finite"
+                        )
         p = s.setdefault("priority", 1.0)
         if p not in VALID_PRIORITY:
             raise ValueError(
                 f"slide {s['id']}: priority must be one of {VALID_PRIORITY}"
             )
         s.setdefault("tradeoff_reason", "")
+        lh = s.setdefault("layout_hint", "")
+        if lh not in ("", "default", "title", "agenda", "kpi", "comparison", "limitation", "conclusion"):
+            raise ValueError(
+                f"slide {s['id']}: layout_hint must be one of "
+                "title|agenda|kpi|comparison|limitation|conclusion|default"
+            )
         note = s.setdefault("note", {})
         note.setdefault("core", "")
         note.setdefault("reminder", "")
@@ -174,8 +203,26 @@ def normalize_plan(raw: dict) -> dict:
         q.setdefault("confidence", "medium")
         if q["confidence"] not in QA_CONFIDENCE:
             raise ValueError(f"qa {q['id']}: confidence must be {sorted(QA_CONFIDENCE)}")
+        q.setdefault("answerability", "answerable")
+        if q["answerability"] not in ("answerable", "partially_answerable", "not_answerable"):
+            raise ValueError(
+                f"qa {q['id']}: answerability must be answerable|partially_answerable|not_answerable"
+            )
+        q.setdefault("kind", "other")  # mechanism|data|control|limitation|adversarial_confounding|adversarial_generalization|other
         norm_qa.append(q)
     plan["qa"] = norm_qa
+
+    # --- edit_map: starting-deck preservative editing (optional) ---
+    em = plan.setdefault("edit_map", None)
+    if em is not None:
+        if not isinstance(em, list):
+            raise ValueError("plan.edit_map must be a list of {source, plan_slide}")
+        for i, m in enumerate(em):
+            if not isinstance(m, dict) or not isinstance(m.get("source"), int) \
+                    or not _as_str(m.get("plan_slide")).strip():
+                raise ValueError(
+                    f"edit_map {i}: each entry needs source (int slide number) and plan_slide (slide id)"
+                )
 
     # --- omissions / out-of-scope ledger ---
     omissions = plan.setdefault("omissions", [])

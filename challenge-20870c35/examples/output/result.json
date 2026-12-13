@@ -21,23 +21,26 @@
       "talk_p-5.png",
       "talk_p-6.png",
       "talk_p-7.png",
-      "talk_p-8.png"
+      "talk_p-8.png",
+      "talk_p-9.png"
     ]
   },
   "deck": {
     "path": "examples/output/talk.pptx",
-    "slides": 8,
+    "slides": 9,
     "template_used": null,
     "cjk_font": "Noto Sans CJK SC",
+    "overflow": [],
     "deterministic": true,
     "deterministic_method": "bytes",
-    "sha256": "9bbe6d19a239bad97c28f44b0a28757a2340ea729e9988c6790abe42554a6913",
+    "sha256": "ddb1a541aa0a3b2013f1c9d6106b25f4b31aaac405e74f90499edd424accb840",
     "verification": {
       "slide_count_ok": true,
       "no_placeholder_residue": true,
       "notes_complete": true,
+      "key_numbers_visible": true,
       "issues": [],
-      "slide_count": 8
+      "slide_count": 9
     }
   },
   "render": {
@@ -50,7 +53,8 @@
       "talk_p-5.png",
       "talk_p-6.png",
       "talk_p-7.png",
-      "talk_p-8.png"
+      "talk_p-8.png",
+      "talk_p-9.png"
     ],
     "status": "ok",
     "error": null
@@ -59,7 +63,7 @@
     "total_minutes": 15.0,
     "qa_included": true,
     "qa_minutes": 3.0,
-    "estimated_content_seconds": 323.2,
+    "estimated_content_seconds": 362.1,
     "over_budget": false,
     "overtime_plan": {
       "strategy": "keep must slides; cut lowest-priority/longest first; never delete evidence — move cut slides to the backup appendix",
@@ -68,29 +72,221 @@
         "s7",
         "s1",
         "s5",
-        "s8",
+        "s9",
         "s3",
         "s6",
+        "s8",
         "s4"
       ],
       "cut_to_backup": [],
       "drop": [],
-      "remaining_after_cut_seconds": 323.2,
+      "remaining_after_cut_seconds": 362.1,
       "still_over_budget": false
     },
+    "sections": {
+      "title": {
+        "slides": 1,
+        "est_seconds": 40.8,
+        "cumulative_seconds": 0.0
+      },
+      "background": {
+        "slides": 1,
+        "est_seconds": 39.4,
+        "cumulative_seconds": 0.0
+      },
+      "problem": {
+        "slides": 1,
+        "est_seconds": 45.3,
+        "cumulative_seconds": 0.0
+      },
+      "method": {
+        "slides": 1,
+        "est_seconds": 39.6,
+        "cumulative_seconds": 0.0
+      },
+      "results": {
+        "slides": 3,
+        "est_seconds": 116.1,
+        "cumulative_seconds": 0.0
+      },
+      "conclusion": {
+        "slides": 2,
+        "est_seconds": 80.9,
+        "cumulative_seconds": 0.0
+      }
+    },
     "is_estimate": true
+  },
+  "evidence_matrix": {
+    "page_to_sources": {
+      "s1": [
+        "低温盐模板合成高密度fe–n–c氧还原催化剂"
+      ],
+      "s2": [
+        "氧还原反应(orr)动力学缓慢,当前依赖贵金属铂基催化剂,成本高"
+      ],
+      "s3": [
+        "传统高温热解需要在900°c以上进行,能耗高,且铁原子在高温下易团聚"
+      ],
+      "s4": [
+        "提出一种650°c盐模板辅助合成路线:以氯化锌为牺牲模板,在氨气气氛下活化前驱体"
+      ],
+      "s5": [
+        "半波电位e1/2=0.91v(vsrhe),比对照组高60mv"
+      ],
+      "s6": [
+        "fe–n4活性位密度为2.4x10^19sites/g"
+      ],
+      "s7": [
+        "峰值功率密度210mw/cm²,循环500圈后电压衰减<5%"
+      ],
+      "s8": [
+        "稳定性只测试到500圈",
+        "尚未进行单电池放大验证",
+        "长期耐久(>5000圈)行为未知"
+      ],
+      "s9": [
+        "提出650°c低温合成路线,降低合成能耗",
+        "稳定性只测试到500圈",
+        "长期耐久(>5000圈)行为未知"
+      ]
+    },
+    "source_to_uses": {
+      "problem": {
+        "group": "problem",
+        "quote": "传统高温热解需要在 900°C 以上进行，能耗高，且铁原子在高温下易团聚",
+        "used_by": [
+          {
+            "slide": "s3",
+            "backup": false
+          }
+        ]
+      },
+      "methods": {
+        "group": "methods",
+        "quote": "提出一种 650°C 盐模板辅助合成路线：以氯化锌为牺牲模板，在氨气气氛下活化前驱体",
+        "used_by": [
+          {
+            "slide": "s4",
+            "backup": false
+          }
+        ]
+      },
+      "r1": {
+        "group": "results",
+        "quote": "半波电位 E1/2 = 0.91 V（vs RHE），比对照组高 60 mV",
+        "used_by": [
+          {
+            "slide": "s5",
+            "backup": false
+          },
+          {
+            "qa": "q3"
+          }
+        ]
+      },
+      "r2": {
+        "group": "results",
+        "quote": "Fe–N4 活性位密度为 2.4×10^19 sites/g",
+        "used_by": [
+          {
+            "slide": "s6",
+            "backup": false
+          }
+        ]
+      },
+      "r3": {
+        "group": "results",
+        "quote": "峰值功率密度 210 mW/cm²，循环 500 圈后电压衰减 <5%",
+        "used_by": [
+          {
+            "slide": "s7",
+            "backup": false
+          }
+        ]
+      },
+      "limitations": {
+        "group": "limitations",
+        "quote": "稳定性只测试到 500 圈",
+        "used_by": [
+          {
+            "slide": "s8",
+            "backup": false
+          },
+          {
+            "slide": "s8",
+            "backup": false
+          },
+          {
+            "slide": "s8",
+            "backup": false
+          },
+          {
+            "slide": "s9",
+            "backup": false
+          },
+          {
+            "slide": "s9",
+            "backup": false
+          },
+          {
+            "qa": "q2"
+          },
+          {
+            "qa": "q2"
+          }
+        ]
+      },
+      "contributions": {
+        "group": "contributions",
+        "quote": "提出 650°C 低温合成路线，降低合成能耗",
+        "used_by": [
+          {
+            "slide": "s9",
+            "backup": false
+          }
+        ]
+      }
+    },
+    "unused_source_items": [
+      {
+        "group": "motivation",
+        "id": null,
+        "quote": "如何低温合成高密度fe–n4活性位"
+      }
+    ]
   },
   "checks": {
     "summary": {
       "errors": 0,
       "warnings": 0,
-      "info": 1
+      "info": 5
     },
     "issues": [
       {
         "level": "info",
-        "code": "talk_under_budget",
-        "message": "written notes fill 323s of the 720s content budget — the estimate is a floor, so expand the notes if this is a full talk"
+        "code": "suggest_key_numbers",
+        "message": "slide s3: visible numbers have no key_numbers declared — add key_numbers (display=verbatim source string) for the KPI highlights"
+      },
+      {
+        "level": "info",
+        "code": "suggest_key_numbers",
+        "message": "slide s4: visible numbers have no key_numbers declared — add key_numbers (display=verbatim source string) for the KPI highlights"
+      },
+      {
+        "level": "info",
+        "code": "suggest_key_numbers",
+        "message": "slide s8: visible numbers have no key_numbers declared — add key_numbers (display=verbatim source string) for the KPI highlights"
+      },
+      {
+        "level": "info",
+        "code": "suggest_key_numbers",
+        "message": "slide s9: visible numbers have no key_numbers declared — add key_numbers (display=verbatim source string) for the KPI highlights"
+      },
+      {
+        "level": "info",
+        "code": "source_item_unused",
+        "message": "source.motivation item '如何低温合成高密度fe–n4活性位' is not cited by any slide or QA — cite it or record it in omissions"
       }
     ]
   },
@@ -115,6 +311,20 @@
     "evidence": "evidence.json"
   },
   "unfilled_output_contract": [],
+  "contract_skeleton": {
+    "pptx": "boolean",
+    "notes": "boolean",
+    "evidence": "boolean"
+  },
+  "phase_seconds": {
+    "started_at": 1797159248.9481966,
+    "case_read": 0.1,
+    "timing": 0.27,
+    "deck": 1.01,
+    "outputs": 1.35,
+    "render": 5.51
+  },
+  "deadline_seconds": 900.0,
   "material": {
     "material.md": "text"
   }

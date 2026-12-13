@@ -5,6 +5,8 @@ measured rehearsal. The result must say so explicitly.
 """
 from __future__ import annotations
 
+import math
+
 from . import model
 
 
@@ -54,7 +56,13 @@ def compute_timing(plan: dict) -> dict:
         note = s.get("note", {}) or {}
         reading = float(note.get("reading_seconds", 0.0) or 0.0)
         reading += 4.0 * len(s.get("figure_refs", []) or [])
-        est = round(max(1.0, est + reading), 1)
+        raw = est + reading
+        if not math.isfinite(raw):
+            raise ValueError(
+                f"slide {s['id']}: estimated seconds is not finite — "
+                "check note text and reading_seconds for non-numeric content"
+            )
+        est = round(max(1.0, raw), 1)
         s["est_seconds"] = est
         cumulative += est
         per_slide.append(

@@ -8,25 +8,26 @@
 
 ## 设计：spec-first，语义与机制分离
 
-Agent 负责语义判断，确定性工具包负责机制计算：
+Agent 负责语义判断（读题、抽证据、取舍、写 plan.json），确定性工具包负责机制计算与校验：
 
 ```
-材料 → 来源抽取 → 听众分析 → 内容取舍 → 页级主张+证据 → 时间预算
-     → 可编辑 PPTX + 逐页备注 + 问答 → 渲染检查 → result.json
+材料 → 来源抽取(证据账本) → 听众分析 → 内容取舍 → 页级主张+证据+key_numbers
+     → 时间预算(下限估算) → 可编辑 PPTX(模板继承+分节版式+字号阶梯) + 逐页备注
+     → 问答(含敌意探针) → 渲染检查(亲眼看成品) → result.json(契约镜像)
 ```
 
-- Agent 写一个 `plan.json`（单一事实源）：来源抽取、听众分析、每页 claim/证据/备注、优先级、问答。
-- `talkskill/` 校验并确定性地完成：时间预算、超时重排、PPTX/备注生成、证据映射、问答口径校验、渲染、`result.json`。
+## 关键能力（v2 强化）
 
-## 与现有公开方案的差异（详见 RESEARCH.md）
-
-1. **听众先验知识显式建模**：`unknown_concepts` 逐项带释义与来源定位，驱动背景占比与术语解释。
-2. **逐页时间预算 + 超时自动重排**：按优先级把低优先级/长页移入备用附录，绝不静默删除证据或掩盖局限。
-3. **页级证据映射 + 机械闸门**：每页 claim 的数值回验到 `locator` + 逐字 `quote`；并做 `quote_not_verbatim`（quote 必须逐字出现在真实材料里）、`locator_file_unknown`、`claim_number_not_in_quote` 三重校验。
-4. **问答口径一致性**：Q&A 答案与所引用页面做数值交叉校验。
-5. **中英统一语速下限模型**（含看图静默秒数），并显式标注「估算、非实测试讲」。
-6. **确定性 + 成品级校验**：deck 双跑验证可复现；重开成品校验页数、占位符残留、备注完整性。
-7. **case.json 别名鲁棒 + output_contract 镜像**：容忍 `duration_min`/`slide_limit`/`starting_deck` 等字段别名，case 固定约束覆盖 plan；原始 `output_contract` 键逐一镜像到 `result.json` 并映射产物。
+1. **产物优先主循环**：构建 → 读 checks.issues → **逐页打开渲染 PNG 亲眼看** → 修 plan → 重建（≤3 轮），把溢出/对比度/重复标题在交付前消灭。
+2. **真实模板继承 + 分节版式**：遍历所有 slide master 选版式（partname 消歧）；标题/议程/证据/KPI 卡片/对比/局限/结论七种版式；抗溢出字号阶梯（18→13pt 地板）+ 溢出如实上报；zip 归一化保证**字节级确定性重建**。
+3. **关键数字三重闸门**：`key_numbers.display` 必须逐字来自材料 → 逐字出现在页内可见文本（构建时检查）→ 成品回读复核（`key_number_not_visible` / `deck_key_number_missing`）。
+4. **证据矩阵闭合**：`page→sources` 与 `source→uses` 双向对账；被提取却未被引用的来源条目报 `source_item_unused`。
+5. **问答三态可答性 + 敌意探针**：`answerable/partially_answerable/not_answerable`；强制 `adversarial_confounding`（混杂/基线公平）与 `adversarial_generalization`（泛化）两条；答案数字必须在自身证据 quote 内。
+6. **讲稿-页面隔离**：备注与页面文字的 4-gram 包含率 ≥0.8 即报 `notes_duplicate_visible`（备注必须补充讲法，不得复读页面）。
+7. **起始稿 preservative editing**：在副本上原地改写（keep/modify/append + change_log），绝不覆盖原文件；不可编辑则降级重建并记录。
+8. **时间诚实**：语速下限估算（中文 220 字/分、英文 130 词/分 + 页开销/看图秒数），显式标注「估算、非实测试讲」；数值有限性检查（NaN/Inf 拒绝）；超时按优先级重排、不删证据；阶段截止线超时诚实降级 partial。
+9. **case.json 别名鲁棒 + 契约镜像**：容忍 `duration_min`/`slide_limit`/`starting_deck` 等别名；case 固定约束覆盖 plan；output_contract 键逐一镜像、未知键填 null 并列 `unfilled_output_contract`，绝不编造。
+10. **实测增益（A/B）**：`talkskill/gain_check.py` 用同一材料对「无 Skill 基线」与「本 Skill 检查器」注入 5 类缺陷（编造数字/引文改写/数字无出处/缺局限页/备注复读），实测 **基线 0/5，本 Skill 5/5**（`tests/test_gain_check.py`，两次运行结果一致）。
 
 ## 运行（Harbor 契约）
 
@@ -39,35 +40,28 @@ python3 /skills/weekly-skill/run.py \
 
 产物（`/app/output`）：`talk.pptx`（可编辑+备注）、`talk.pdf`、`talk_p*.png`、
 `notes.md`、`qa.md`、`evidence.json`、`timing.json`、`timing.csv`、
-`tradeoffs.md`、`plan.json`、`result.json`。
-
-预算：64 次模型请求 / 900 秒 / 单次回复 16384 tokens（含推理）。提交只含 Skill 与必要文本资源（12 个文本文件，无符号链接、无凭据）。
+`tradeoffs.md`、`plan.json`、`result.json`（含 `evidence_matrix`、`phase_seconds`）。
 
 ## 本地自测矩阵
 
-`tests/run_tests.py` 覆盖（自建虚构材料，非正式案例）：
+`tests/run_tests.py`（8 组）+ `tests/test_v2.py`（新闸门）+ `tests/test_gain_check.py`（A/B 增益）+ `tests/test_adapt.py`（起始稿）：
 
 | 条件 | 测试 |
 |---|---|
-| 跨学科听众 + 含问答 | `plan_interdisciplinary.json` |
-| 专业/评审听众 + 不含问答 | `plan_committee.json` |
+| 跨学科/评审听众、含/不含问答 | `plan_interdisciplinary.json` / `plan_committee.json`（9 页含 KPI 与局限页） |
 | 短时/超时 | 1 分钟预算 → 检测超时并保留 must 页 |
-| 固定页数 | `max_slides=4` → `slide_count_over_limit` 报错 |
-| 缺关键章节 | 删除 results 页 → `missing_section` 告警 |
-| 数值无证据出处 | claim 数字不在 quote → `claim_number_not_in_quote` 告警 |
-| 缺模板文件 | `template=nope.pptx` → `template_missing` 报错 |
+| 固定页数 / 缺章节 / 数值无出处 / 缺模板 | `slide_count_over_limit` / `missing_section` / `claim_number_not_in_quote` / `template_missing` |
+| key_numbers / 备注复读 / 敌意问答 / 三态可答性 / 矩阵闭合 / 泛标题 | `test_v2.py` |
+| 缺陷注入 A/B / 起始稿原地编辑 | `test_gain_check.py` / `test_adapt.py` |
 
 ```bash
-cd tests && python3 run_tests.py
+cd tests && python3 run_tests.py && python3 test_v2.py && python3 test_gain_check.py && python3 test_adapt.py
 ```
 
-### 真实材料多轮测试（arXiv:1706.03762，Attention Is All You Need）
+### 真实材料多轮测试
 
-用真实论文做了多轮迭代，机械闸门实际拦截了两处问题并已修复：
-
-- 第 1 轮：`claim_number_not_in_quote`（claim 写「2 BLEU」而原文是「2.0 BLEU」）、`quote_not_verbatim`（「The」与原文「the」大小写不一致）→ 修复后第 2 轮 success。
-- 超时场景：4 分钟预算下，priority 1.0 的页全部保留、0.7 的页移入备用，并诚实报 `still_over_budget`（不删证据）。
-- 评审听众 + 含问答：`qa_included=true`、`output_contract` 全键镜像、`unfilled_output_contract=[]`，success。
+- **arXiv:1706.03762（Attention Is All You Need）**：第 1 轮闸门拦截两处真实错误（「2 BLEU」应为「2.0 BLEU」；「The」vs 原文「the」大小写）→ 修复后 success；4 分钟超时场景 must 页全保留、低优先级移入备用并诚实报 `still_over_budget`；评审听众+含问答契约全键镜像。
+- **Energies 10.3390/en16176328**：作为第二份真实材料跑通全链路（见 RESearch 记录）。
 
 ## 原创性与许可
 

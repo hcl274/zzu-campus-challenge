@@ -30,6 +30,29 @@ def numbers_in(text: str):
     )
 
 
+def _norm(text: str) -> str:
+    from . import material as mat
+
+    return mat.normalize_for_match(text)
+
+
+def _slide_visible_text(s: dict) -> str:
+    return " ".join([s["title"], s["claim"]] + (s.get("bullets", []) or []))
+
+
+def _char_grams(text: str, n: int = 4):
+    t = _norm(text)
+    if len(t) < n:
+        return {t}
+    return {t[i : i + n] for i in range(len(t) - n + 1)}
+
+
+NOT_ANSWERABLE_MARKER = re.compile(
+    r"缺少|未报告|未给出|数据缺失|尚无|not reported|no evidence|not available|unknown",
+    re.IGNORECASE,
+)
+
+
 def run_checks(plan: dict, timing: dict) -> list:
     issues = []
 
@@ -48,7 +71,22 @@ def run_checks(plan: dict, timing: dict) -> list:
     # 2. Per-slide evidence binding + numeric traceability.
     # The title slide is a summary; its numbers are covered by the body slides,
     # so it is exempt from the per-quote numeric check (evidence still required).
+    GENERIC_TITLES = {
+        "背景", "background", "方法", "methods", "结果", "results",
+        "结论", "conclusion", "讨论", "discussion", "实验", "experiments",
+    }
     for s in plan["slides"]:
+        if str(s.get("title", "")).strip().lower() in GENERIC_TITLES:
+            issues.append(
+                {
+                    "level": "warning",
+                    "code": "generic_slide_title",
+                    "message": (
+                        f"slide {s['id']}: title '{s['title']}' is a generic paper-section "
+                        "name — write an action title that states this page's claim"
+                    ),
+                }
+            )
         if s["section"] == "title":
             continue
         claim_nums = numbers_in(s["claim"])
@@ -70,6 +108,59 @@ def run_checks(plan: dict, timing: dict) -> list:
                     "message": f"slide {s['id']}: estimated {s['est_seconds']} s exceeds {DENSE_SLIDE_SECONDS} s — split the slide",
                 }
             )
+
+        # Key numbers: the numbers the audience SEES must match the material.
+        visible = _slide_visible_text(s)
+        nvis = _norm(visible)
+        declared = 0
+        for e in s.get("evidence", []):
+            for kn in e.get("key_numbers", []) or []:
+                declared += 1
+                disp = _norm(kn.get("display", ""))
+                if disp and disp not in nvis:
+                    issues.append(
+                        {
+                            "level": "error",
+                            "code": "key_number_not_visible",
+                            "message": (
+                                f"slide {s['id']}: key number '{kn.get('display')}' is not "
+                                "verbatim on the visible slide text — the audience must see "
+                                "the exact source number"
+                            ),
+                        }
+                    )
+        if numbers_in(visible) and declared == 0:
+            issues.append(
+                {
+                    "level": "info",
+                    "code": "suggest_key_numbers",
+                    "message": (
+                        f"slide {s['id']}: visible numbers have no key_numbers declared — "
+                        "add key_numbers (display=verbatim source string) for the KPI highlights"
+                    ),
+                }
+            )
+
+        # Speaker notes must ADD value, not restate the slide. Containment of
+        # the notes' 4-grams inside the visible text flags notes that just
+        # repeat the slide (Jaccard would dilute the signal with the bullets).
+        core = s.get("note", {}).get("core", "")
+        if len(_norm(core)) >= 20 and len(nvis) >= 20:
+            core_grams = _char_grams(core)
+            visible_grams = _char_grams(visible)
+            overlap = len(core_grams & visible_grams) / max(1, len(core_grams))
+            if overlap >= 0.8:
+                issues.append(
+                    {
+                        "level": "warning",
+                        "code": "notes_duplicate_visible",
+                        "message": (
+                            f"slide {s['id']}: speaker notes (4-gram containment {overlap:.2f}) "
+                            "just restate the visible slide text — rewrite the notes as spoken "
+                            "elaboration, transition, emphasis and backup"
+                        ),
+                    }
+                )
 
     # 3. Fixed page budget
     max_slides = plan["constraints"].get("max_slides")
@@ -136,6 +227,20 @@ def run_checks(plan: dict, timing: dict) -> list:
                 }
             )
         ans_nums = numbers_in(q["answer"])
+        # Answer numbers must sit inside the QA's own evidence quotes.
+        qa_quote = " ".join(e.get("quote", "") for e in q.get("evidence", []))
+        not_in_quote = ans_nums - numbers_in(qa_quote)
+        if not_in_quote:
+            issues.append(
+                {
+                    "level": "warning",
+                    "code": "qa_answer_number_not_in_quote",
+                    "message": (
+                        f"qa {q['id']}: numbers {sorted(not_in_quote)} in the answer are not "
+                        "in its evidence quotes — confirm they come from the source"
+                    ),
+                }
+            )
         for sid in q.get("slides", []):
             overlap = ans_nums - numbers_in(slide_text.get(sid, ""))
             if overlap:
@@ -146,6 +251,61 @@ def run_checks(plan: dict, timing: dict) -> list:
                         "message": f"qa {q['id']}: numbers {sorted(overlap)} do not appear on referenced slide {sid} — confirm they are in the source, not invented",
                     }
                 )
+        # Three-state answerability: 'not_answerable' must say WHAT evidence is
+        # missing, so the speaker can honestly decline instead of inventing.
+        if q.get("answerability") == "not_answerable" and not NOT_ANSWERABLE_MARKER.search(
+            q["answer"]
+        ):
+            issues.append(
+                {
+                    "level": "error",
+                    "code": "qa_not_answerable_no_reason",
+                    "message": (
+                        f"qa {q['id']}: marked not_answerable but the answer does not state "
+                        "what evidence is missing (需要写明缺少什么证据/未报告什么)"
+                    ),
+                }
+            )
+
+    # Adversarial probes: a rigorous talk preps the two hardest questions —
+    # confounding/baseline fairness and out-of-distribution generalization.
+    if plan["qa"]:
+        kinds = {q.get("kind") for q in plan["qa"]}
+        adv = {"adversarial_confounding", "adversarial_generalization"}
+        if not (adv & kinds):
+            issues.append(
+                {
+                    "level": "warning",
+                    "code": "qa_missing_adversarial",
+                    "message": (
+                        "qa has no adversarial probes — add at least one confounding/"
+                        "baseline-fairness question and one generalization question"
+                    ),
+                }
+            )
+        elif not adv <= kinds:
+            issues.append(
+                {
+                    "level": "info",
+                    "code": "qa_adversarial_partial",
+                    "message": f"qa covers only {sorted(adv & kinds)} of the two adversarial probe kinds",
+                }
+            )
+
+    # Evidence matrix closure: every extracted source item should be USED
+    # somewhere (slide, QA or recorded omission); orphans signal dropped facts.
+    matrix = build_evidence_matrix(plan)
+    for item in matrix["unused_source_items"]:
+        issues.append(
+            {
+                "level": "info",
+                "code": "source_item_unused",
+                "message": (
+                    f"source.{item['group']} item '{item.get('id') or item['quote'][:30]}' "
+                    "is not cited by any slide or QA — cite it or record it in omissions"
+                ),
+            }
+        )
 
     return issues
 
@@ -161,6 +321,88 @@ def _locator_file(locator: str) -> str:
     if m:
         return m.group(1)
     return s.strip().split()[0] if s.strip().split() else ""
+
+
+def build_evidence_matrix(plan: dict) -> dict:
+    """Bidirectional evidence ledger: page→sources and source→uses.
+
+    The source inventory (source.problem/motivation/methods/results/
+    contributions/limitations) is matched to slide/QA evidence by normalized
+    quote text. Closure rule: an extracted source item that no slide or QA
+    cites is reported so the agent either cites it or records the omission.
+    """
+    src = plan.get("source", {}) or {}
+    ledger = {}
+    for group in ("problem", "motivation", "methods", "results", "contributions", "limitations"):
+        items = src.get(group, [])
+        if isinstance(items, dict):
+            items = [items]
+        for it in items or []:
+            if not isinstance(it, dict):
+                continue
+            q = _norm(str(it.get("quote", "")))
+            if q:
+                ledger.setdefault(q, {"group": group, "id": it.get("id")})
+
+    def _find_entry(q):
+        """Exact match first; else substring containment either way (a slide
+        quote that extends the source quote still uses that source item).
+        Containment only applies to quotes long enough to be unambiguous."""
+        if q in ledger:
+            return ledger[q]
+        if len(q) >= 16:
+            for lq, entry in ledger.items():
+                if q in lq or lq in q:
+                    return entry
+        return None
+
+    page_to_sources = {}
+    source_to_uses = {}
+    for s in plan["slides"]:
+        quotes = []
+        for e in s.get("evidence", []):
+            q = _norm(str(e.get("quote", "")))
+            if not q:
+                continue
+            quotes.append(q)
+            entry = _find_entry(q)
+            if entry:
+                key = entry.get("id") or f"{entry['group']}"
+                use = source_to_uses.setdefault(key, {
+                    "group": entry["group"],
+                    "quote": e.get("quote", "")[:80],
+                    "used_by": [],
+                })
+                use["used_by"].append({
+                    "slide": s["id"],
+                    "backup": s.get("priority") in (0.0, 0.4),
+                })
+        page_to_sources[s["id"]] = quotes
+    for q in plan["qa"]:
+        for e in q.get("evidence", []):
+            qq = _norm(str(e.get("quote", "")))
+            entry = _find_entry(qq)
+            if entry:
+                key = entry.get("id") or f"{entry['group']}"
+                use = source_to_uses.setdefault(key, {
+                    "group": entry["group"],
+                    "quote": e.get("quote", "")[:80],
+                    "used_by": [],
+                })
+                use["used_by"].append({"qa": q["id"]})
+
+    used_keys = set(source_to_uses)
+    unused = []
+    for q, entry in ledger.items():
+        key = entry.get("id") or f"{entry['group']}"
+        if key not in used_keys:
+            unused.append({"group": entry["group"], "id": entry.get("id"), "quote": q[:80]})
+
+    return {
+        "page_to_sources": page_to_sources,
+        "source_to_uses": source_to_uses,
+        "unused_source_items": unused,
+    }
 
 
 def run_material_checks(plan: dict, material_texts: dict) -> list:

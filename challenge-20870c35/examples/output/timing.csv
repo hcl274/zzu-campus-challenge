@@ -6,4 +6,5 @@ s4,method,650°C 盐模板路线,0.7,39.6,165.1,kept
 s5,results,活性：半波电位 0.91 V,1.0,41.4,206.5,kept
 s6,results,Fe–N4 位点密度,0.7,34.7,241.2,kept
 s7,results,锌空电池器件验证,1.0,40.0,281.2,kept
-s8,conclusion,贡献与适用边界,1.0,42.0,323.2,kept
+s8,conclusion,已知局限：稳定性边界与未验证项,0.7,38.9,320.1,kept
+s9,conclusion,贡献与适用边界,1.0,42.0,362.1,kept

@@ -6,6 +6,7 @@ import json
 import os
 
 from . import caseio, model
+from .checks import build_evidence_matrix
 
 
 def _fmt_min_sec(seconds: float) -> str:
@@ -52,7 +53,15 @@ def write_notes(plan, timing, out_dir):
 def write_qa(plan, out_dir):
     lines = ["# 问答准备（答案要点须回到源材料证据）", ""]
     for q in plan["qa"]:
-        lines.append(f"## {q['id']} · 置信度 {q.get('confidence','medium')}")
+        extra = []
+        if q.get("kind"):
+            extra.append(f"类型 {q['kind']}")
+        if q.get("answerability") and q.get("answerability") != "answerable":
+            extra.append(f"可答性 {q['answerability']}")
+        lines.append(
+            f"## {q['id']} · 置信度 {q.get('confidence','medium')}"
+            + (f" · {' · '.join(extra)}" if extra else "")
+        )
         lines.append(f"问：{q['question']}")
         lines.append(f"答：{q['answer']}")
         for e in q.get("evidence", []):
@@ -159,8 +168,10 @@ def assemble_result(plan, timing, checks, deck_info, render_info, files, case) -
             "estimated_content_seconds": timing["estimated_content_seconds"],
             "over_budget": timing["over_budget"],
             "overtime_plan": timing["overtime_plan"],
+            "sections": timing.get("sections", {}),
             "is_estimate": True,
         },
+        "evidence_matrix": build_evidence_matrix(plan),
         "checks": {
             "summary": {"errors": len(errors), "warnings": len(warnings), "info": len(infos)},
             "issues": checks,
@@ -181,7 +192,8 @@ def assemble_result(plan, timing, checks, deck_info, render_info, files, case) -
     }
 
     # Mirror the original output_contract keys onto the result, mapping known
-    # artifact keys to produced files and leaving unknown keys as None.
+    # artifact keys to produced files and leaving unknown keys as None (a null
+    # is an honest "not produced", never a fabricated value).
     contract = {}
     if isinstance(case, dict):
         contract = case.get("output_contract", {}) or {}
@@ -189,6 +201,16 @@ def assemble_result(plan, timing, checks, deck_info, render_info, files, case) -
     result["unfilled_output_contract"] = [
         k for k, v in result["output_contract"].items() if v is None
     ]
+    result["contract_skeleton"] = {
+        k: "string" if isinstance(v, str) else (
+            "array" if isinstance(v, list) else (
+                "number" if isinstance(v, (int, float)) and not isinstance(v, bool) else (
+                    "boolean" if isinstance(v, bool) else "unknown"
+                )
+            )
+        )
+        for k, v in contract.items()
+    }
     return result
 
 

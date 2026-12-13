@@ -3,7 +3,7 @@
   "qa_included": true,
   "qa_minutes": 3.0,
   "content_budget_seconds": 720.0,
-  "estimated_content_seconds": 323.2,
+  "estimated_content_seconds": 362.1,
   "over_budget": false,
   "overtime_plan": {
     "strategy": "keep must slides; cut lowest-priority/longest first; never delete evidence — move cut slides to the backup appendix",
@@ -12,14 +12,15 @@
       "s7",
       "s1",
       "s5",
-      "s8",
+      "s9",
       "s3",
       "s6",
+      "s8",
       "s4"
     ],
     "cut_to_backup": [],
     "drop": [],
-    "remaining_after_cut_seconds": 323.2,
+    "remaining_after_cut_seconds": 362.1,
     "still_over_budget": false
   },
   "slides": [
@@ -82,10 +83,18 @@
     {
       "id": "s8",
       "section": "conclusion",
+      "title": "已知局限：稳定性边界与未验证项",
+      "priority": 0.7,
+      "est_seconds": 38.9,
+      "cumulative_seconds": 320.1
+    },
+    {
+      "id": "s9",
+      "section": "conclusion",
       "title": "贡献与适用边界",
       "priority": 1.0,
       "est_seconds": 42.0,
-      "cumulative_seconds": 323.2
+      "cumulative_seconds": 362.1
     }
   ],
   "sections": {
@@ -115,8 +124,8 @@
       "cumulative_seconds": 0.0
     },
     "conclusion": {
-      "slides": 1,
-      "est_seconds": 42.0,
+      "slides": 2,
+      "est_seconds": 80.9,
       "cumulative_seconds": 0.0
     }
   },
