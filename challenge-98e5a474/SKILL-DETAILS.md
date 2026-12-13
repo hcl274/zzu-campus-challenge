@@ -26,6 +26,8 @@ src/
 ├── figeye.py         # 渲染级几何质检（PNG 空白/裁边/墨迹/DPI、PDF 文本层/边界）
 ├── readback.py       # 逐格式回读矩阵（PDF 字体/文本操作符、PNG pHYs/像素、SVG 图元）
 ├── proof.py          # 运行时双重证明（可编辑性重渲染、数据驱动重渲染）
+├── review.py         # 视觉复核：图页选择评分/双维门控/图源元素证据绑定
+├── chartverify.py    # 图表反向回读/图例双向集合相等/缺失值诚实性
 └── runner.py         # 编排入口：基线结果骨架 + 安全草稿 + PDF 源页渲染 + 溯源重锚定
 ```
 
@@ -49,6 +51,7 @@ src/
 - `verification[{check, result, detail}]`：逐项检查
 - `change_log[]`、`missing_information[]`、`uncertainty[]`
 - 可选 `visual_review[]`、`data_map[]`、`export_attempts[]`、`contract_compliance[]`
+- 顶层 `error`（`{"type","message"}`；成功时 null）、`artifact_hashes`（产物 sha256 哈希链）、`spec_sha256`
 - 可溯源与可证明性字段：`source_versions[]`（材料文件 sha256）、`layout`（画布+布局告警）、`edit_provenance`（编辑案例：source_sha256/changed_ids/preserved_ids/preservation_ok）、`runtime_proofs`（可编辑性/数据驱动运行时证明）、`chart_scales`（图表轴范围）
 - 每个原始 `output_contract` 键原样镜像到根（含 `{"type":"string|array"}` 描述符形式；约 40 个键别名与类型强转容错）
 
@@ -121,13 +124,28 @@ src/
   - 标签↔引文词元匹配的误报：标签含括号限定（"细胞 (Cell)"）、中英混排、缩写（TF）→ 词元级（CJK 连续串/拉丁词）匹配 + 测试夹具引文对齐。
 - **回归结果**：5 个合成基线（concept 含 14 项故意注入的负例）＋ 6 个真实材料（新增外部 SVG 编辑案例）全部符合预期；3 个对抗注入（数值篡改/关系反向/图表篡改）与 3 个新负例（edit_not_found/edit_stale_source/visual_review_missing）均正确降 partial。
 
+### 迭代 6：结构操作字节级化 + 图页选择/双维复核 + 图表反向回读（未提交评测）
+
+- **调研**：派 4 个并行子代理（编辑/视觉复核/图表契约/平台信号）。关键平台结论：评分 = 三案例各自整数打分取平均（非零分全部落在 1/3 格点，最高 240/300=80）；题面含"own16rubric"（每案例 16 项×5 分）；判分是 LLM Judge 的科学判断而非字面导出检查；榜单"75 平台"系两案例高分+一案例短板，高频重提是主流战术；GitHub +5 未计入榜单分；新克隆 myanb7001-dot 仓库补充逐句来源/否定句登记/被动语态方向校正等指引。
+- **更新内容**（3 个实现子代理 + 主进程集成）：
+  - `svg.py`：op 级 `expected` 前置（stale_op）；单引号 id/`id = "x"` 容错；`tag`+`index` 与 `from`/`to` 定位；`replace_text`（expected_counts + 一次性 swap）；**group/add_node 改为 span 级剪切包裹（含无 layer 的外部 SVG 就地包裹与 </svg> 前插入），未触碰元素保持字节不变**；每条 op set 后读回 postcondition 校验；changelog 附 snippet_before/after；`preservation_proof` 支持 allowed_ids 祖先闭包；`_patch_attr` 自闭合标签保形。
+  - `review.py`（新）：`select_pdf_pages`（≤8 页全渲染；长 PDF 按 Fig/图 N 提及评分选页 ±1 邻页、上限 12）；`validate_visual_review` 双维门控（source_relationship_review/rendered_preview_review ∈ passed|partial|failed|unavailable、preview_files 存在性）；`visual_evidence_check`（图源实体/关系必须有 findings 引用其 id/标签词元/关系词，否则 visual_evidence_missing）。
+  - `chart.py`+`chartverify.py`：grouped_bar/stacked_bar/对数轴（y_scale=log，非正值拒绝）；未知类型显式报错；glyph 追加 data-source-locators/data-source-records；`reverse_readback` 独立重推导期望集与最终 SVG 双向比对；`legend_usage_equality` 图例↔用法双向集合相等；`verify_missing_values` 缺失值诚实性。
+  - `runner.py`：接入上述模块；`render_pdf_pages` 支持选页与 pdfinfo 页数；顶层 `error`/`artifact_hashes`/`spec_sha256`；edit 案例写 `changes.json` 哈希链（source/output/operations sha256）与 edit_provenance.output_sha256；chart 渲染 ValueError 优雅降级；"state" 契约别名。
+  - `SKILL.md`：机制图抽取要点小节（关系措辞↔类型表、未知符号空心菱形、T-bar/反馈环/否定句/被动语态/区室住所 vs 目的地/图例双向 1:1/面板 ID/最多两轮修复）+ E3 双维复核与选页规则 + §4 新编辑能力。
+- **迭代中发现并修复的缺陷**：
+  - set_edge 对**裸 `<path>` 边**（外部 SVG 无 data-type 属性）postcondition 误报 → postcondition 改为"data-type 与 marker 双条件"且 data-type 缺省时自动补写。
+  - `_patch_attr` 对自闭合标签追加属性时把 `/` 留在属性前（`/>` → `/ data-type=...>`）→ 保形修复，同修 move/set_edge 的裸 `>` 替换。
+  - postcondition 失败的 op 已实际改动字节但不在 changed_ids → 保源证明误报 violated → changed_ids 改为按 `after_sha256` 存在性提取。
+  - 外部 SVG 无 layer-nodes 时 group/add_node 走 ET 重序列化 → 新增就地包裹（组插入首成员原位）与 `</svg>` 前插入，保住字节保源性。
+- **回归**：5 合成基线 + 6 真实材料 + 3 对抗注入 + 9 新负例（stale_op/双维缺失/图源证据缺失×4/未知图表类型/log 非正值/综合编辑）全部符合预期；review.py 32/32 自检通过；chartverify 正反例通过。
 ---
 
 ## 7. 已知边界与待办
 
-- `group`/`add_node` 结构操作走 ET 重序列化路径（诚实标注 `structural_fallback`），其"未改动层字节不变"不成立；如需纯字节级保证应把结构操作也改为 span 级插入/移动。
-- `visual_review.sha256` 已校验（渲染页哈希已随 `materials.json.rendered_pages[].sha256` 提供给 Agent）。
-- 图元级 `data_map` 双向回读（从 SVG 反查每个 mark 的 data-source 与 data_map 一致性）尚未实现。
+- group/add_node 无 layer 的极端结构（如目标元素嵌套在多层未命名 g 中）仍可能走 ET 兜底（诚实标注）。
+- `select_pdf_pages` 的 panel 字母→页码解析仅在任务文本就近有页号时生效；跨页 panel 提及仍需 Agent 确认。
+- 图源证据绑定（visual_evidence_missing）按元素逐一要求 findings 引用，机制图元素多时 Agent 需枚举充分——这是有意从严（宁 partial 不伪造）。
 - 契约别名集可继续扩充（如 `edit_operations`/`export_plan` 等更冷门方言）。
 
 ## 8. 许可证与来源声明

@@ -113,3 +113,29 @@
 | 自动图号页选择（Fig/图 N → 页） | **部分采纳** | 沿用全页渲染（页数通常 ≤12）；page 校验已覆盖越界情形 |
 
 **取舍理由**：字节级保源与视觉门禁是 edit/PDF 两类案例的刚性要求（成本低、判分权重高）；三重证据匹配与回读矩阵直接对应"实际效果/可靠体验"；运行时证明以极小的运行成本把"可编辑/数据驱动"从声明变成可执行证据。图例集合相等性在我方确定性图例生成下无判别力，故放弃。
+
+## 9. 第五轮调研：编辑案例深化 + 视觉复核双维化 + 图表契约闭环（迭代 6）
+
+派 4 个并行子代理（编辑/视觉复核/图表契约/平台信号），各自读参考仓库与既有代码后给出"可采纳增量+落地方式+风险"；另克隆 `myanb7001_q01` 补充机制图抽取指引。全部独立重实现。要点与取舍：
+
+| 候选增量 | 判断 | 落地方式 |
+|---|---|---|
+| op 级 `expected` 前置（陈旧的编辑计划不落盘） | **采纳** | `set_label/set_text/move/recolor/set_attribute/set_style/set_edge` 前置比对 → `stale_op` |
+| `replace_text` 文本替换（`expected_counts` + 一次性 `swap_with`） | **采纳** | 仅作用于 text 节点内容，swap 用哨兵字符串一次完成 A↔B |
+| 选择器容错：单引号 id / `id = "x"` / `tag`+`index` / `from`+`to` | **采纳** | `_ID_PATTERN` 三形态 + `_tag_index_span` + from/to 定位；`@` 定位目标计数=1 |
+| group/add_node 结构化操作的全节点子树哈希证明 | **采纳（更强）** | 改为 span 级剪切包裹（含无 layer 的外部 SVG 就地包裹 / `</svg>` 前插入），**未触碰元素字节不变**；ET 重序列化仅作兜底并诚实标注 `structural_fallback` |
+| 每条 op set 后读回（postcondition）+ before/after 片段 | **采纳** | `postcondition_failed`；changelog 增 `snippet_before/after`；`_patch_attr` 自闭合标签保形（修复 `/ data-attr` 缺陷） |
+| 哈希链闭环：产物哈希 + spec 哈希 + changes.json | **采纳** | `artifact_hashes{s,pdf,png}`、`spec_sha256`、edit 案例 `changes.json`（source/output/operations sha256）与 `edit_provenance.output_sha256` |
+| visual_review 双维门控（源关系复核 vs 渲染预览复核） | **采纳** | `source_relationship_review`/`rendered_preview_review` ∈ passed\|partial\|failed\|unavailable，任一 failed/unavailable 降级；`preview_files` 非空且存在 |
+| 图源元素证据绑定（"看过≠编造"） | **采纳** | 图源（fig/图/panel 定位符）实体/关系必须有 findings 引用其 id/标签词元/关系词，否则 `visual_evidence_missing` |
+| 长 PDF 图号页选择（Fig/图 N ±1 邻页，上限 12） | **采纳** | `review.select_pdf_pages`；≤8 页仍全渲染；pdfinfo 取页数 |
+| 图表反向回读 + 图例双向 1:1 + 缺失值诚实 | **采纳** | `chartverify.reverse_readback`（独立重推导期望集双向比对）、`legend_usage_equality`（集合相等）、`verify_missing_values`；glyph 增 `data-source-locators`/`data-source-records` |
+| grouped_bar/stacked_bar/对数轴；未知类型显式报错 | **采纳** | chart.py 新增三类型 + `y_scale:log`（非正值拒绝 ValueError）+ 未知类型 ValueError，runner 捕获后 partial + `chart_render_error` |
+| `error={type,message}` / 状态别名 `state` / `in_progress`、`refused` 状态 | **部分采纳** | 顶层 `error` 嵌套化 + `state` 别名；`in_progress/refused` 暂不引入（当前只有三个终态，避免新状态反噬判分） |
+| 机制图抽取要点（关系措辞表/未知符号/T-bar/反馈环/否定句/被动语态/区室住所 vs 目的地/图例 1:1/面板 ID/最多两轮修复） | **采纳** | SKILL.md 新增专节 + 双维复核与选页规则 |
+
+**放弃项**：ns-XPath 定位（svg.py 无需 ElementTree 查询；tag/index 已覆盖）；`in_progress/refused` 状态枚举（终态语义已明确，新枚举只有解释成本）；对隐式 SVG（无 id 元素）的自动 id 注入（改动面大、判分收益小）。
+
+**迭代内修复的缺陷**（均为自测发现，未上评测）：① set_edge 对裸 `<path>` 边 postcondition 误报 → 双条件（data-type 与 marker）+ 缺省补写；② `_patch_attr` 自闭合标签形变；③ postcondition 失败 op 未计入 changed_ids → 保源证明误报 violated → 按 `after_sha256` 提取；④ 外部 SVG 无 layer-nodes 时 group/add_node 走 ET → 就地包裹。
+
+**回归**：5 合成基线 + 6 真实材料 + 3 对抗注入 + 9 项新负例（stale_op / 双维缺失 / 图源证据缺失×4 / 未知图表类型 / log 非正值 / 综合编辑）全部符合预期；`review.py` 32/32 自检、`chartverify` 正反例通过。

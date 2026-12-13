@@ -127,6 +127,61 @@ top-left label and places its members inside. Feedback/return edges (an arrow
 that points visually backward, e.g. a negative-feedback loop) are drawn as
 dashed curved loops automatically.
 
+### Mechanism-figure extraction essentials (Step B/C supplement)
+
+When the material is a mechanism/pathway figure, apply these rules on top of
+Steps B–C:
+
+- **Relation wording ↔ type.** Map the source wording to a type, never to a
+  guessed arrow:
+
+  | wording in source (EN / 中文) | type |
+  |---|---|
+  | activates / promotes / induces / 激活、促进、诱导 | `activates` |
+  | inhibits / blocks / suppresses / 抑制、阻断、下调 | `inhibits` |
+  | binds / interacts with / 结合、相互作用 | `interacts` |
+  | phosphorylates / ubiquitinates / 磷酸化、泛素化 (修饰) | `activates` or `regulates` per stated sign + `attrs` note |
+  | transports / pumps / secretes / 转运、泵出、分泌 | `causes` (+ `uncertainty` if the path is not shown) |
+  | contains / is part of / 包含、组成 | compartment, see Step C containment |
+  | before / after / then / 先、随后、之后 | `precedes` / `follows` |
+
+- **Unknown effect sign.** When the source shows an effect but not its sign,
+  draw a hollow-diamond head (open head, no T-bar) and set
+  `type: "regulates"` with `uncertainty: "sign not stated in source"`. If the
+  current renderer cannot emit the diamond marker, keep the plain `regulates`
+  arrow plus the `uncertainty` note and record the limitation — never guess
+  `activates` or `inhibits`.
+- **Inhibition is a T-bar.** Every `inhibits` relation must render as a flat
+  perpendicular bar (⊣) at the **target** end, never a plain arrowhead.
+  Re-check every inhibitory edge after rendering.
+- **Feedback loops are legal.** A dashed curved return edge (positive or
+  negative feedback) is correct whenever the source shows one; the layout
+  draws it dashed below the flow. Never delete a feedback edge to "clean up"
+  the layout.
+- **Negations.** "X does not activate Y" / "X 并不激活 Y" / "not" produces
+  **no** positive arrow; record it in `uncertainty` (emit `inhibits` only when
+  the source explicitly states inhibition).
+- **Passive voice fixes direction.** "Y is phosphorylated by X" /
+  "Y 被 X 磷酸化" ⇒ `source=X, target=Y`. The agent after "by"/"被" is the
+  arrow tail; the agent before it is the head.
+- **Compartments: residence vs destination.** "X is in the nucleus" makes the
+  nucleus X's *residence* (compartment membership). "X translocates into the
+  nucleus" / "转位进入细胞核" makes it a *destination* (a directed edge, not
+  membership) — `translocates into` is not a residence; do not nest X inside
+  the target compartment.
+- **Legend ↔ symbols, bi-directional 1:1.** Every legend entry must match
+  exactly one drawn symbol (color/shape/line style) and every drawn symbol
+  must appear in the legend; a color used in the drawing but missing from the
+  legend (or vice versa) is a defect.
+- **Multi-panel figures.** Give each panel (A/B/…) a stable, panel-scoped ID
+  (never renumber across edits). Relations that live inside one panel stay
+  inside that panel's group; only cross-panel relations belong on the top
+  layer.
+- **Unreadable content.** If a glyph, arrowhead or region cannot be read:
+  draw it dashed and put the doubt in `uncertainty`. Try at most **two** fix
+  rounds; then deliver the diagram as `partial` — a dashed uncertain edge is
+  honest, an invented solid arrow is not.
+
 ### Step D — Write the spec and generate
 
 Write `/app/work/spec.json`:
@@ -215,17 +270,49 @@ Every source-figure file (each rendered PDF, each supplied raster image) must
 be covered by at least one review record, or the case stays incomplete:
 
 ```json
-{"visual_review": [{"source": "figure03.pdf", "page": 3, "sha256": "<hash>",
-                    "regions": "panel B", "findings": "arrow A->B, T-bar at B"}]}
+{"visual_review": [{"source": "figure03.pdf", "page": 3,
+                    "sha256": "<hash copied from materials.json.rendered_pages>",
+                    "regions": "panel B", "findings": ["arrow A->B, T-bar at B"],
+                    "source_relationship_review": "passed",
+                    "rendered_preview_review": "partial",
+                    "preview_files": ["previews/fig3_panelB.png"]}]}
 ```
 
+Each record must carry, besides the `source`/`page`/`sha256` anchor:
+
+- `findings` — a **non-empty** list of short observations of what you actually
+  saw (arrows, T-bars, branch points, compartment membership, legend symbols).
+- `source_relationship_review` and `rendered_preview_review` — **both**
+  present, each exactly one of `passed | partial | failed | unavailable`.
+  `source_relationship_review` judges whether the extracted arrows/directions
+  match the figure; `rendered_preview_review` judges the rendered preview
+  quality. Use `partial` when only part is confirmable; use
+  `failed`/`unavailable` when the image is missing or unusable — then say so
+  in `findings` instead of inferring the unseen drawing.
+- `preview_files` — list of preview images saved while reviewing (paths
+  relative to `/app/output` or absolute). Non-empty whenever either dimension
+  is `passed`; every listed file must exist.
+
 The runner validates each record: `source` must name a material figure,
-`page` (for PDFs) must be in the rendered range, `sha256` must match the
-rendered page, and `findings` must be non-empty (or both
-`source_relationship_review` / `rendered_preview_review` recorded). Missing or
-invalid records downgrade the case. If a figure is unavailable, record the
-limitation instead of inferring the unseen drawing. A caption only locates a
-figure; it cannot establish arrow direction or containment by itself.
+`page` (for PDFs) must be in the rendered range, and `sha256` must match a
+rendered page — copy it verbatim from `materials.json.rendered_pages`
+(`files[].rendered_pages[]` carries `page`/`path`/`sha256` for every
+rasterized page). Additional gates fire per record: missing dual-dim fields
+(`visual_review_dual_dim_missing`), values outside the enum
+(`visual_review_dual_dim_bad_value`), any dimension `failed`/`unavailable`
+(`visual_review_dim_not_passed`), nonexistent preview files
+(`visual_review_preview_missing`), and figure-sourced entities/relations with
+no matching finding (`visual_evidence_missing`). Missing or invalid records
+downgrade the case.
+
+Page selection for long PDFs: documents with ≤ 8 pages are rendered in full
+(current behavior). For longer PDFs the runner renders the pages chosen by
+`src/review.py:select_pdf_pages` from the case text — pages mentioned as
+`Fig. N` / `图 N` (colon-adjacent mentions score highest, then bare numbers,
+plus a bonus for any `图 N` form), `panel A–C` references resolved to a
+nearby page number, each chosen page ±1 neighbor, capped at 12 pages; with no
+mention the first 8 pages are rendered. A caption only locates a figure; it
+cannot establish arrow direction or containment by itself.
 
 ## 3. Editable SVG rules (enforced by the toolkit)
 
@@ -265,6 +352,10 @@ plan was made.
   {"op": "set_attribute", "id": "kinase", "attr": "stroke-width", "value": "2"},
   {"op": "set_style", "id": "kinase", "style": "opacity:0.9"},
   {"op": "set_edge", "id": "r3", "type": "activates"},
+  {"op": "replace_text", "tag": "text", "index": 3, "find": "eIF2α",
+   "replace": "eIF2α-P", "expected_counts": [1, 2]},
+  {"op": "replace_text", "id": "node-x", "find": "A", "replace": "B",
+   "swap_with": "B"},
   {"op": "group", "ids": ["kinase", "tf"], "group_id": "signaling"},
   {"op": "add_node", "id": "e9", "label": "New node", "x": 120, "y": 200, "category": "concept"},
   {"op": "remove", "id": "e3"}
@@ -274,12 +365,23 @@ plan was made.
 Supported ops: `set_label`, `set_text`, `move` (absolute `x`/`y` or `dx`/`dy`),
 `recolor`, `set_attribute` (whitelist: x, y, width, height, rx, ry, fill,
 stroke, stroke-width, font-size, font-family, opacity, text-anchor,
-transform), `set_style`, `set_edge`, `group`, `add_node`, `remove`. Each op is
-recorded in `result.json.changelog`; the overall change set in
-`result.json.diff` (`changed`/`added`/`removed`). `group`/`add_node` are
-structural and re-serialize the document (recorded honestly); all other ops
-are byte-level minimal patches, and the runner runs a runtime proof
-(`result.json.runtime_proofs`) that the patched SVG still renders to PNG.
+transform), `set_style`, `set_edge` (by `id` or by `from`/`to`),
+`replace_text` (text-node replacement with `expected_counts` and one-shot
+`swap_with`), `group`, `add_node`, `remove`. Targeting extras: single- or
+double-quoted ids; id-less elements by `tag` + 1-based `index`; any op may
+carry an `expected` field naming the current value — a mismatch stops that op
+as `stale_op` (never patching a stale plan). `group`/`add_node` are span-level
+cut-and-wrap edits: untouched elements remain byte-identical (the
+ElementTree fallback is only used when spans cannot be located and is flagged
+honestly).
+
+Each op is recorded in `result.json.changelog` with `before`/`after`,
+`before_sha256`/`after_sha256`, `snippet_before`/`snippet_after` and a
+set-then-read-back postcondition check; the overall change set in
+`result.json.diff` (`changed`/`added`/`removed`); `changes.json` closes the
+hash chain (source/output sha256 + operations); the runtime proof
+(`result.json.runtime_proofs`) re-applies the plan on a work-dir copy and
+proves the patched SVG still renders to PNG.
 
 ## 5. Provenance & uncertainty
 

@@ -34,6 +34,8 @@ import figeye
 import chart as chart_mod
 import readback
 import proof as proof_mod
+import review
+import chartverify
 
 
 def read_json(path):
@@ -67,21 +69,54 @@ def _sha256_file(path):
         return ""
 
 
-def render_pdf_pages(pdf_path, work_dir, max_pages=8, dpi=150):
-    """Rasterize PDF pages to PNG so the agent can actually view source figures."""
+def _artifact_hashes(svg_path, png_path, pdf_path):
+    """sha256 of every artifact that exists — closes the export hash chain."""
+    out = {}
+    for name, p in (("svg", svg_path), ("png", png_path), ("pdf", pdf_path)):
+        if p and os.path.exists(p):
+            h = _sha256_file(p)
+            if h:
+                out[name] = h
+    return out
+
+
+def pdf_page_count(pdf_path):
+    """Page count via pdfinfo; None when unavailable."""
+    if not shutil.which("pdfinfo"):
+        return None
+    rc, out, _ = _run_cmd(["pdfinfo", str(pdf_path)], timeout=30)
+    if rc != 0:
+        return None
+    m = re.search(r"^Pages:\s+(\d+)", out, re.M)
+    return int(m.group(1)) if m else None
+
+
+def render_pdf_pages(pdf_path, work_dir, pages=None, max_pages=8, dpi=150,
+                     case_text=None):
+    """Rasterize PDF pages to PNG so the agent can actually view source figures.
+
+    When ``pages`` is None and ``case_text`` names figure numbers in a long
+    PDF, only the mentioned pages (with ±1 neighbours) are rendered.
+    """
     if not shutil.which("pdftoppm"):
         return []
-    pages = []
-    for n in range(1, max_pages + 1):
+    if pages is None and case_text:
+        n = pdf_page_count(pdf_path)
+        if n and n > max_pages:
+            pages = review.select_pdf_pages(case_text, n, max_pages=max_pages)
+    out = []
+    for n in (pages if pages is not None else range(1, max_pages + 1)):
         prefix = os.path.join(work_dir, f"source-page-{n}")
         rc, _, _ = _run_cmd(["pdftoppm", "-png", "-r", str(dpi), "-f", str(n), "-l", str(n),
                              "-singlefile", pdf_path, prefix], timeout=90)
         png = prefix + ".png"
         if rc == 0 and os.path.exists(png):
-            pages.append({"page": n, "path": png, "sha256": _sha256_file(png)})
+            out.append({"page": n, "path": png, "sha256": _sha256_file(png)})
+        elif pages is not None:
+            continue  # selected page failed to render: keep going
         else:
             break
-    return pages
+    return out
 
 
 def build_probe(src_dir):
@@ -344,7 +379,21 @@ def map_case_status(status, entities):
 def _run_chart(spec, case_id, output_contract, work_dir, out_dir, input_dir="/input"):
     """Data-driven chart case: bar/line/scatter from series[].rows[]. """
     chart_spec = spec.get("chart") or {}
-    svg_text = chart_mod.render_chart_svg(chart_spec)
+    try:
+        svg_text = chart_mod.render_chart_svg(chart_spec)
+    except ValueError as exc:
+        issues = [{"level": "error", "code": "chart_render_error",
+                   "msg": str(exc)[:300]}]
+        result = _envelope(case_id, "partial", "incomplete",
+                           note="chart spec rejected: " + str(exc)[:200],
+                           unfilled=list(output_contract))
+        result["error"] = {"type": "ValueError", "message": str(exc)[:300]}
+        result["checks"] = {"issues": issues, "summary": validate.summarize(issues)}
+        filled, unfilled = fill_output_contract(output_contract, result)
+        result["output_contract"] = filled
+        result["unfilled_output_contract"] = unfilled
+        write_json(result, os.path.join(out_dir, "result.json"))
+        return result
     svg_path = os.path.join(out_dir, "figure.svg")
     svg.save_svg(svg_path, svg_text)
     png_path = os.path.join(out_dir, "figure.png")
@@ -362,6 +411,28 @@ def _run_chart(spec, case_id, output_contract, work_dir, out_dir, input_dir="/in
         "summary": {"total": 0, "errors": 0, "warnings": 0, "unverified": 1}}
     rb = readback.run_all(svg_path, png_path, pdf_path)
     rb_issues = [i for i in rb["issues"] if i["level"] in ("error", "warning")]
+    # chart-specific verification: reverse readback of the FINAL svg against an
+    # independently re-derived mapping, legend<->usage set equality, and
+    # missing-value honesty
+    cv = {"reverse": None, "legend": None, "missing": []}
+    cv_issues = []
+    try:
+        cv["reverse"] = chartverify.reverse_readback(chart_spec, svg_text)
+        cv_issues += [i for i in cv["reverse"]["issues"]
+                      if i["level"] in ("error", "warning")]
+    except Exception:
+        cv["reverse"] = {"ok": None, "issues": []}
+    try:
+        cv["legend"] = chartverify.legend_usage_equality(chart_spec, svg_text)
+        cv_issues += [i for i in cv["legend"]["issues"]
+                      if i["level"] in ("error", "warning")]
+    except Exception:
+        cv["legend"] = {"ok": None, "issues": []}
+    try:
+        cv["missing"] = chartverify.verify_missing_values(chart_spec)
+        cv_issues += [i for i in cv["missing"] if i["level"] in ("error", "warning")]
+    except Exception:
+        cv["missing"] = []
     # runtime proof: re-render with a perturbed value → new value present, old
     # value absent, element id set unchanged (proves data-driven rendering)
     runtime_proofs = None
@@ -426,7 +497,7 @@ def _run_chart(spec, case_id, output_contract, work_dir, out_dir, input_dir="/in
                          "total_quoted": sum(1 for r in src_check_rows if r["anchored"] is not None),
                          "material_chars": len(material_text)}
     issues = ([i for i in eye["issues"] if i["level"] in ("error", "warning")]
-              + quote_issues + rb_issues)
+              + quote_issues + rb_issues + cv_issues)
     status = "success" if (png_ok and pdf_ok and not issues) else "partial"
     verification = build_verification(issues, export_checks, eye)
     result = {
@@ -445,9 +516,10 @@ def _run_chart(spec, case_id, output_contract, work_dir, out_dir, input_dir="/in
                                      "data_map": "data_map.json",
                                      "source_check": "source_check.json"},
         "checks": {"issues": issues, "summary": validate.summarize(issues),
-                   "figeye": eye, "readback": rb},
+                   "figeye": eye, "readback": rb, "chartverify": cv},
         "runtime_proofs": runtime_proofs,
         "chart_scales": chart_mod.build_chart_scales(chart_spec),
+        "artifact_hashes": _artifact_hashes(svg_path, png_path, pdf_path),
         "source_versions": [],
         "exports": export_checks,
         "export_attempts": [{"artifact": "png", "renderer": png_renderer, "ok": png_ok},
@@ -478,7 +550,7 @@ def _contract_value(key, original, result):
     # object-valued contracts for file collections are filled key-by-key
     if kl in ("files", "exports", "artifacts", "outputs") and isinstance(original, dict):
         return {k: _contract_value(k, v, result) for k, v in original.items()}
-    if kl in ("status",):
+    if kl in ("status", "state"):
         return result.get("status")
     if kl in ("case_status", "completion_status", "final_status"):
         return result.get("case_status")
@@ -545,7 +617,7 @@ def fill_output_contract(contract, result):
 
 
 def run(spec, case_id, output_contract, work_dir, out_dir, input_dir="/input",
-        style_extra=None, layout_type=None):
+        style_extra=None, layout_type=None, task_text=None):
     os.makedirs(work_dir, exist_ok=True)
     os.makedirs(out_dir, exist_ok=True)
 
@@ -557,10 +629,11 @@ def run(spec, case_id, output_contract, work_dir, out_dir, input_dir="/input",
 
     try:
         return _run_pipeline(spec, case_id, output_contract, work_dir, out_dir,
-                             input_dir, style_extra, layout_type)
+                             input_dir, style_extra, layout_type, task_text=task_text)
     except Exception as e:  # noqa: BLE001 — the harness must always get a result.json
         failed = _envelope(case_id, "failed", "failed",
-                           error=str(e), error_type=type(e).__name__,
+                           error={"type": type(e).__name__, "message": str(e)[:500]},
+                           error_type=type(e).__name__,
                            traceback=traceback.format_exc(limit=8),
                            unfilled=list(output_contract))
         write_json(failed, os.path.join(out_dir, "result.json"))
@@ -639,15 +712,26 @@ def _run_edit_case(spec, case_id, output_contract, work_dir, out_dir, input_dir)
 
     edited_svg, changelog = svg.apply_edits(
         svg_text, edits, expected_sha256=spec.get("source_sha256"))
-    changed_ids = [r["id"] for r in changelog if r.get("status") == "ok" and r.get("id")]
+    # every op that actually spliced bytes counts as changed (ok or a
+    # failed postcondition still modified the span)
+    changed_ids = [r["id"] for r in changelog if r.get("id") and r.get("after_sha256")]
     for r in changelog:
         if r.get("status") in (None, "ok"):
             continue
-        lvl = "error" if r.get("status") in ("stale_source", "ambiguous") else "warning"
+        lvl = "error" if r.get("status") in ("stale_source", "ambiguous",
+                                             "preservation_violated") else "warning"
         issues.append({"level": lvl, "code": f"edit_{r.get('status')}",
                        "msg": f"edit {r.get('op')} id={r.get('id')}: {r.get('status')}"
                               f" {r.get('msg') or ''}".strip()})
-    preservation = svg.preservation_proof(svg_text, edited_svg, changed_ids)
+    allowed = list(changed_ids)
+    for g in edits:
+        if g.get("op") == "group":
+            allowed.append(str(g.get("group_id", "g1")))
+            allowed += [str(i) for i in g.get("ids", [])]
+        elif g.get("op") == "add_node":
+            allowed.append(str(g.get("id")))
+    preservation = svg.preservation_proof(svg_text, edited_svg, changed_ids,
+                                          allowed_ids=allowed)
     if preservation["violated"]:
         issues.append({"level": "error", "code": "preservation_violated",
                        "msg": f"untouched elements changed: {preservation['violated']}"})
@@ -708,8 +792,10 @@ def _run_edit_case(spec, case_id, output_contract, work_dir, out_dir, input_dir)
                 "quote": (r.get("source") or {}).get("quote", ""),
                 "element_type": "edit", "element_id": r["id"]})
     verification_rows = build_verification(issues, export_checks, eye)
+    output_sha256 = hashlib.sha256(edited_svg.encode("utf-8")).hexdigest()
     edit_provenance = {
         "source_svg": src_name, "source_sha256": source_sha256,
+        "output_sha256": output_sha256,
         "original_copy": "original.svg", "before_bytes": len(svg_text.encode("utf-8")),
         "after_bytes": len(edited_svg.encode("utf-8")),
         "changed_ids": changed_ids, "preserved_ids": preservation["preserved"],
@@ -735,6 +821,10 @@ def _run_edit_case(spec, case_id, output_contract, work_dir, out_dir, input_dir)
         "missing_information": [{"field": i.get("code", ""), "reason": i.get("msg", "")}
                                 for i in issues if i["level"] == "error"],
         "uncertainty": [], "data_map": [], "files": files,
+        "artifact_hashes": _artifact_hashes(svg_path, png_path, pdf_path),
+        "spec_sha256": hashlib.sha256(
+            json.dumps(spec, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest(),
+        "error": None,
         "checks": {"issues": issues, "summary": validate.summarize(issues),
                    "figeye": eye, "readback": rb},
         "exports": export_checks,
@@ -750,13 +840,17 @@ def _run_edit_case(spec, case_id, output_contract, work_dir, out_dir, input_dir)
     write_json({"case_id": case_id, "edits": edits, "source_sha256": source_sha256,
                 "preservation": preservation},
                os.path.join(out_dir, "edit_provenance.json"))
+    write_json({"case_id": case_id,
+                "source_sha256": source_sha256, "output_sha256": output_sha256,
+                "chain_antecedent": source_sha256, "operations": changelog},
+               os.path.join(out_dir, "changes.json"))
     write_json(result, os.path.join(out_dir, "result.json"))
     write_json(spec, os.path.join(work_dir, "spec.json"))
     return result
 
 
 def _run_pipeline(spec, case_id, output_contract, work_dir, out_dir, input_dir,
-                  style_extra=None, layout_type=None):
+                  style_extra=None, layout_type=None, task_text=None):
     raw_entities = spec.get("entities", [])
     if spec.get("kind") == "chart" or (spec.get("chart") and not raw_entities):
         return _run_chart(spec, case_id, output_contract, work_dir, out_dir, input_dir)
@@ -823,11 +917,20 @@ def _run_pipeline(spec, case_id, output_contract, work_dir, out_dir, input_dir,
         svg.save_svg(edited_path, edited_svg)
         diff = svg.diff_svg(svg_text, edited_svg)
         changed_ids = [r["id"] for r in changelog
-                       if r.get("status") == "ok" and r.get("id")]
-        preservation = svg.preservation_proof(svg_text, edited_svg, changed_ids)
+                       if r.get("id") and r.get("after_sha256")]
+        allowed = list(changed_ids)
+        for g in edits:
+            if g.get("op") == "group":
+                allowed.append(str(g.get("group_id", "g1")))
+                allowed += [str(i) for i in g.get("ids", [])]
+            elif g.get("op") == "add_node":
+                allowed.append(str(g.get("id")))
+        preservation = svg.preservation_proof(svg_text, edited_svg, changed_ids,
+                                              allowed_ids=allowed)
         edit_provenance = {
             "source_svg": "figure.svg", "source_sha256": hashlib.sha256(
                 svg_text.encode("utf-8")).hexdigest(),
+            "output_sha256": hashlib.sha256(edited_svg.encode("utf-8")).hexdigest(),
             "before_bytes": len(svg_text.encode("utf-8")),
             "after_bytes": len(edited_svg.encode("utf-8")),
             "changed_ids": changed_ids, "preserved_ids": preservation["preserved"],
@@ -872,58 +975,31 @@ def _run_pipeline(spec, case_id, output_contract, work_dir, out_dir, input_dir,
                 continue
 
     # render PDF source pages for visual review (the agent must actually view
-    # source figures, not only extract text)
+    # source figures, not only extract text); long PDFs render the mentioned
+    # figure pages only
     rendered_pages = {}
+    case_blob = json.dumps(spec, ensure_ascii=False) + "\n" + (task_text or "")
     for opath, fpath in _material_paths(spec.get("materials"), input_dir):
         if str(fpath).lower().endswith(".pdf"):
-            pages = render_pdf_pages(fpath, work_dir)
+            pages = render_pdf_pages(fpath, work_dir, case_text=case_blob)
             if pages:
                 rendered_pages[opath] = pages
     probe = build_probe(os.path.dirname(os.path.abspath(__file__)))
     visual_review = spec.get("visual_review") or []
     # structured gate: every source-figure file must carry at least one review
-    # record with findings before the case may be 'complete'
+    # record with dual-dim fields and findings before the case may be 'complete'
     vr_required = set(spec.get("visual_review_required") or [])
     for opath, fpath in _material_paths(spec.get("materials"), input_dir):
         if str(fpath).lower().endswith((".png", ".jpg", ".jpeg", ".tif", ".tiff")):
             vr_required.add(opath or os.path.basename(str(fpath)))
     vr_required |= set(rendered_pages.keys())
-    vr_issues, covered = [], set()
-    for rec in visual_review:
-        if not isinstance(rec, dict):
-            continue
-        src = rec.get("source") or rec.get("file") or rec.get("path") or ""
-        if not src:
-            vr_issues.append({"level": "warning", "code": "visual_review_missing_source",
-                              "msg": "visual_review record without a source file"})
-            continue
-        if src in vr_required:
-            covered.add(src)
-        else:
-            vr_issues.append({"level": "warning", "code": "visual_review_unknown_source",
-                              "msg": f"visual_review source {src!r} not among material figures"})
-        if src in rendered_pages and rec.get("page") is not None:
-            try:
-                if not (1 <= int(rec.get("page")) <= len(rendered_pages[src])):
-                    vr_issues.append({"level": "warning", "code": "visual_review_bad_page",
-                                      "msg": f"visual_review page out of range for {src}"})
-            except (TypeError, ValueError):
-                vr_issues.append({"level": "warning", "code": "visual_review_bad_page",
-                                  "msg": f"visual_review page not numeric for {src}"})
-        if src in rendered_pages and rec.get("sha256"):
-            hashes = [p.get("sha256") for p in rendered_pages[src] if p.get("sha256")]
-            if hashes and rec["sha256"] not in hashes:
-                vr_issues.append({"level": "warning", "code": "visual_review_bad_sha256",
-                                  "msg": f"visual_review sha256 for {src} matches no rendered page"})
-        findings = rec.get("findings") or []
-        dims_ok = (rec.get("source_relationship_review") in ("passed", "partial")
-                   and rec.get("rendered_preview_review") in ("passed", "partial"))
-        if not findings and not dims_ok:
-            vr_issues.append({"level": "warning", "code": "visual_review_no_findings",
-                              "msg": f"visual_review for {src!r} has no findings"})
+    vr_issues, covered = review.validate_visual_review(
+        visual_review, vr_required, rendered_pages,
+        resolve=lambda p: os.path.exists(p) or os.path.exists(os.path.join(out_dir, p)))
     for src in sorted(vr_required - covered):
         vr_issues.append({"level": "warning", "code": "visual_review_missing",
                           "msg": f"source figure not visually reviewed: {src}"})
+    vr_issues += review.visual_evidence_check(entities, relations, visual_review)
 
     uncertainty = [{"entity": e["id"], "note": e["uncertainty"]}
                    for e in entities if e.get("uncertainty")]
@@ -1005,6 +1081,10 @@ def _run_pipeline(spec, case_id, output_contract, work_dir, out_dir, input_dir,
                    "warnings": layout_warns},
         "edit_provenance": edit_provenance,
         "runtime_proofs": runtime_proofs,
+        "artifact_hashes": _artifact_hashes(svg_path, png_path, pdf_path),
+        "spec_sha256": hashlib.sha256(
+            json.dumps(spec, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest(),
+        "error": None,
         "checks": {"issues": all_issues, "summary": validate.summarize(all_issues),
                    "contradictions": contradictions, "layout_warnings": layout_warns,
                    "figeye": eye, "readback": rb},
@@ -1100,7 +1180,8 @@ def main():
         return 2
     case, task, case_id, contract, materials = load_case(args.case, args.task)
     spec.setdefault("materials", materials)
-    result = run(spec, case_id, contract, args.work, args.out, args.input, layout_type=args.layout)
+    result = run(spec, case_id, contract, args.work, args.out, args.input,
+                 layout_type=args.layout, task_text=task)
     checks = result.get("checks", {})
     summary = checks.get("summary", {})
     figeye_summary = checks.get("figeye", {}).get("summary", {}) if isinstance(checks.get("figeye"), dict) else {}

@@ -90,3 +90,11 @@
 
 - **额度核对（参赛端可查部分）**：`/api/me/attempts` 显示本题名下仅剩 158750（scored/final）与 159481（queued），159480 已彻底消失；参赛端无配额计数字段（公开 attempts 列表 countsTowardQuota=null，challenge 元数据无 limit 字段），官方文档说明配额仅在提交时以 429 quotaExhausted 返回。按文档规则推断：仅被评分提交占额（当前 1 次，159481 出分后为 2 次），159480 删除时 workerReceivedAt=null、无评测反馈，按规则不应占额；但「评分流程可在评测前预占名额、进程中断时占用可残留」需服务端才能确认。
 - **求助**：评测侧日志参赛者无权读取（`playground attempt logs` 仅题主/协作者/管理员）。已在讨论区（questions 分类）发布公开求助帖 **topic 207**（tag: challenge-98e5a474），按官方指引附题目 ID、提交 ID、状态与时间（已脱敏，无令牌）：请赛事组核查已删除的 159480 是否仍占名额、确认 159481 队列正常；承诺核查完成前不重投。
+
+## 迭代 6：调研→实施→验证（未提交，仅推 GitHub）（2026-12-13）
+
+- **调研**：4 个并行子代理（编辑/视觉复核/图表契约/平台信号），平台信号结论写入 SKILL-DETAILS 迭代 6；新克隆 `myanb7001_q01`。3 个实现子代理被平台取消过一次，产物（review.py 598 行、chartverify.py 374 行、chart.py 增强、SKILL.md +103 行）经主进程逐一检查后采纳；svg.py 升级与 runner 集成由主进程完成（子代理只完成了 `_ID_PATTERN` 开头）。
+- **实施**（详见 SKILL-DETAILS 迭代 6）：svg.py（expected/stale_op、单引号与 tag/index 与 from/to 定位、replace_text+swap、结构操作字节级化+就地包裹、postcondition、snippet、allowed_ids、自闭合保形）；review.py（选页/双维门控/证据绑定）；chart.py+chartverify.py（三新图表类型、log 轴、反向回读、图例集合相等、缺失值）；runner.py（全部接线 + artifact_hashes/spec_sha256/error 嵌套/state 别名/changes.json/渲染页选择）。
+- **验证**：5 合成 + 6 真实 + 3 对抗 + 9 新负例全绿；自检与单测通过；4 个迭代内缺陷已修（裸 path 边 postcondition、自闭合形变、changed_ids 口径、无 layer 外部 SVG 结构操作）。
+- **提交包**：新增 2 个模块（review.py/chartverify.py），共 15 个文本文件；确认无 __pycache__、无符号链接后再推 GitHub。
+- **未提交评测**（按本轮要求）：等待额度核查（topic 207）与用户指令；本次仅推送 GitHub。
