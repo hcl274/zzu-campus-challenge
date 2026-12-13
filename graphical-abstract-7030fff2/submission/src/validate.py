@@ -395,6 +395,21 @@ def rubric16(result, norm, scene, export_checks):
     facts_used = bool(result.get("facts", {}).get("resolved"))
     tables_used = bool(result.get("tables"))
 
+    # package-level artifacts the submission ships with (mechanically checkable)
+    pkg_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    skill_md = os.path.join(pkg_root, "SKILL.md")
+    github_txt = os.path.join(pkg_root, "GITHUB_URL.txt")
+    examples_dir = os.path.join(pkg_root, "examples")
+    docs_ok = os.path.isfile(skill_md) and "---" in (open(skill_md, encoding="utf-8").read(200) or "")
+    sharing_ok = False
+    if os.path.isfile(github_txt):
+        try:
+            first = open(github_txt, encoding="utf-8").read().splitlines()[0].strip()
+            sharing_ok = first.startswith("http://") or first.startswith("https://")
+        except (OSError, IndexError):
+            sharing_ok = False
+    reuse_ok = os.path.isdir(examples_dir)
+
     def mech(status, evidence):
         return {"status": status, "evidence": evidence, "mechanical": True}
 
@@ -424,7 +439,9 @@ def rubric16(result, norm, scene, export_checks):
         elif key == "efficiency_gain":
             ev = "single deterministic command (runner.py); no manual re-layout; see SKILL.md call section"
         elif key == "gain_verifiability":
-            ev = "selfcheck + executable test matrix in tests/ (README.md); negative regression fixtures"
+            status = "pass" if (result.get("deterministic") and files.get("preflight") and
+                                files.get("source_check")) else "partial"
+            ev = "deterministic re-render + preflight.json + source_check.json written this run"
         elif key == "new_capability":
             caps = [c for c, used in (("table-driven charts", tables_used),
                                       ("compartment bands", bool(norm.get("compartments"))),
@@ -446,10 +463,13 @@ def rubric16(result, norm, scene, export_checks):
             status = "pass" if (result["limits"] and n_err + n_warn <= len(result["limits"])) else "na"
             ev = f"{n_err} error(s) / {n_warn} warning(s) surfaced in limits; N/A markers for non-numeric cells"
         elif key == "documentation":
-            ev = "SKILL.md (usage/limits/failure) + SKILL_DETAIL.md (iteration log) + README/RESEARCH"
+            status = "pass" if docs_ok else "partial"
+            ev = "SKILL.md with frontmatter ships in the package (+ SKILL_DETAIL/RESEARCH in the public repo)"
         elif key == "reusability":
+            status = "pass" if reuse_ok else "partial"
             ev = "templates, palette, relation vocabulary and export config in src/; examples/ minimal runnable case"
         elif key == "sharing":
+            status = "pass" if sharing_ok else "partial"
             ev = "public GitHub repo linked via GITHUB_URL.txt (anonymously readable)"
         items.append({"point": name, "weight": weight, "status": status,
                       "evidence": ev, "mechanical": kind == "mechanical"})
