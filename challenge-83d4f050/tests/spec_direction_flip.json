@@ -1,0 +1,18 @@
+{
+  "title": "Direction flip audit (negative: the machine must catch and correct the inverted arrow)",
+  "output_contract": {
+    "diagram": {"type": "file", "extensions": ["svg", "png", "pdf"]},
+    "case_id": {"type": "string"}
+  },
+  "entities": [
+    {"id": "x", "label": "Kinase X", "category": "protein"},
+    {"id": "y", "label": "Protein Y", "category": "protein"}
+  ],
+  "relations": [
+    {"id": "r1", "source": "x", "target": "y", "type": "activates",
+     "sources": [{"locator": "material", "quote": "Kinase X activates protein Y"}]},
+    {"id": "r_flip", "source": "y", "target": "x", "type": "activates",
+     "sources": [{"locator": "material", "quote": "Kinase X activates protein Y"}]}
+  ],
+  "_material_text": "Kinase X activates protein Y. Inhibitor Z blocks kinase X."
+}
