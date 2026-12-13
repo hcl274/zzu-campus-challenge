@@ -1,15 +1,53 @@
 {
   "layout_type": "flow",
   "entities": [
-    {"id": "long", "label": "Multi-domain transcription factor with a very long descriptive name", "category": "protein",
-     "sources": [{"locator": "synthetic p1", "quote": "the transcription factor"}]},
-    {"id": "g", "label": "Target gene G", "category": "gene",
-     "sources": [{"locator": "synthetic p1", "quote": "Target gene G"}]}
+    {
+      "id": "long",
+      "label": "Multi-domain transcription factor with a very long descriptive name",
+      "category": "protein",
+      "sources": [
+        {
+          "locator": "synthetic p1",
+          "quote": "the transcription factor"
+        }
+      ]
+    },
+    {
+      "id": "g",
+      "label": "Target gene G",
+      "category": "gene",
+      "sources": [
+        {
+          "locator": "synthetic p1",
+          "quote": "Target gene G"
+        }
+      ]
+    }
   ],
   "relations": [
-    {"id": "r1", "source": "long", "target": "g", "type": "activates",
-     "sources": [{"locator": "synthetic p1", "quote": "TF activates G"}]},
-    {"id": "r2", "source": "g", "target": "g", "type": "activates",
-     "sources": [{"locator": "synthetic p1", "quote": "G positively autoregulates"}]}
+    {
+      "id": "r1",
+      "source": "long",
+      "target": "g",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "synthetic p1",
+          "quote": "Multi-domain transcription factor ... activates Target gene G"
+        }
+      ]
+    },
+    {
+      "id": "r2",
+      "source": "g",
+      "target": "g",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "synthetic p1",
+          "quote": "Target gene G positively autoregulates"
+        }
+      ]
+    }
   ]
 }
