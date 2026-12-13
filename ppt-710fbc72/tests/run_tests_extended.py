@@ -308,14 +308,22 @@ def test_object_migration(base):
     om = r.get("object_migration") or {}
     check("B1 result success", r.get("status") == "success", str(r.get("render", {}).get("pdf_message")))
     check("B1 selected page", om.get("migrated_pages") == [2], str(om.get("migrated_pages")))
-    check("B1 cloned objects", (om.get("cloned_total") or 0) == 5, str(om.get("cloned_total")))
+    check("B1 cloned objects", (om.get("cloned_total") or 0) == 4,
+          str(om.get("cloned_total")) + " (R3: pictures moved to managed grid, not cloned)")
+    check("B1 pictures skipped by clone", (om.get("skipped_total") or 0) >= 1,
+          str(om.get("skipped_total")))
     check("B1 audit ok", (om.get("audit") or {}).get("verdict") == "ok", str(om.get("audit", {}).get("note")))
     out_prs = Presentation(os.path.join(base, "out", "presentation.pptx"))
     series = _walk_charts(out_prs.slides[1].shapes, [])
     check("B1 chart data fidelity",
           any(n == "样品A" and v == [1.2, 3.4, 5.6] for n, v in series), str(series))
+    pic_count = sum(1 for sh in out_prs.slides[1].shapes if sh.shape_type == MSO_SHAPE_TYPE.PICTURE)
+    check("B1 picture re-placed by managed grid", pic_count == 1, str(pic_count))
     check("B1 4:3->16:9 wrapped", om.get("wrapped_in_group_pages") == [2],
           str(om.get("wrapped_in_group_pages")))
+    dchain = r.get("degrade_chain") or []
+    check("B1 degrade chain has object_migration",
+          any(e.get("route") == "object_migration" for e in dchain), str(dchain))
 
 
 def test_stencil_route(base):
@@ -384,6 +392,130 @@ def test_stencil_route(base):
     check("B2 title swapped", any("拓扑绝缘体表面态输运" in t for t in texts), str(texts))
     pics = [sh for sh in s1out.shapes if sh.shape_type == MSO_SHAPE_TYPE.PICTURE]
     check("B2 design picture cloned", len(pics) == 1, str(len(pics)))
+    dchain = r.get("degrade_chain") or []
+    routes = [e.get("route") for e in dchain]
+    check("B2 degrade chain: strip + stencil", "strip_template_demo_slides" in routes
+          and "stencil" in routes, str(routes))
+
+
+def test_stencil_content_role_guard(base):
+    """R3: hand-layout template must NOT stencil content pages - textbox fallback wins."""
+    result_dir = base
+    import zipfile
+    from lxml import etree
+    P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
+    _template(base)
+    p = Presentation(os.path.join(base, "template.pptx"))
+    s = p.slides.add_slide(p.slide_layouts[0])
+    tb = s.shapes.add_textbox(Inches(0.6), Inches(1.2), Inches(8), Inches(1.6))
+    tb.text_frame.text = "示例封面大字"
+    p.save(os.path.join(base, "template.pptx"))
+    with zipfile.ZipFile(os.path.join(base, "template.pptx")) as z:
+        names = z.namelist()
+        data = {n: z.read(n) for n in names}
+        infos = {n: z.getinfo(n) for n in names}
+    ln = "ppt/slideLayouts/slideLayout1.xml"
+    root = etree.fromstring(data[ln])
+    tree = root.find(f"{{{P_NS}}}cSld").find(f"{{{P_NS}}}spTree")
+    for sp in list(tree.iter(f"{{{P_NS}}}sp")):
+        ph = sp.find(f"{{{P_NS}}}nvSpPr/{{{P_NS}}}nvPr/{{{P_NS}}}ph")
+        if ph is not None and ph.get("type") in ("title", "body", "ctrTitle", "subTitle"):
+            sp.getparent().remove(sp)
+    data[ln] = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    tmp = os.path.join(base, "template_hand.pptx")
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zo:
+        for n in names:
+            zo.writestr(infos[n], data[n])
+    os.replace(tmp, os.path.join(base, "template.pptx"))
+    # SINGLE-page deck -> role content (no cover/acknowledgement override)
+    d = Presentation()
+    s1 = d.slides.add_slide(d.slide_layouts[1])
+    s1.shapes.title.text = "表面态输运机理"
+    s1.placeholders[1].text = "螺旋性表面态受时间反演保护，散射背向禁止。"
+    d.save(os.path.join(base, "start.pptx"))
+    _case(base, "b2-content-case")
+    r = _run(base)
+    om = r.get("object_migration") or {}
+    dchain = r.get("degrade_chain") or []
+    check("B2c result success", r.get("status") == "success",
+          str(r.get("render", {}).get("pdf_message")))
+    check("B2c no stencil on content role", om.get("stencil_pages") == [],
+          str(om.get("stencil_pages")))
+    check("B2c no stencil route in chain",
+          not any(e.get("route") == "stencil" for e in dchain), str(dchain))
+    out_prs = Presentation(os.path.join(base, "out", "presentation.pptx"))
+    texts = [sh.text_frame.text for sh in out_prs.slides[0].shapes
+             if sh.has_text_frame and sh.text_frame.text]
+    check("B2c content text present", any("螺旋性表面态受时间反演保护" in t for t in texts),
+          str(texts))
+    # template's hand demo slide must still be stripped (it is pure design)
+    check("B2c hand demo slide stripped", len(out_prs.slides) == 1, str(len(out_prs.slides)))
+    _ = result_dir
+
+
+def test_template_demo_strip_conservative(base):
+    """R3: template slides bound to CONTENT layouts (title/body ph) are KEPT."""
+    _template(base)
+    p = Presentation(os.path.join(base, "template.pptx"))
+    s = p.slides.add_slide(p.slide_layouts[0])
+    s.shapes.title.text = "模板自带封面页"
+    # layout0 keeps its title/subtitle placeholders -> content layout -> must survive
+    p.save(os.path.join(base, "template.pptx"))
+    d = Presentation()
+    s1 = d.slides.add_slide(d.slide_layouts[1])
+    s1.shapes.title.text = "石墨烯量子输运"
+    s1.placeholders[1].text = "测量确认电导平台。"
+    d.save(os.path.join(base, "start.pptx"))
+    _case(base, "strip-conservative")
+    r = _run(base)
+    out_prs = Presentation(os.path.join(base, "out", "presentation.pptx"))
+    check("STRIP kept template slide on content layout", len(out_prs.slides) == 2,
+          str(len(out_prs.slides)))
+    dchain = r.get("degrade_chain") or []
+    check("STRIP no strip route in chain",
+          not any(e.get("route") == "strip_template_demo_slides" for e in dchain), str(dchain))
+
+
+def test_skeleton_blocked(base):
+    """R3/G1: result.json skeleton must exist with blocked status if a core module fails."""
+    import builtins
+    _template(base)
+    _case(base, "skeleton-case")
+    orig = builtins.__import__
+
+    def fake(name, *a, **k):
+        # `from . import apply, baseline, ...` reaches __import__ as
+        # __import__('', globals, locals, fromlist=(names), level=1)
+        # (fromlist/level may arrive positionally or as keywords).
+        fl = tuple(k.get("fromlist") or (a[3] if len(a) > 3 else ()) or ())
+        lvl = k.get("level") or (a[4] if len(a) > 4 else 0) or 0
+        if "apply" in fl and lvl == 1:
+            raise ImportError("simulated missing module (bundle incomplete)")
+        return orig(name, *a, **k)
+
+    builtins.__import__ = fake
+    try:
+        r = slidefit_run.run(base, None, os.path.join(base, "work"), os.path.join(base, "out"))
+    finally:
+        builtins.__import__ = orig
+    res = json.load(open(os.path.join(base, "out", "result.json")))
+    check("SKEL blocked status", r.get("status") == "blocked" and res.get("status") == "blocked",
+          str(res.get("status")))
+    check("SKEL case_id mirrored", res.get("case_id") == "skeleton-case", str(res.get("case_id")))
+    check("SKEL contract skeleton typed", res.get("output_contract", {}).get("unknown_field") is None,
+          str(res.get("output_contract")))
+    check("SKEL uncertainty explained",
+          any(u.get("item") == "依赖/模块加载" for u in (res.get("uncertainty") or [])),
+          str(res.get("uncertainty")))
+
+
+def test_selfcheck(base):
+    """R3/G14: package integrity self-check runs green in a healthy environment."""
+    from slidefit import selfcheck
+    sc = selfcheck.run_selfcheck(checks=["imports", "deps"])
+    check("SELF imports ok", bool(sc.get("checks", {}).get("imports", {}).get("ok")),
+          str(sc.get("checks")))
+    check("SELF overall ok", bool(sc.get("ok")), str(sc.get("errors")))
 
 
 def main():
@@ -394,7 +526,9 @@ def main():
                    test_ungrounded_number_unit,
                    test_evidence_and_gain, test_number_gate, test_render_audits,
                    test_budget_guard, test_docs_round1,
-                   test_object_migration, test_stencil_route):
+                   test_object_migration, test_stencil_route,
+                    test_stencil_content_role_guard, test_template_demo_strip_conservative,
+                    test_skeleton_blocked, test_selfcheck):
             sub = os.path.join(base, fn.__name__)
             os.makedirs(sub, exist_ok=True)
             try:

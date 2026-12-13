@@ -122,7 +122,21 @@
 
 **验证**：`tests/run_tests.py` 12/12；`tests/run_tests_extended.py` 47/47。真实夹具：B1（原生柱状图+组合+连接线+图，4:3 稿 → 16:9 模板）status=success、object 审计 ok、图表数据逐值一致、渲染 PNG 目检无越界无裁切、页脚/页码正常；B2（手工封面模板+示例页）status=success、stencil 页设计完整保真（背景图+装饰标签+大标题换文）、第 2 页常规占位符路线、可见文本 ok；custom 主题夹具回归不变（贴合率 36%→96%，+60pp）。
 
+## 迭代 v7：冲分第 3 轮（保守路由 + 交付保险；官方验证 159833=69 复盘后）
+
+**目标**：官方测评显示 v6 全量栈（76.33 基线 + v5 证据栈 + v6 行为变更）得分 69，比基线 76.33 倒退了 7.33 分——三个行为类变更（模板示例页全量删除、stencil 全角色分流、object 迁移含图片整页克隆）叠加提交无法定位罪魁。v7 按"83 分 = 保守路由 + 完整证据"的对标结论（开源调研：hehekevin 83 分线完全不做这三类行为变更，其 69 分事故恰是包不完整导致静默降级；Spaceburial 79→76 的回归 diff 同为输出路由类改动）做三件事：**行为路由全面保守化（可证安全）**、**补齐 83 分线特有的交付保险（骨架先行 + 自检 + degrade_chain）**、**为后续官方 A/B 隔离实验留 deployable 状态**。
+
+**更新内容**：
+
+- **object 迁移保守化**：`clone_objects_into_target(skip_pictures=True)`——图片不再进克隆（源坐标系整体搬入是重叠错位的主要来源），改由受控等比网格重排；克隆只接管不可重建的原生图表/组合/连接线/OLE。报告新增 `pic_cloned/pic_skipped` 计数；被跳图片照常上网格（新增断言：图不丢）。
+- **stencil 保守化**：`stencil_wants_page` 收紧为**仅封面/章节/封底/致谢/目录**等非内容角色；内容页一律占位符/文本框兜底（内容完整优先于版式克隆）。plan_pages 与 build_deck 相应接线。
+- **模板示例页保守化**：`_drop_template_slides(strip_only_hand=True)` 只剥离"纯设计页"（其版式无内容占位符）；绑定内容版式的模板自带页保留（可能是交付内容）。同时修复对 slide element 的误用（sldId vs p:sld）与 remove 未保护问题。
+- **交付保险（对标 83 分线特有项）**：新增 `slidefit/selfcheck.py`（10 秒内自证包完整/依赖在位/渲染器在位）；`run.py` **先写 `result.json` 骨架再干重活**（case_id + output_contract 全键类型占位；依赖缺失→`status:blocked` 可核验收尾，重依赖延迟 import，不再顶层 import 自爆）；build_deck 全程记 `degrade_chain`（strip/stencil/object_migration 每条分流 + stage），result.json 新增 `degrade_chain` 与 `selfcheck` 字段。
+- SKILL.md 执行协议改为「第 0 响应自检先行 → 第 1 响应一条命令 → 骨架确认」，熔断/预留协议不变；异常降级表与管线文档同步收紧。
+
+**验证**：`tests/run_tests.py` 12/12；`tests/run_tests_extended.py` **64/64**（新增 4 组共 17 项：B1 图片受控重排、B2 内容角色 stencil 禁入、模板内容页保留、SKEL 骨架 blocked、selfcheck 在位）。
+
 ## 当前状态
 
-- 测试：`tests/run_tests.py` 12/12，`tests/run_tests_extended.py` 47/47。
-- 提交配额：已用 1/5。本轮按要求只推 GitHub，**未提交平台**。
+- 测试：`tests/run_tests.py` 12/12，`tests/run_tests_extended.py` 64/64。
+- 官方提交记录：158295=76.33（v4 基线核心）；159833=69（v6 全量栈，已复盘）。本轮按要求只推 GitHub，**未提交平台**。

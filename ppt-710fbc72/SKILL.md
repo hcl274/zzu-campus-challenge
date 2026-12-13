@@ -26,11 +26,12 @@ description: >-
 
 每题预算 **64 个模型请求 / 900 s**。本 Skill 只需 **1 次工具调用**即可完成全部机械步骤；模型请求只用来读取与判断结果，绝不用来干排版。守则：
 
-1. **第 1 次响应**：直接发出 `python3 -m slidefit.run ...`（一条命令），并在这条响应里抄录 `/input/case.json` 的 `output_contract` 全键（之后骨架必须逐键回填）。
-2. **第 2 次响应**：run 结束后立刻在 `/app/output/result.json` 确认骨架已落盘（脚本保证失败也落盘）；后续任何补充只改字段值，不再重建骨架。
-3. **熔断线 48 请求 / 700 s**：超过立即停止所有可选步骤（改讲稿、逐页人工复核），直接交付现状并把未做项写进 `uncertainty`。交付永远优先于完美。
-4. **剩余不足 180 s**：用 `--deadline-seconds $剩余秒数` 重跑（或第一次就传），管线会自动跳过 PNG/基线构建等非必需步骤，保证 `result.json` 与 `presentation.pptx` 落盘。
-5. 预算评估口径：`result.json` 的 `budget` 字段有实际耗时；`gain` 字段给出模板贴合增益，可以直接引用进最终说明，不必再让模型自己算。
+1. **第 0 响应（自检先行，10 秒内）**：先跑 `python3 slidefit/selfcheck.py` 确认提交包完整、python-pptx/lxml/Renderer 在位；不完整就立刻如实报 blocked 并写进 result.json（绝不静默换一条"假继承"实现路径）。
+2. **第 1 次响应**：直接发出 `python3 -m slidefit.run ...`（一条命令），并在这条响应里抄录 `/input/case.json` 的 `output_contract` 全键（之后骨架必须逐键回填）。
+3. **第 2 次响应**：run 结束后立刻在 `/app/output/result.json` 确认骨架已落盘（脚本**先写骨架再干重活**，依赖缺失/超时/崩溃也留下 `status:blocked/partial` 的可核验记录）；后续任何补充只改字段值，不再重建骨架。
+4. **熔断线 48 请求 / 700 s**：超过立即停止所有可选步骤（改讲稿、逐页人工复核），直接交付现状并把未做项写进 `uncertainty`。交付永远优先于完美。
+5. **剩余不足 180 s**：用 `--deadline-seconds $剩余秒数` 重跑（或第一次就传），管线会自动跳过 PNG/基线构建等非必需步骤，保证 `result.json` 与 `presentation.pptx` 落盘。
+6. 预算评估口径：`result.json` 的 `budget` 字段有实际耗时；`gain` 字段给出模板贴合增益，可以直接引用进最终说明，不必再让模型自己算。
 
 ## 运行时契约（平台）
 
@@ -63,7 +64,7 @@ python3 -m slidefit.run --input /input --task /input/task.md \
     --deadline-seconds 800   # 剩余墙钟预算（可选，越早传越好）
 ```
 
-## 管线做了什么（11 步）
+## 管线做了什么（13 步）
 
 1. **解析目标模板** `slidefit/template.py`：读 `slideMaster`、`slideLayout`、`theme1.xml`（主题字体 latin/ea/cs × major/minor、配色、指纹）、页面尺寸、每个版式的占位符 `type/idx/几何`，产出 `template_catalog.json`。
 2. **解析内容** `slidefit/content.py`：论文（标题/摘要/章节/图号/表号/数值/参考文献）+ 起始稿（每页标题/正文/图片/表格/备注），产出 `content_inventory.json`。
@@ -74,10 +75,10 @@ python3 -m slidefit.run --input /input --task /input/task.md \
 7. **内容一致性 + 数字门禁** `slidefit/consistency.py`：图号/数值+单位迁移核对；**逐字数字门禁**（输出数字必须逐一在来源出现），四态 `pass / warn_not_found / skipped_no_evidence`。
 8. **逐页格式对账** `slidefit/evidence.py`：每页 `format_fit` 表（主题字体/占位符几何/图片宽高比：模板值 → 实际值 → 是否一致）、继承链、`effective_level` 四层、几何审计、页内复杂对象计数，产出 `audit_evidence.json` 与 `fit_match_rate`。
 9. **无模板基线对照** `slidefit/baseline.py`：同内容用"没加载 Skill"的默认模板重建一份 `baseline.pptx`，五维对比算量化增益（贴合率基线→成品、改版页数、需人工修正页数、数字溯源率、渲染完整性），产出 `gain.json`。
-10. **object 级迁移** `slidefit/migrate.py`（B1）：起始稿页含原生图表/组合/连接线/OLE/≥3 图时，以 XML 子树 + 完整 part 关系树确定性克隆进真实版式页（media/chart/style/colors/themeOverride/xlsx/OLE 部件逐一克隆并重映射 r:id，cNvPr 两遍重编号 + 连接线端点重写/剔除，SmartArt 跳过并如实披露）；4:3→16:9 整页**等比**缩放 + 居中 letterbox（不非等比拉伸）；成品逐页 object 审计（悬空 r: 引用、cNvPr 重复、chart 内部引用）写入 `object_audit.json`。
-11. **stencil 分流** `slidefit/stencil.py`（B2）：版式有占位符走真实占位符路线；设计全在模板示例页的"手工排版型"模板，走"克隆示例页形状树 + 按字号排序置换标题/正文 + 保留全部装饰"，页面仍真实绑定该版式；模板自带示例页从成品中移除（不把模板占位文案混进交付）。
+10. **object 级迁移** `slidefit/migrate.py`（B1，保守路由）：起始稿页含原生图表/组合/连接线/OLE/≥3 图时，以 XML 子树 + 完整 part 关系树确定性克隆进真实版式页（media/chart/style/colors/themeOverride/xlsx/OLE 部件逐一克隆并重映射 r:id，cNvPr 两遍重编号 + 连接线端点重写/剔除，SmartArt 跳过并如实披露）；**图片不进克隆**——改由第 4 步的受控等比网格重排，克隆只接管不可重建的原生对象，避免把源坐标系凌乱布局整体搬进模板；4:3→16:9 对克隆体整页**等比**缩放 + 居中 letterbox（不非等比拉伸）；成品逐页 object 审计（悬空 r: 引用、cNvPr 重复、chart 内部引用）写入 `object_audit.json`。
+11. **stencil 分流** `slidefit/stencil.py`（B2，保守路由）：版式有占位符走真实占位符路线；设计全在模板示例页的"手工排版型"模板，**仅封面/章节/封底/致谢/目录等非内容角色**走"克隆示例页形状树 + 按字号排序置换标题/正文 + 保留全部装饰"（页面仍真实绑定该版式）；**内容页一律占位符/文本框兜底，内容完整优先于版式克隆**。模板自带示例页只剥离"纯设计页"（其版式无内容占位符）；绑定内容版式的模板自带页保留。所有分流决策记入 `degrade_chain`。
 12. **渲染复核** `slidefit/render.py`：LibreOffice 导出 PDF + 逐页 PNG；**可见文本审计**（pdftotext 核对标题/正文真的渲染出来）+ **pdffonts 字体替换审计**（声明 vs 实际内嵌，如实记录）。
-13. **result.json**：`case_id` + `output_contract` 全键 + `status/sources/uncertainty/change_log` + audit_evidence/fit_match_rate/gain/render_audit/budget + `object_migration`（迁移页/克隆数/等比缩放页/审计结论）。
+13. **result.json（先骨架后成品）**：run() 启动即落 `status:"in_progress"` 骨架（抄录 `case_id` + `output_contract` 全键类型占位）；成品阶段回填 `outputs/case_id/status/sources/uncertainty/change_log` + audit_evidence/fit_match_rate/gain/render_audit/budget + `object_migration` + `degrade_chain`（每条分流/回退决策）+ `selfcheck`（引擎在位自证）。
 
 ## 输出（都在 `/app/output`）
 
@@ -103,12 +104,13 @@ python3 -m slidefit.run --input /input --task /input/task.md \
 
 | 情况 | 处理 |
 |---|---|
+| 依赖/模块缺失 | `selfcheck.py` 早报 blocked；run() 也先落骨架，缺失时 result.json 以 blocked 收尾（不静默换实现路径） |
 | 模板缺失 | 直接失败并写明（模板是继承前提），不生成伪模板 |
-| 版式缺正文占位符 | 手工排版型模板走 stencil 分流（克隆示例页形状树换文）；仍不可用则降级文本框并写 `degradations` |
+| 版式缺正文占位符 | 手工排版型模板、且页面属封面/章节/封底/致谢/目录等非内容角色时才走 stencil 分流；内容页与其余情况降级文本框并写 `degradations` |
 | 图片文件缺失 | 跳过并写入 `degradations`，不静默丢弃 |
 | 长标题/多行正文 | 有界缩字号；仍溢出则记录待人工复核 |
 | 字体缺失 | EA 字体按回退链替换，写入 `font_changes` |
-| object 级迁移失败/部分跳过 | 单对象失败不影响整页；回退常规搬图或在 `object_migration` 报告中如实记录 |
+| object 级迁移失败/部分跳过 | 单对象失败不影响整页；图片本就不进克隆（受控网格重排）；其余在 `object_migration` 报告中如实记录 |
 | 渲染失败 | `result.json` 标 `partial/failed`，保留已完成的 pptx 与原因 |
 | 图号/数值缺失 | 记入 `consistency.json` 与 `uncertainty` |
 

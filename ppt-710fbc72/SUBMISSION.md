@@ -23,7 +23,7 @@
 
 ## 好效果
 
-本地真实夹具测量（4 页中文汇报 + 自定义主题模板"Cambria/微软雅黑"，`tests/run_tests.py` 12 项 + `tests/run_tests_extended.py` 11 项全过；数字为 `gain.json`/`audit_evidence.json` 实读值，合成夹具，非官方案例）：
+本地真实夹具测量（4 页中文汇报 + 自定义主题模板"Cambria/微软雅黑"，`tests/run_tests.py` 12 项 + `tests/run_tests_extended.py` 64 项全过；数字为 `gain.json`/`audit_evidence.json` 实读值，合成夹具，非官方案例）：
 
 | 指标 | 基础 Agent（无模板基线重建） | 本 Skill | 增益 |
 |---|---|---|---|
@@ -39,7 +39,8 @@
 - **继承可证明**：`verification.json.ok=true`，slide→layout→master→theme 关系与占位符逐页通过；theme 指纹模板=成品；native 页码/页脚/日期真实恢复（渲染 PDF 第 2/3 页可见「December 2026 / ZHENGZHOU UNIVERSITY · SCHOOL OF PHYSICS / 页码 2、3」）。
 - **内容一致**：图号、`4.2 K`/`21.2 eV`/`5 meV`/`35 meV` 等数值单位迁移前后零缺失、逐字可溯源；演讲备注逐条保留。
 - **渲染一致**：LibreOffice 逐页 PNG 目检确认 CJK 无方块、图文分区无重叠、页脚/日期/页码位置正确；4:3 起始稿→16:9 模板后页面尺寸来自目标模板。
-- **对象与设计保真**（合成夹具实测）：原生柱状图克隆后序列数据 1.2/3.4/5.6 逐值一致、组合/连接线完整、4:3→16:9 等比缩放无越界裁切；手工排版模板的 stencil 页背景图/装饰标签/字体全保留，仅标题与正文换文。
+- **对象与设计保真**（合成夹具实测）：原生柱状图克隆后序列数据 1.2/3.4/5.6 逐值一致、组合/连接线完整、4:3→16:9 等比缩放无越界裁切；图片一律走受控等比网格重排（不进克隆），源坐标系的凌乱排版不污染模板页；手工排版模板的 stencil 页背景图/装饰标签/字体全保留，仅标题与正文换文，且仅用于封面/章节/封底/致谢/目录等非内容角色——内容页永远占位符/文本框兜底，内容完整优先于版式克隆。
+- **交付保险（先骨架后成品）**：run() 一启动即落 `result.json` 骨架（case_id + output_contract 全键类型占位），依赖缺失/超时/崩溃时交付物仍是可核验的 `blocked/partial` 记录而非 0 结果；`selfcheck.py` 在 10 秒内自证"提交包完整、引擎在位"；每条分流/回退决策记入 `degrade_chain` 供逐条复核。
 - **字体诚实**：字体替换审计如实报告声明（Cambria/微软雅黑）与 PDF 实际内嵌（Noto 等）的差异，不冒充"渲染与声明一致"。
 - **可复跑**：同一输入重复运行产出字节一致的交付物（确定性 zip）；失败时保留已完成 pptx 与原因，`result.json` 如实标 `failed/partial` 并列出骨架。
 - **对照方式**：平台以「基础 Agent vs 加载本 Skill 的 Agent」同输入对照评分；本 Skill 把对照做成产物的一部分（`baseline.pptx` + `gain.json`），增益可被第三方复核。

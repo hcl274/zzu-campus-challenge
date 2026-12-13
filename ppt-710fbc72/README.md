@@ -30,12 +30,13 @@ ppt-710fbc72/
 │   ├── consistency.py      # 图号/数值单位一致性 + 四态数字门禁
 │   ├── evidence.py         # 逐页对账：format_fit/继承链/effective_level/几何审计
 │   ├── baseline.py         # 无模板基线双份构建 + 五维量化增益
-│   ├── migrate.py          # B1 object 级迁移（chart/OLE/组合/连接线部件树克隆+审计）
-│   ├── stencil.py          # B2 手工排版模板分流（示例页克隆换文）
+│   ├── migrate.py          # B1 object 级迁移（chart/OLE/组合/连接线部件树克隆+审计；图片不进克隆）
+│   ├── stencil.py          # B2 手工排版模板分流（示例页克隆换文；仅非内容角色）
+│   ├── selfcheck.py        # G14 提交包完整性自检（模块/依赖/渲染器在位）
 │   ├── render.py           # LibreOffice PDF/PNG + 可见文本/字体替换审计
 │   └── utils.py            # 单位换算/字体/折行估算/确定性 zip
 ├── examples/               # 最小调用示例（文本）
-└── tests/                  # 本地测试与合成夹具（12 基础 + 47 扩展）
+└── tests/                  # 本地测试与合成夹具（12 基础 + 64 扩展）
 ```
 
 ## 快速开始

@@ -435,11 +435,17 @@ def _dst_slide_size(dst_slide):
 
 # ---- B1 public API ----
 def clone_objects_into_target(src_path, src_slide_idx, dst_slide,
-                              skip_placeholder=True, scale_to_target=True):
+                              skip_placeholder=True, scale_to_target=True,
+                              skip_pictures=False):
     """Clone non-text content objects from src slide into dst_slide's spTree.
 
+    skip_pictures=True 时跳过 p:pic 顶层元素(编排器改用受控等比网格摆图，避免整页
+    克隆把源坐标系的凌乱布局原样搬进模板，76.33→69 教训)。跳过的图片记入 skipped
+    (reason 以 "picture:" 开头)，并在报告里累计 pic_skipped / pic_cloned。
+
     Returns {"cloned": [{"kind","name","part_copies"}],
-             "skipped": [{"name","reason": smartart|placeholder|unsupported:<why>}],
+             "pic_cloned": int, "pic_skipped": int,
+             "skipped": [{"name","reason": smartart|placeholder|picture:<why>|unsupported:<why>}],
              "scale": {"src_size","dst_size"(cx/cy EMU),"scale_factor",
                        "wrapped_in_group","scale_x","scale_y"},
              "connectors_fixed": int, "ids_renumbered": int, "warnings": [str]}.
@@ -461,7 +467,8 @@ def clone_objects_into_target(src_path, src_slide_idx, dst_slide,
 
     cloner = _PartCloner(src_slide.part, dst_slide.part)
     report = {"cloned": [], "skipped": [], "scale": {}, "connectors_fixed": 0,
-              "ids_renumbered": 0, "warnings": []}
+              "ids_renumbered": 0, "pic_cloned": 0, "pic_skipped": 0,
+              "warnings": []}
     children = []
 
     for child in src_sp_tree:
@@ -474,9 +481,14 @@ def clone_objects_into_target(src_path, src_slide_idx, dst_slide,
                 raise _SkipShape("unsupported:无法迁移顶层元素 <%s>" % local)
             if skip_placeholder and _is_placeholder_shape(child):
                 raise _SkipShape("placeholder")
+            if skip_pictures and local == "pic":
+                report["pic_skipped"] += 1
+                raise _SkipShape("picture:由编排器按受控网格重排(方案设计)")
             if _is_smartart(child, src_slide.part):
                 raise _SkipShape("smartart")
             copied, part_copies = _copy_and_remap_element(child, cloner)
+            if local == "pic":
+                report["pic_cloned"] += 1
             children.append(copied)
             report["cloned"].append(
                 {"kind": _classify_shape(child), "name": name, "part_copies": part_copies})

@@ -424,8 +424,13 @@ def stencil_wants_page(catalog, layout_name, role):
     samples = [s for s in samples] if isinstance(samples, (list, tuple)) else []
     if layout_name in hand_set or (isinstance(stencil_for, dict) and layout_name in stencil_for):
         if samples:
-            return True, ("版式 '%s' 为手工排版, stencil_for 提供 %d 个示例页(最佳优先): %s"
-                          % (layout_name, len(samples), str(samples[:5])))
+            if not friendly:
+                return False, ("版式 '%s' 为手工排版但角色 '%s' 是内容页: 保守策略不启用 "
+                               "stencil, 走占位符/文本框回退(内容完整优先于版式克隆, 76.33→69 教训)"
+                               % (layout_name, role))
+            return True, ("版式 '%s' 为手工排版且角色 '%s' 属 stencil 友好类型(cover/section/"
+                          "closing/acknowledgment/toc), stencil_for 提供 %d 个示例页(最佳优先): %s"
+                          % (layout_name, role, len(samples), str(samples[:5])))
         return False, ("版式 '%s' 标记为手工排版但无可用示例页索引, 改走占位符/文本框回退"
                        % layout_name)
     return False, ("catalog 证据显示版式 '%s' 非手工排版(hand_layouts=%s): 不启用 stencil"

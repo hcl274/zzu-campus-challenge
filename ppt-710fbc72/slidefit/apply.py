@@ -106,7 +106,10 @@ def plan_pages(inventory, catalog, task_instruction=""):
             stencil_for = catalog.get("stencil_for") or {}
             if layout is not None and layout.get("name") in stencil_for:
                 samples = stencil_for[layout["name"]]
-                if samples:
+                # R3 保守路由: 仅封面/章节/封底/致谢/目录等非内容角色走示例页克隆；
+                # 内容页一律保留文本框兜底(76.33→69 教训)，由 stencil_wants_page 判定。
+                use_stencil, _why = STENCIL.stencil_wants_page(catalog, layout["name"], role)
+                if samples and use_stencil:
                     stencil_spec = {"sample": samples[0]}
             pages.append({
                 "role": role,
@@ -280,23 +283,47 @@ def _content_rect(layout_ph, slide_w, slide_h):
     return margin, utils.in_to_emu(1.4), slide_w - 2 * margin, slide_h - utils.in_to_emu(1.4) - margin
 
 
-def _drop_template_slides(prs):
+def _drop_template_slides(prs, strip_only_hand=True):
     """Remove the template's own demo/sample slides AND unregister their slide/notes
     parts from the package. Merely deleting sldIdLst entries leaves orphan parts whose
     partnames (slide1.xml, notesSlide2.xml ...) collide with the parts python-pptx
     allocates for our new slides (it numbers from len(sldIdLst)+1), producing zip
-    members with duplicate names that LibreOffice refuses to load."""
+    members with duplicate names that LibreOffice refuses to load.
+
+    保守化（76.33→69 教训）：strip_only_hand=True 时只剥离"纯设计示例页"——即其所属
+    版式没有任何内容占位符(TITLE/CTRTITLE/BODY/OBJECT/SUBTITLE/TABLE/CHART/PICTURE/
+    MEDIA_CLIP)的幻灯片；绑定内容版式的模板自带页一律保留(可能是交付内容)。
+    Returns (removed, kept)."""
     from pptx.opc.constants import RELATIONSHIP_TYPE as RT
-    removed = 0
+    CONTENT_PH = frozenset({
+        PP_PLACEHOLDER_TYPE.TITLE, PP_PLACEHOLDER_TYPE.CENTER_TITLE,
+        PP_PLACEHOLDER_TYPE.BODY, PP_PLACEHOLDER_TYPE.OBJECT,
+        PP_PLACEHOLDER_TYPE.SUBTITLE, PP_PLACEHOLDER_TYPE.TABLE,
+        PP_PLACEHOLDER_TYPE.CHART, PP_PLACEHOLDER_TYPE.PICTURE,
+        PP_PLACEHOLDER_TYPE.MEDIA_CLIP,
+    })
+    removed = kept = 0
     try:
         sldlst = prs.slides._sldIdLst
         pkg = prs.part.package
         parts_registry = getattr(pkg, "_parts", None) or {}
     except Exception:
-        return 0
-    for sldId in list(sldlst):
+        return removed, kept
+    slides = list(prs.slides)
+    sld_ids = list(sldlst)
+    for slide, sld_id in zip(reversed(slides), reversed(sld_ids)):
+        is_hand = False
         try:
-            r_id = sldId.get(qn("r:id"))
+            layout = slide.slide_layout
+            ph_types = {ph.placeholder_format.type for ph in layout.placeholders}
+            is_hand = not bool(ph_types & CONTENT_PH)
+        except Exception:
+            is_hand = False  # 无法判定 → 保守：不剥离
+        if strip_only_hand and not is_hand:
+            kept += 1
+            continue
+        try:
+            r_id = sld_id.get(qn("r:id"))
             slide_part = prs.part.rels[r_id].target_part if r_id else None
             if slide_part is not None:
                 # unregister notes part first (its name derives from the slide's)
@@ -316,18 +343,30 @@ def _drop_template_slides(prs):
                 except Exception:
                     pass
         except Exception:
-            pass
-        sldlst.remove(sldId)
+            kept += 1
+            continue
+        try:
+            sldlst.remove(sld_id)
+        except Exception:
+            kept += 1
+            continue
         removed += 1
-    return removed
+    return removed, kept
 
 
 def build_deck(template_path, catalog, pages, out_pptx, work_dir=""):
-    """Build a deck on the template's real layouts; return (pptx, deviations)."""
+    """Build a deck on the template's real layouts; return (pptx, deviations, degrade_chain)."""
     prs = Presentation(template_path)
-    # 模板自带的示例/演示页不是交付内容：仅克隆其"形状设计"(stencil 按需引用模板文件
-    # 本身)，成品不保留模板示例页，避免交付里混入模板占位文案。
-    _drop_template_slides(prs)
+    degrade_chain = []
+    # 模板自带示例页: 仅剥离"纯设计页"(其版式无内容占位符)；绑定内容版式的模板页保留
+    # (可能是交付内容)。R3 保守化, 76.33→69 教训。
+    dropped, kept_tpl = _drop_template_slides(prs)
+    if dropped:
+        degrade_chain.append({
+            "stage": "build", "route": "strip_template_demo_slides",
+            "detail": ("剥离模板自带设计示例页 %d 页(其版式无内容占位符); "
+                       "保留 %d 页绑定内容版式的模板自带页" % (dropped, kept_tpl)),
+        })
     page_size = catalog["page_size"]
     slide_w, slide_h = page_size["width_emu"], page_size["height_emu"]
     theme = catalog.get("theme", {}).get("fonts", {})
@@ -386,6 +425,12 @@ def build_deck(template_path, catalog, pages, out_pptx, work_dir=""):
                 else:
                     stencil_ok = True
                     dev["stencil"] = rep
+                    degrade_chain.append({
+                        "stage": "build", "route": "stencil", "page": i,
+                        "detail": (f"手工排版版式 '{page.get('layout_name')}' + 非内容角色 "
+                                   f"'{page['role']}': 克隆模板示例页(第 "
+                                   f"{int(stencil_spec.get('sample', 0)) + 1} 页)形状树并置换标题/正文"),
+                    })
                     dev["content_changes"].append(
                         f"stencil 路由: 克隆模板示例页(第 {int(stencil_spec.get('sample', 0)) + 1} 页)"
                         f"形状树，按字号排序置换标题/正文")
@@ -490,17 +535,27 @@ def build_deck(template_path, catalog, pages, out_pptx, work_dir=""):
                     dev["font_changes"].append(f"正文溢出，{len(moved_to_notes)} 条要点移入备注")
 
         # B1: object 级迁移（原生图表/组合/连接线/OLE/≥3 图页：克隆形状树+部件，不搬散了）
+        # R3: skip_pictures=True —— 图片改由下方受控网格摆图，克隆只接管原生图表/
+        # 组合/连接线/OLE 等不可重建对象，避免源坐标系整体搬入造成重叠错位。
         migrate_ok = False
+        rep = {}
         if page.get("migrate_from_deck") and page.get("deck_path") and page.get("source_index"):
             try:
                 rep = MIGRATE.clone_objects_into_target(
                     str(page["deck_path"]), int(page["source_index"]) - 1, slide,
-                    skip_placeholder=True, scale_to_target=True)
+                    skip_placeholder=True, scale_to_target=True, skip_pictures=True)
                 migrate_ok = bool(rep.get("cloned"))
                 dev["object_migration"] = rep
                 kinds = {}
                 for c in rep.get("cloned", []):
                     kinds[str(c.get("kind"))] = kinds.get(str(c.get("kind")), 0) + 1
+                if migrate_ok:
+                    degrade_chain.append({
+                        "stage": "build", "route": "object_migration", "page": i,
+                        "detail": (f"页含原生对象({sorted(kinds)}): 对象级克隆 "
+                                   f"{len(rep.get('cloned', []))} 个; 图片由受控网格重排"
+                                   f"{' (%d 张)' % rep.get('pic_skipped', 0) if rep.get('pic_skipped') else ''}"),
+                    })
                 dev["content_changes"].append(
                     f"object 级迁移: 克隆 {len(rep.get('cloned', []))} 个对象({kinds})，"
                     f"跳过 {len(rep.get('skipped', []))} 个")
@@ -521,7 +576,8 @@ def build_deck(template_path, catalog, pages, out_pptx, work_dir=""):
                 dev["degradations"].append(f"object 级迁移失败，回退常规搬图: {e}")
 
         # images -> media region (single fit; multiple side-by-side grid)
-        if images and not migrate_ok:
+        # R3: 即使迁移成功，被 skip 的图片仍按受控网格摆放，保证所有图可见。
+        if images and (not migrate_ok or not (rep.get("pic_cloned") or 0)):
             mx, my, mw, mh = media_rect
             n = len(images)
             cell_w = mw // n
@@ -580,4 +636,4 @@ def build_deck(template_path, catalog, pages, out_pptx, work_dir=""):
     except Exception as e:
         # canonicalization is best-effort; the saved deck is still valid
         pass
-    return out_pptx, deviations
+    return out_pptx, deviations, degrade_chain
