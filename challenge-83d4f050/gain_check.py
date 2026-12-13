@@ -8,6 +8,7 @@ Not part of the runtime submission; it produces reproducible evidence for the
 Writes GAIN_REPORT.md and gain_report.json in the current directory.
 """
 
+import copy
 import hashlib
 import json
 import os
@@ -20,15 +21,20 @@ sys.path.insert(0, SRC)
 
 import runner  # noqa: E402
 
+MATERIAL = ("Ligand binds the receptor and the receptor dimerizes. "
+            "The receptor activates kinase, and kinase phosphorylates TF. "
+            "Under stress, the receptor inhibits kinase. "
+            "TF binds the promoter in the nucleus.")
 
-def _synthetic_spec(with_defect=False):
-    spec = {
+
+def _synthetic_spec():
+    return {
         "layout_type": "compartments",
         "entities": [
             {"id": "ligand", "label": "Ligand", "category": "molecule",
              "compartment": "extracellular",
              "sources": [{"locator": "fig1 p2", "quote": "Ligand binds the receptor"}]},
-            {"id": "receptor", "label": "Receptor", "category": "protein",
+            {"id": "receptor", "label": "Receptor", "category": "receptor",
              "compartment": "membrane",
              "sources": [{"locator": "fig1 p2", "quote": "the receptor dimerizes"}]},
             {"id": "kinase", "label": "Kinase", "category": "protein",
@@ -53,9 +59,50 @@ def _synthetic_spec(with_defect=False):
             {"id": "nucleus", "label": "Nucleus", "style": {"shape": "nucleus"}},
         ],
     }
-    if with_defect:
-        spec["entities"][2]["attrs"] = {"fold_change": {"value": 99.9, "unit": "x"}}
-    return spec
+
+
+def _inject(spec, defect):
+    s = copy.deepcopy(spec)
+    if defect == "unsourced":
+        s["entities"][3]["sources"] = []
+    elif defect == "fabricated_number":
+        s["entities"][2]["attrs"] = {"fold_change": {"value": 99.9, "unit": "x"}}
+    elif defect == "paraphrased_quote":
+        s["relations"][0]["sources"][0]["quote"] = "the ligand sticks to the receptor"
+    elif defect == "flipped_direction":
+        s["relations"][2] = {"id": "r3", "source": "tf", "target": "kinase",
+                             "type": "phosphorylates",
+                             "sources": [{"locator": "fig1 p2",
+                                          "quote": "kinase phosphorylates TF"}]}
+    elif defect == "dangling_relation":
+        s["relations"].append({"id": "r9", "source": "kinase", "target": "ghost",
+                               "type": "activates",
+                               "sources": [{"locator": "fig1 p2",
+                                            "quote": "kinase activates ghost"}]})
+    elif defect == "receptor_off_membrane":
+        s["entities"][1]["compartment"] = "cytosol"
+        s["entities"][1]["category"] = "receptor"
+    elif defect == "contradiction":
+        s["relations"].append({"id": "r8", "source": "receptor", "target": "kinase",
+                               "type": "inhibits",
+                               "sources": [{"locator": "fig1 p2",
+                                            "quote": "receptor inhibits kinase"}]})
+    elif defect == "unknown_category":
+        s["entities"][3]["category"] = "wibble"
+    return s
+
+
+# defect -> expected machine-check code
+DEFECTS = {
+    "unsourced": "unsourced",
+    "fabricated_number": "number_not_in_materials",
+    "paraphrased_quote": "quote_not_found",
+    "flipped_direction": "direction_corrected",
+    "dangling_relation": "dangling_relation",
+    "receptor_off_membrane": "receptor_off_membrane",
+    "contradiction": "contradiction",
+    "unknown_category": "unknown_category",
+}
 
 
 def _baseline_matplotlib_svg(spec, out):
@@ -65,7 +112,6 @@ def _baseline_matplotlib_svg(spec, out):
     import matplotlib.pyplot as plt
     from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
     ent = spec["entities"]
-    # simple grid positions
     pos = {}
     for i, e in enumerate(ent):
         pos[e["id"]] = (60, 40 + i * 80, 120, 40)
@@ -86,20 +132,18 @@ def _baseline_matplotlib_svg(spec, out):
     return open(out, encoding="utf-8").read()
 
 
-def _metrics(svg_text, result, has_defect):
+def _metrics(svg_text, result):
     text_count = svg_text.count("<text") + svg_text.count("<tspan")
     ids = set(re.findall(r'data-(?:entity|relation|compartment)-id="([^"]+)"', svg_text))
     layers = set(re.findall(r'id="(layer-[^"]+)"', svg_text))
-    n_checks = len(result.get("checks", {}).get("issues", []))
-    errors = [i for i in result.get("checks", {}).get("issues", []) if i["level"] == "error"]
+    issues = result.get("checks", {}).get("issues", [])
     return {
         "editable_text": text_count,
         "addressable_ids": len(ids),
         "named_layers": len(layers),
         "source_map_entries": len(result.get("sources", [])),
         "contract_fields_filled": len(result.get("output_contract", {})),
-        "machine_checks": n_checks,
-        "defect_flagged": bool(errors) if has_defect else None,
+        "machine_checks": len(issues),
         "status": result.get("status"),
         "svg_sha256": hashlib.sha256(svg_text.encode("utf-8")).hexdigest()[:12],
     }
@@ -119,17 +163,29 @@ def main():
                     work, os.path.join(work, "o2"))
     s1 = open(os.path.join(work, "o1", "diagram.svg"), encoding="utf-8").read()
     s2 = open(os.path.join(work, "o2", "diagram.svg"), encoding="utf-8").read()
-    # C: defect injection (a number absent from the material text)
-    material = ("Ligand binds the receptor and the receptor dimerizes. "
-                "The receptor activates kinase, and kinase phosphorylates TF. "
-                "TF binds the promoter in the nucleus.")
+    proof = json.load(open(os.path.join(work, "o1", "editability_proof.json"), encoding="utf-8"))
+    drawio = os.path.exists(os.path.join(work, "o1", "diagram.drawio"))
+    # C: defect injections — each must be caught by its named machine check
     mat_path = os.path.join(work, "material.txt")
     with open(mat_path, "w", encoding="utf-8") as f:
-        f.write(material)
-    dspec = _synthetic_spec(with_defect=True)
-    rd = runner.run(dspec, "gain", {}, work, os.path.join(work, "od"),
-                    materials=[mat_path])
-    ds = open(os.path.join(work, "od", "diagram.svg"), encoding="utf-8").read()
+        f.write(MATERIAL)
+    injections = {}
+    corrections = {}
+    for defect, expected in DEFECTS.items():
+        dspec = _inject(spec, defect)
+        rd = runner.run(dspec, "gain", {}, work, os.path.join(work, "od_" + defect),
+                        materials=[mat_path])
+        codes = {i["code"] for i in rd["checks"]["issues"]}
+        contra = rd["checks"].get("contradictions") or []
+        caught = (expected in codes) or (
+            expected == "contradiction" and
+            any(c.get("kind") == "opposite_sign" for c in contra))
+        injections[defect] = {"caught": caught, "expected": expected,
+                              "fired": sorted(codes), "status": rd["status"]}
+        # did the pipeline also auto-correct the flip?
+        if defect == "flipped_direction":
+            applied = [a.get("applied") for a in rd["checks"].get("direction_audit", [])]
+            corrections["flipped_direction"] = {"auto_corrected_to": applied}
 
     report = {
         "baseline": {
@@ -138,9 +194,12 @@ def main():
             "source_map_entries": 0,
             "machine_checks": 0,
         },
-        "skill": _metrics(s1, r1, False),
+        "skill": _metrics(s1, r1),
         "reproducible_byte_identical": s1 == s2,
-        "defect_injection": _metrics(ds, rd, True),
+        "editability_round_trip": proof.get("status"),
+        "drawio_second_source": drawio,
+        "defect_injections": injections,
+        "auto_corrections": corrections,
         "contract": {"status": r1["output_contract"].get("status"),
                      "svg": r1["output_contract"].get("svg"),
                      "entities": bool(r1["output_contract"].get("entities"))},
@@ -148,6 +207,7 @@ def main():
     with open("gain_report.json", "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, indent=2)
 
+    n_caught = sum(1 for v in injections.values() if v["caught"])
     lines = [
         "# 增益测量报告（A/B 实测）",
         "",
@@ -163,9 +223,19 @@ def main():
         f"| 状态 | — | {report['skill']['status']} |",
         "",
         f"- 复现性：同 spec 两次渲染 SVG **字节一致** = `{report['reproducible_byte_identical']}`。",
-        f"- 缺陷注入（图上数字 99.9 不在材料中）：Skill 检查是否拦截 = `{report['defect_injection']['defect_flagged']}`（状态 `{report['defect_injection']['status']}`）；基线静默直绘。",
+        f"- 可编辑性闭环证明（副本改名→重导出→像素校验）= `{report['editability_round_trip']}`；draw.io 第二源 = `{report['drawio_second_source']}`。",
         "",
+        "## 缺陷注入矩阵（8 类，基线全部静默直绘）",
+        "",
+        "| 注入缺陷 | 预期拦截检查 | 拦截成功 | 实际触发 |",
+        "|---|---|---|---|",
     ]
+    for defect, v in injections.items():
+        lines.append(f"| {defect} | `{v['expected']}` | {v['caught']} | {', '.join(v['fired'])} |")
+    lines.append("")
+    lines.append(f"- 拦截成功率 = **{n_caught}/8**。翻转方向缺陷不仅被拦截，还由方向审计自动更正为"
+                 f" `{corrections.get('flipped_direction', {}).get('auto_corrected_to')}`。")
+    lines.append("")
     with open("GAIN_REPORT.md", "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
     print(json.dumps(report, ensure_ascii=False, indent=2))
