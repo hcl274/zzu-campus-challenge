@@ -55,3 +55,11 @@
 - P8 负例回归 6 夹具 + run_tests.py 一键全量（17/17 断言通过）。
 - 修复本轮暴露的历史缺陷：台账自证、normalize issues 丢失、mech_rect 未初始化、关系标签误报、footer 自碰撞、窄图分类标签互叠。
 - 状态：全量回归 17/17；stage 副本 selfcheck 通过；仅推 GitHub，未提交平台。
+
+## 正式提交 #2（2026-12-13）
+
+- 轨迹：conversation-record 格式追加迭代 4 真实会话记录（34 事件），`trace validate` valid=true。
+- 官方预检：`submit --dry-run` 通过（bundle 697KB，harness 自动识别 `harbor-lbg`，10 模块全部打包进 skills/submission/）。
+- **正式提交成功：`attempt_id=159613`，`status=submitted`，评分队列 `queued`（异步：3 固定案例 × 3 重复 × 2 条件）**。
+- 查询：`playground status --attempt-id 159613`；作品页 https://play.bohrium.com/#challenge/graphical-abstract-7030fff2
+- 上一提交 attempt 158288 得分 68/100；本题历史最高 83.0。
