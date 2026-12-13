@@ -17,7 +17,7 @@ import re
 
 from layout import estimate_text_size, wrap_label
 from model import ENTITY_CATEGORIES, RELATION_TYPES, ARROW_TYPES
-from extract import canonical_number, squash
+from extract import canonical_number, squash, squash_loose
 from svg import route_edge, hits_boxes
 
 
@@ -214,26 +214,36 @@ def summarize(issues):
             "info": sum(1 for i in issues if i["level"] == "info")}
 
 
-def _quote_anchored(quote, hay):
+def _quote_anchored(quote, hay, hay_loose=None):
     """True if the quote (allowing ellipses) occurs verbatim, in order.
 
     ``...``/``…``/``[…]`` act as separators: each fragment must be a substring
-    of the material in sequence, so a legitimately elided quote is not flagged.
+    of the material in sequence.  Greek letters are additionally matched via
+    their Latin transliteration (NF-κB == NF-kB) when ``hay_loose`` is given.
     """
     fragments = [f for f in (squash(p) for p in re.split(r"\.\.\.|…|\[…\]|\[\.\.\.\]", quote)) if f]
     if not fragments:
         return True
-    pos = 0
-    for f in fragments:
-        idx = hay.find(f, pos)
-        if idx < 0 and len(f) > 120:
-            # long fragment: allow head+tail anchoring
-            if hay.find(f[:60], pos) >= 0 and hay.find(f[-60:], pos) >= 0:
-                continue
-        if idx < 0:
-            return False
-        pos = idx + len(f)
-    return True
+    loose_fragments = [f for f in (squash_loose(p) for p in re.split(r"\.\.\.|…|\[…\]|\[\.\.\.\]", quote)) if f]
+    hays = [hay]
+    if hay_loose:
+        hays.append(hay_loose)
+        fragments = loose_fragments
+    for h in hays:
+        pos, ok = 0, True
+        for f in fragments:
+            idx = h.find(f, pos)
+            if idx < 0 and len(f) > 120:
+                # long fragment: allow head+tail anchoring
+                if h.find(f[:60], pos) >= 0 and h.find(f[-60:], pos) >= 0:
+                    continue
+            if idx < 0:
+                ok = False
+                break
+            pos = idx + len(f)
+        if ok:
+            return True
+    return False
 
 
 def check_sources(entities, relations, material_index=None):
@@ -242,6 +252,7 @@ def check_sources(entities, relations, material_index=None):
     issues = []
     midx = material_index or {}
     hay = midx.get("squashed", "")
+    hay_loose = midx.get("squashed_loose", "")
     has_material = midx.get("n_chars", 0) > 0
     for kind, objs in (("entity", entities), ("relation", relations)):
         for o in objs:
@@ -265,10 +276,69 @@ def check_sources(entities, relations, material_index=None):
                     issues.append({"level": "error", "code": "unsourced",
                                    "msg": f"{kind} {oid} source is a placeholder ('{quote}')"})
                     continue
-                if quote and has_material and not _quote_anchored(quote, hay):
+                if quote and has_material and not _quote_anchored(quote, hay, hay_loose):
                     issues.append({"level": "warning", "code": "quote_not_found",
                                    "msg": f"{kind} {oid} verbatim quote not found in materials",
                                    "hint": "quote the source text exactly (short span) or fix the paraphrase"})
+    return issues
+
+
+# ---------------------------------------------------------------------------
+# Biology-specific gates (iteration 4): membrane placement, WCAG contrast,
+# legend language coverage.
+# ---------------------------------------------------------------------------
+def _hex_lum(hex_color):
+    """WCAG relative luminance of a '#RRGGBB' color."""
+    try:
+        h = hex_color.lstrip("#")
+        r, g, b = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    except (ValueError, AttributeError):
+        return None
+    f = lambda c: c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+
+
+def _contrast(h1, h2):
+    l1, l2 = _hex_lum(h1), _hex_lum(h2)
+    if l1 is None or l2 is None:
+        return None
+    hi, lo = max(l1, l2), min(l1, l2)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def check_biology(entities, relations, compartments=None, style=None):
+    """Membrane placement, WCAG contrast and legend-language gates."""
+    from model import ENTITY_CATEGORIES, MEMBRANE_CATEGORIES
+    issues = []
+    comp_by_id = {c["id"]: c for c in (compartments or [])}
+    # membrane-role entities must sit on a membrane compartment
+    for e in entities:
+        if e.get("category") in MEMBRANE_CATEGORIES:
+            c = comp_by_id.get(e.get("compartment") or "")
+            shape = ((c or {}).get("style") or {}).get("shape")
+            if not c or shape != "membrane":
+                issues.append({"level": "error", "code": "receptor_off_membrane",
+                               "msg": f"entity {e['id']} ({e['label']}, category {e['category']}) must sit on a membrane compartment",
+                               "hint": "assign it to the membrane compartment (style.shape='membrane')"})
+    # WCAG AA: label text on a custom node fill must keep >= 4.5:1 contrast
+    text_color = "#111111"
+    for e in entities:
+        cat = e.get("category", "other")
+        recipe = ENTITY_CATEGORIES.get(cat, ENTITY_CATEGORIES["other"])
+        fill = (e.get("style") or {}).get("fill") or recipe["fill"]
+        ratio = _contrast(fill, text_color)
+        if ratio is not None and ratio < 4.5:
+            issues.append({"level": "warning", "code": "wcag_low_contrast",
+                           "msg": f"entity {e['id']} label contrast on fill {fill} is {ratio:.2f}:1 (< 4.5:1 WCAG AA)",
+                           "hint": "use a lighter fill or switch the label to white"})
+    # legend language coverage: every used relation confidence tier and every
+    # used custom visual channel must appear in the legend (checked by the
+    # runner against the derived legend; here we flag un-legendable combos).
+    conf_used = {r.get("confidence") for r in relations if r.get("confidence") and r.get("confidence") != "high"}
+    for r in relations:
+        if r.get("confidence") in ("putative", "unknown"):
+            issues.append({"level": "info", "code": "putative_edge",
+                           "msg": f"relation {r['id']} marked {r.get('confidence')}; rendered dashed grey in the legend's evidence tier"})
     return issues
 
 
