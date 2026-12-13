@@ -1,21 +1,87 @@
 {
   "layout_type": "flow",
   "entities": [
-    {"id": "a", "label": "Stimulus A", "category": "molecule",
-     "sources": [{"locator": "synthetic p1", "quote": "Stimulus A"}]},
-    {"id": "b", "label": "Kinase B", "category": "protein",
-     "sources": [{"locator": "synthetic p1", "quote": "Kinase B"}]},
-    {"id": "c", "label": "TF C", "category": "protein",
-     "sources": [{"locator": "synthetic p1", "quote": "TF C"}]},
-    {"id": "d", "label": "Gene D", "category": "gene",
-     "sources": [{"locator": "synthetic p1", "quote": "Gene D"}]}
+    {
+      "id": "a",
+      "label": "Stimulus A",
+      "category": "molecule",
+      "sources": [
+        {
+          "locator": "synthetic p1",
+          "quote": "Stimulus A"
+        }
+      ]
+    },
+    {
+      "id": "b",
+      "label": "Kinase B",
+      "category": "protein",
+      "sources": [
+        {
+          "locator": "synthetic p1",
+          "quote": "Kinase B"
+        }
+      ]
+    },
+    {
+      "id": "c",
+      "label": "TF C",
+      "category": "protein",
+      "sources": [
+        {
+          "locator": "synthetic p1",
+          "quote": "TF C"
+        }
+      ]
+    },
+    {
+      "id": "d",
+      "label": "Gene D",
+      "category": "gene",
+      "sources": [
+        {
+          "locator": "synthetic p1",
+          "quote": "Gene D"
+        }
+      ]
+    }
   ],
   "relations": [
-    {"id": "r1", "source": "a", "target": "b", "type": "activates",
-     "sources": [{"locator": "synthetic p1", "quote": "A activates B"}]},
-    {"id": "r2", "source": "b", "target": "c", "type": "activates",
-     "sources": [{"locator": "synthetic p1", "quote": "B activates C"}]},
-    {"id": "r3", "source": "c", "target": "d", "type": "activates",
-     "sources": [{"locator": "synthetic p1", "quote": "C activates D"}]}
+    {
+      "id": "r1",
+      "source": "a",
+      "target": "b",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "synthetic p1",
+          "quote": "Stimulus A activates Kinase B"
+        }
+      ]
+    },
+    {
+      "id": "r2",
+      "source": "b",
+      "target": "c",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "synthetic p1",
+          "quote": "Kinase B activates TF C"
+        }
+      ]
+    },
+    {
+      "id": "r3",
+      "source": "c",
+      "target": "d",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "synthetic p1",
+          "quote": "TF C activates Gene D"
+        }
+      ]
+    }
   ]
 }
