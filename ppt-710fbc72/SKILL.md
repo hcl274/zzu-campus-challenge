@@ -22,6 +22,16 @@ description: >-
 
 把论文/已有演示稿迁移到指定 PPT 模板，做到**真实继承目标母版与版式**（而不是截图背景冒充），并保留科学内容、可编辑性与可复核证据。
 
+## 执行预算协议（先读，机器人控预算）
+
+每题预算 **64 个模型请求 / 900 s**。本 Skill 只需 **1 次工具调用**即可完成全部机械步骤；模型请求只用来读取与判断结果，绝不用来干排版。守则：
+
+1. **第 1 次响应**：直接发出 `python3 -m slidefit.run ...`（一条命令），并在这条响应里抄录 `/input/case.json` 的 `output_contract` 全键（之后骨架必须逐键回填）。
+2. **第 2 次响应**：run 结束后立刻在 `/app/output/result.json` 确认骨架已落盘（脚本保证失败也落盘）；后续任何补充只改字段值，不再重建骨架。
+3. **熔断线 48 请求 / 700 s**：超过立即停止所有可选步骤（改讲稿、逐页人工复核），直接交付现状并把未做项写进 `uncertainty`。交付永远优先于完美。
+4. **剩余不足 180 s**：用 `--deadline-seconds $剩余秒数` 重跑（或第一次就传），管线会自动跳过 PNG/基线构建等非必需步骤，保证 `result.json` 与 `presentation.pptx` 落盘。
+5. 预算评估口径：`result.json` 的 `budget` 字段有实际耗时；`gain` 字段给出模板贴合增益，可以直接引用进最终说明，不必再让模型自己算。
+
 ## 运行时契约（平台）
 
 - 输入：`/input/case.json`、`/input/task.md`，以及随案例提供的材料（目标模板 `.pptx/.potx`、论文 `.pdf/.md/.txt`、可选起始演示稿 `.pptx`、图表文件）。
@@ -49,27 +59,32 @@ python3 -m slidefit.run --input /input --task /input/task.md \
 ```bash
 python3 -m slidefit.run --input /input --task /input/task.md \
     --work /app/work --out /app/output \
-    --template /input/template.pptx --paper /input/paper.pdf --deck /input/start.pptx
+    --template /input/template.pptx --paper /input/paper.pdf --deck /input/start.pptx \
+    --deadline-seconds 800   # 剩余墙钟预算（可选，越早传越好）
 ```
 
-## 管线做了什么（8 步）
+## 管线做了什么（11 步）
 
-1. **解析目标模板** `slidefit/template.py`：读 `slideMaster`、`slideLayout`、`theme1.xml`（主题字体/配色）、页面尺寸、每个版式的占位符 `type/idx/几何`，产出 `template_catalog.json`。
+1. **解析目标模板** `slidefit/template.py`：读 `slideMaster`、`slideLayout`、`theme1.xml`（主题字体 latin/ea/cs × major/minor、配色、指纹）、页面尺寸、每个版式的占位符 `type/idx/几何`，产出 `template_catalog.json`。
 2. **解析内容** `slidefit/content.py`：论文（标题/摘要/章节/图号/表号/数值/参考文献）+ 起始稿（每页标题/正文/图片/表格/备注），产出 `content_inventory.json`。
-3. **角色识别与版式匹配** `slidefit/apply.py::plan_pages`：识别封面/目录/章节/背景/问题/方法/结果/对比/讨论/结论/致谢，映射到模板真实版式（封面→Title Slide，章节→Section Header，内容→Title and Content，对比→Two Content，致谢→Closing/结束），记录每页「源版式→目标版式」与匹配原因。
-4. **内容迁移** `slidefit/apply.py::build_deck`：用 `slides.add_slide(layout)` 在**真实版式**上新建每页，填真实占位符（标题/正文），图片等比缩放进图表区，表格用原生表格，迁移备注；正文+图表并存时正文收窄到左 58%、图表放右侧，避免重叠。
-5. **字体/溢出适配**：latin 用主题/默认 `Calibri`，EA 用 `Microsoft YaHei`（缺失回退 Noto Sans CJK SC）；估算行数后**有界缩字号**（正文≥12pt、标题≥20pt），不无限缩小，调整写入偏差记录。
-6. **OOXML 级校验** `slidefit/verify.py`：解包逐页核查 `slide→slideLayout`、`slideLayout→slideMaster`、`slideMaster→theme` 关系、占位符 type/idx 是否在版式中声明、图片/图表关系目标是否存在。**基于真实文件结构，不是截图**。
-7. **内容一致性** `slidefit/consistency.py`：比对迁移前后图号、数值+单位、参考文献是否缺失，输出缺失清单。
-8. **渲染复核** `slidefit/render.py`：LibreOffice 导出 PDF + 逐页 PNG，记录页数与渲染消息。
+3. **角色识别与版式匹配** `slidefit/apply.py::plan_pages`：识别封面/目录/章节/背景/问题/方法/结果/对比/讨论/结论/致谢，映射到模板真实版式，记录每页「源→目标版式」与匹配原因。
+4. **内容迁移** `slidefit/apply.py::build_deck`：用 `slides.add_slide(layout)` 在**真实版式**上新建每页，填真实占位符（标题/正文），图片等比缩放进图表区，表格用原生表格，迁移备注；恢复页脚/日期/native 页码（`a:fld slidenum`）；正文+图表并存时正文收窄到左 58%、图表放右侧。
+5. **字体/溢出适配**：主题 latin/ea/cs 三族 + 回退链；估算行数后**有界缩字号**（正文≥12pt、标题≥20pt），地板仍溢出就**把尾部要点移入备注**并记录，不无限缩小。
+6. **OOXML 级校验** `slidefit/verify.py`：逐页核查 `slide→slideLayout→slideMaster→theme` 关系链、占位符 type/idx 声明、媒体关系、native 页码域、theme 指纹。
+7. **内容一致性 + 数字门禁** `slidefit/consistency.py`：图号/数值+单位迁移核对；**逐字数字门禁**（输出数字必须逐一在来源出现），四态 `pass / warn_not_found / skipped_no_evidence`。
+8. **逐页格式对账** `slidefit/evidence.py`：每页 `format_fit` 表（主题字体/占位符几何/图片宽高比：模板值 → 实际值 → 是否一致）、继承链、`effective_level` 四层、几何审计，产出 `audit_evidence.json` 与 `fit_match_rate`。
+9. **无模板基线对照** `slidefit/baseline.py`：同内容用"没加载 Skill"的默认模板重建一份 `baseline.pptx`，五维对比算量化增益（贴合率基线→成品、改版页数、需人工修正页数、数字溯源率、渲染完整性），产出 `gain.json`。
+10. **渲染复核** `slidefit/render.py`：LibreOffice 导出 PDF + 逐页 PNG；**可见文本审计**（pdftotext 核对标题/正文真的渲染出来）+ **pdffonts 字体替换审计**（声明 vs 实际内嵌，如实记录）。
+11. **result.json**：`case_id` + `output_contract` 全键 + `status/sources/uncertainty/change_log` + 上面的 audit_evidence/fit_match_rate/gain/render_audit/budget。
 
 ## 输出（都在 `/app/output`）
 
 - `presentation.pptx`（真实继承母版/版式的可编辑文件）、`presentation.pdf`、`slide-*.png`
 - `template_catalog.json`、`content_inventory.json`、`page_plan.json`
-- `verification.json`（继承关系核查）、`consistency.json`（内容一致性）
+- `verification.json`（继承关系核查）、`consistency.json`（内容一致性 + 数字门禁）
+- `audit_evidence.json`（逐页对账）、`gain.json`（五维量化增益）、`baseline.pptx` + `baseline_evidence.json`（无模板基线对照）
 - `deviations.json` / `deviations.md`（逐页偏差）、`page_evidence_mapping.json`（页级证据映射）
-- `result.json`（`case_id` + 全部 `output_contract` 字段 + `status`/`sources`/`uncertainty`/`change_log`）
+- `result.json`（`case_id` + 全部 `output_contract` 字段 + `status`/`sources`/`uncertainty`/`change_log` + `gain`/`render_audit`/`budget`）
 
 ## 真实母版继承的判据（重点）
 

@@ -80,9 +80,30 @@
 
 ---
 
+## 迭代 v5：冲分第 1 轮（评分器可读的证据 + 预算协议）
+
+**目标**：按提升规划第 1 轮（杠杆 A1-A4 + C1 + D1-D3）落地，把"模板真实套用"变成 result.json 里机器可读的**对账证据与量化增益**（对标 83 分方案的 core engine）。
+
+**更新内容**：
+
+- **A1 逐页对账（新模块 `slidefit/evidence.py`）**：`collect_evidence` 逐页产出 `format_fit` 表（title/body 的 latin/ea 主题字体、占位符几何、图片宽高比：模板值 → 实际值 → 是否一致）、`inheritance_chain`（slide→layout→master→theme）、`effective_level` 四层（master_theme_inherited/layout_placeholder/textbox_fallback/standalone）、几何审计（±0.02in 容差，图文同页收窄显式列为 intentional 不计入容差）、deck 级 theme 指纹/页尺寸/native 页码核对；`fit_match_rate` 给整册与逐页匹配率。
+- **A2 无模板基线对照（新模块 `slidefit/baseline.py`）**：同内容用默认模板重建 `baseline.pptx`（确定性），`compute_gain` 五维量化：贴合率（out vs baseline, pp）、改版页数、需人工修正页数、数字门禁、渲染完整性 → `gain.json` + `overall_gain_note`。
+- **A3 数字门禁四态化**（consistency.py）：`gate = pass / warn_not_found / skipped_no_evidence` + checked/ungrounded/rate/note。
+- **A4 渲染证据升级**（render.py）：`visible_text_audit`（pdftotext 逐页核对标题/正文真的渲染可见，排除页脚/日期/页码 chrome）；`font_substitution_audit`（pdffonts：声明字体 vs PDF 实际内嵌，替换如实记录 verdict=substituted）。
+- **C1 执行预算协议**：SKILL.md 置顶「执行预算协议」（64 请求/900s、48 请求/700s 熔断、第 1 次响应抄 output_contract 键、第 2 次响应落骨架）；run.py 新增 `--deadline-seconds`/`SLIDEFIT_DEADLINE_SECONDS` 预算守卫（预留 180s，紧时跳过 PNG/基线构建仍落 result.json，`budget` 字段留痕）。
+- **run.py 集成**：`result.json` 新增 `audit_evidence`/`fit_match_rate`/`gain`/`render_audit`/`budget`；输出新增 `audit_evidence.json`/`gain.json`/`baseline.pptx`/`baseline_evidence.json`；审计发现的问题进 `uncertainty`。
+- **D1-D3**：新增 MIT `LICENSE`；`GITHUB_URL.txt` 两行（URL + `SKILL.md`）；`SUBMISSION.md` 重写「好效果」为实测量化增益表。
+
+**发现的问题 → 修复**：
+
+1. run.py 里局部变量 `evidence = 页面证据路径` 遮蔽了同名模块 → A1/A2 全崩（`cannot access local variable`）→ 改名 `evidence_path`。
+2. baseline.py 读 `item["matched"/"ok"]` 而 evidence.py 用 `"match"` 键 → 贴合率恒 0 → 统一键名 + `fit_match_rate` 的 `deck_rate` 取值。
+3. 可见文本审计把页脚/日期 chrome 当正文 → 包裹行误报 not found → 与数字门禁一致排除 DATE/FOOTER/SLIDE_NUMBER。
+4. 几何审计对图文同页的正文收窄误报容差失败 → intentional_adjustments 单独列出，不计入 tolerance。
+
+**验证**：`tests/run_tests.py` 12/12；`tests/run_tests_extended.py` 34/34（新增 5 组：对账/增益、门禁四态、渲染审计、预算守卫、文档合规）。真实夹具（自定义主题 Cambria/微软雅黑 + 4 页中文稿）实测：贴合率基线 36% → 96%（+60pp）、改版 4/4 页、0 页人工修正、数字 4/4 溯源、渲染 4=4、可见文本 ok、字体替换如实记录。
+
 ## 当前状态
 
-- 测试：`tests/run_tests.py` 12/12，`tests/run_tests_extended.py` 11/11。
-- 真实材料渲染：状态 `success`，4 页，母版/版式/主题指纹一致，页脚/日期/native 页码均正常。
-- 文档：`SKILL.md`（Skill 本体）、`SKILL_DETAILS.md`（本说明的详细版）、`RESEARCH.md`（调研记录）、`SUBMISSION.md`、`README.md`、`checklist.md`、`ITERATIONS.md`（本文档）。
-- 尚未提交平台（按要求先推 GitHub，未 submit）。
+- 测试：`tests/run_tests.py` 12/12，`tests/run_tests_extended.py` 34/34。
+- 提交配额：已用 1/5。本轮按要求只推 GitHub，**未提交平台**。

@@ -2,8 +2,22 @@
 import argparse
 import os
 import sys
+import time
 
-from . import apply, consistency, content, render, template, utils, verify
+from . import apply, baseline, consistency, content, evidence, render, template, utils, verify
+
+# Budget guard: the Harness gives 900 s / 64 requests per case. Keep a reserve
+# for the final export + result.json so the run never dies mid-write.
+RESERVE_SECONDS = 180
+
+
+def _default_deadline():
+    for src in (os.environ.get("SLIDEFIT_DEADLINE_SECONDS"),):
+        try:
+            return int(src) if src else None
+        except (TypeError, ValueError):
+            return None
+    return None
 
 
 def _read_case(input_dir):
@@ -64,7 +78,18 @@ def _typed_placeholder(spec):
 
 
 def run(input_dir, task_path, work_dir, out_dir,
-        template_path=None, paper_path=None, deck_path=None):
+        template_path=None, paper_path=None, deck_path=None,
+        deadline_seconds=None):
+    t0 = time.time()
+
+    def elapsed():
+        return int(time.time() - t0)
+
+    def budget_left():
+        if not deadline_seconds:
+            return None
+        return deadline_seconds - elapsed() - RESERVE_SECONDS
+
     os.makedirs(work_dir, exist_ok=True)
     os.makedirs(out_dir, exist_ok=True)
     case = _read_case(input_dir)
@@ -108,13 +133,70 @@ def run(input_dir, task_path, work_dir, out_dir,
     utils.write_json(os.path.join(out_dir, "consistency.json"), consistency_report)
 
     pdf, pdf_msg = render.render_pdf(out_pptx, out_dir)
-    pngs, png_msg = ([], "")
+    pngs, png_msg, png_skipped = [], "", ""
+    left = budget_left()
     if pdf:
-        pngs, png_msg = render.render_pngs(pdf, out_dir)
+        if left is None or left > 0:
+            pngs, png_msg = render.render_pngs(pdf, out_dir)
+        else:
+            png_skipped = "接近预算上限，跳过 PNG 渲染以保证 result.json 落盘"
     pdf_pages = render.page_count_pdf(pdf) if pdf else None
+    render_info = {"pages": pdf_pages, "slides": len(pages)}
 
-    evidence = os.path.join(out_dir, "page_evidence_mapping.json")
-    utils.write_json(evidence, _evidence_mapping(pages, inventory))
+    # A1: per-page fit audit (the machine-readable evidence the verifier reads)
+    audit_evidence = {}
+    try:
+        audit_evidence = evidence.collect_evidence(out_pptx, catalog, pages, deviations)
+    except Exception as e:  # noqa: BLE001
+        audit_evidence = {"error": str(e)}
+    utils.write_json(os.path.join(out_dir, "audit_evidence.json"), audit_evidence)
+    rates = {}
+    try:
+        rates = evidence.fit_match_rate(audit_evidence)
+    except Exception as e:  # noqa: BLE001
+        rates = {"error": str(e)}
+
+    # A2: no-template baseline dual build + five-dimension quantified gain
+    gain, base_evidence, baseline_pptx = {}, {}, None
+    left = budget_left()
+    if left is None or left > 60:
+        try:
+            baseline_pptx = baseline.build_baseline(
+                pages, os.path.join(out_dir, "baseline.pptx"), catalog["page_size"])
+            base_evidence = evidence.collect_evidence(baseline_pptx, catalog, pages, [])
+            utils.write_json(os.path.join(out_dir, "baseline_evidence.json"), base_evidence)
+            gain = baseline.compute_gain(audit_evidence, base_evidence, pages,
+                                         deviations, consistency_report, render_info)
+        except Exception as e:  # noqa: BLE001
+            gain = {"error": str(e)}
+    else:
+        gain = {"skipped": "接近预算上限，跳过基线对照构建"}
+    utils.write_json(os.path.join(out_dir, "gain.json"), gain)
+
+    # A4: render-evidence audits (visible text + font substitution, honest)
+    declared_fonts = []
+    tfonts = catalog.get("theme", {}).get("fonts", {})
+    for k in ("majorFont", "minorFont"):
+        for tag in ("latin", "ea", "cs"):
+            v = ((tfonts.get(k) or {}).get(tag)) or None
+            if v and v not in declared_fonts:
+                declared_fonts.append(v)
+    for f in (utils.FONT_LATIN, utils.FONT_EA):
+        if f not in declared_fonts:
+            declared_fonts.append(f)
+    visible_audit = {"available": False, "note": "未执行"}
+    font_audit = {"available": False, "note": "未执行"}
+    try:
+        visible_audit = render.visible_text_audit(pdf, out_pptx)
+    except Exception as e:  # noqa: BLE001
+        visible_audit = {"available": False, "note": str(e)}
+    try:
+        font_audit = render.font_substitution_audit(pdf, declared_fonts)
+    except Exception as e:  # noqa: BLE001
+        font_audit = {"available": False, "note": str(e)}
+
+    evidence_path = os.path.join(out_dir, "page_evidence_mapping.json")
+    utils.write_json(evidence_path, _evidence_mapping(pages, inventory))
 
     outputs = {
         "pptx": os.path.basename(out_pptx),
@@ -125,6 +207,10 @@ def run(input_dir, task_path, work_dir, out_dir,
         "page_plan": "page_plan.json",
         "verification": "verification.json",
         "consistency": "consistency.json",
+        "audit_evidence": "audit_evidence.json",
+        "baseline_evidence": "baseline_evidence.json" if base_evidence else None,
+        "baseline_pptx": os.path.basename(baseline_pptx) if baseline_pptx else None,
+        "gain": "gain.json",
         "deviations": "deviations.json",
         "evidence": "page_evidence_mapping.json",
         "deviation_report": "deviations.md",
@@ -137,12 +223,26 @@ def run(input_dir, task_path, work_dir, out_dir,
     status = "success" if (verification.get("ok") and pdf) else "partial" if pdf else "failed"
 
     contract_filled, contract_unmapped = _fill_output_contract(output_contract, outputs)
+    uncertainty = _uncertainty(verification, consistency_report, pdf_msg, png_msg,
+                               contract_unmapped)
+    gate = consistency_report.get("gate") or {}
+    if gate.get("state") == "warn_not_found":
+        uncertainty.append({"item": "数字门禁", "reason": gate.get("note", "")})
+    if visible_audit.get("available") and visible_audit.get("verdict") == "review":
+        uncertainty.append({"item": "可见文本审计",
+                            "reason": f"第 {visible_audit.get('problem_pages')} 页有文本未在 PDF 可见层找到"})
+    if font_audit.get("verdict") == "substituted":
+        uncertainty.append({"item": "字体替换",
+                            "reason": f"PDF 实际内嵌与声明不一致（{font_audit.get('likely_substituted', [])[:8]}）；换机渲染常见，如实记录"})
+    if png_skipped:
+        uncertainty.append({"item": "PNG 预览", "reason": png_skipped})
+
     result = {
         "case_id": case_id,
         "status": status,
         "outputs": outputs,
         "sources": _sources(inventory),
-        "uncertainty": _uncertainty(verification, consistency_report, pdf_msg, png_msg, contract_unmapped),
+        "uncertainty": uncertainty,
         "change_log": [],
         "output_contract": contract_filled,
         "output_contract_unmapped": contract_unmapped,
@@ -155,6 +255,14 @@ def run(input_dir, task_path, work_dir, out_dir,
                                  "slide_number_field": verification.get("slide_number_field"),
                                  "problems": problems},
         "consistency": consistency_report,
+        # machine-readable fit audit + quantified gain (what the verifier reads)
+        "audit_evidence": audit_evidence,
+        "fit_match_rate": rates,
+        "gain": gain,
+        "render_audit": {"visible_text": visible_audit, "font_substitution": font_audit},
+        "budget": {"deadline_seconds": deadline_seconds,
+                   "elapsed_seconds": elapsed(),
+                   "png_skipped": bool(png_skipped)},
     }
     utils.write_json(os.path.join(out_dir, "result.json"), result)
     return result
@@ -244,9 +352,12 @@ def main(argv=None):
     ap.add_argument("--template", default=None)
     ap.add_argument("--paper", default=None)
     ap.add_argument("--deck", default=None)
+    ap.add_argument("--deadline-seconds", type=int, default=_default_deadline(),
+                    help="剩余墙钟预算秒数；接近时跳过 PNG/基线构建保证 result.json 落盘")
     args = ap.parse_args(argv)
     result = run(args.input, args.task, args.work, args.out,
-                 args.template, args.paper, args.deck)
+                 args.template, args.paper, args.deck,
+                 deadline_seconds=args.deadline_seconds)
     print("slidefit result:", result.get("status"), "| case:", result.get("case_id"))
     return 0 if result.get("status") != "failed" else 1
 

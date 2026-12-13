@@ -82,11 +82,36 @@ def check_consistency(inventory, pptx_path):
     # a real candidate for human review.
     src_set = set(src["numbers"])
     ungrounded = [x for x in _significant(out["numbers"]) if x not in src_set][:40]
+    gate = _number_gate(out["numbers"], ungrounded)
     return {
         "source_fig_tokens": len(src["fig"]),
         "output_fig_tokens": len(out["fig"]),
         "missing_fig": missing_fig,
         "missing_num_unit": missing_num_unit[:60],
         "ungrounded_numbers": ungrounded,
+        "gate": gate,
         "verdict": "ok" if not missing_fig and not missing_num_unit and not ungrounded else "review",
     }
+
+
+def _number_gate(all_numbers, ungrounded):
+    """Four-state verbatim-number gate.
+
+    pass                — significant numbers checked, every one traced to source
+    warn_not_found      — at least one significant output number untraced (soft)
+    skipped_no_evidence — no significant numbers present to enforce on
+    """
+    checked = len(_significant(all_numbers))
+    if checked == 0:
+        return {"state": "skipped_no_evidence", "checked": 0,
+                "ungrounded": [], "rate": None,
+                "note": "输出中无可校验的多位数/小数，跳过数字取证"}
+    n_bad = len(ungrounded)
+    rate = round((checked - n_bad) / checked, 4)
+    if n_bad == 0:
+        return {"state": "pass", "checked": checked, "ungrounded": [],
+                "ungrounded_count": 0, "rate": rate,
+                "note": f"{checked} 个数字全部在来源逐字出现"}
+    return {"state": "warn_not_found", "checked": checked, "ungrounded": ungrounded,
+            "ungrounded_count": n_bad, "rate": rate,
+            "note": f"{n_bad}/{checked} 个数字未在来源逐字出现，需人工核对"}

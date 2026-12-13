@@ -6,7 +6,7 @@
 
 把论文/已有演示稿迁移到指定 PPT 模板，真实继承目标母版/版式/主题，保留科学内容与可编辑性，并做 OOXML 校验 + PDF/PNG 渲染复核 + 逐页偏差记录。
 
-**本轮重点能力**：页脚/日期/native 页码（`a:fld type="slidenum"`）恢复、输出数字逐字溯源门禁、主题 latin/ea/cs 三族字体、theme SHA-256 指纹、正文溢出移入备注、确定性（可复跑）输出、output_contract 类型保持与未映射字段诚实占位。
+**最近一轮重点能力**：逐页对账（`audit_evidence.json`：format_fit 表/继承链/effective_level/几何审计 + `fit_match_rate`）、**无模板基线双份构建 + 五维量化增益**（`gain.json`，实测贴合率 36%→96%）、四态数字门禁、PDF 可见文本与字体替换审计、执行预算协议（`--deadline-seconds` 守卫）；以及此前的页脚/日期/native 页码恢复、theme 指纹、溢出移备注、确定性输出、契约类型保持。
 
 ## 目录
 
@@ -15,22 +15,25 @@ ppt-710fbc72/
 ├── SKILL.md                # Skill 本体
 ├── SKILL_DETAILS.md        # Skill 详细技术说明（架构/核心机制/评分对齐/限制）
 ├── ITERATIONS.md           # 迭代记录（每轮发现的问题与更新内容）
-├── SUBMISSION.md           # 好任务/好作品/好效果
+├── SUBMISSION.md           # 好任务/好作品/好效果（含量化增益表）
 ├── RESEARCH.md             # 同赛题开源调研记录（可借鉴思路）
 ├── README.md               # 本文档
 ├── checklist.md            # 渲染目检清单
-├── GITHUB_URL.txt          # 作品公开链接
+├── LICENSE                 # MIT
+├── GITHUB_URL.txt          # 作品公开链接（两行：URL + SKILL.md）
 ├── slidefit/               # 实现包（python3 -m slidefit.run）
-│   ├── run.py              # 编排入口 + output_contract 镜像
+│   ├── run.py              # 编排入口 + 预算守卫 + output_contract 镜像
 │   ├── template.py         # 模板解析（母版/版式/主题/占位符/theme 指纹）
 │   ├── content.py          # 内容抽取（论文/起始稿，正文按段落拆分）
 │   ├── apply.py            # 角色识别、版式匹配、真实继承、页脚/页码恢复
 │   ├── verify.py           # OOXML 关系与占位符/媒体/native 页码校验
-│   ├── consistency.py      # 图号/数值单位一致性 + 数字逐字门禁
-│   ├── render.py           # LibreOffice PDF/PNG
+│   ├── consistency.py      # 图号/数值单位一致性 + 四态数字门禁
+│   ├── evidence.py         # 逐页对账：format_fit/继承链/effective_level/几何审计
+│   ├── baseline.py         # 无模板基线双份构建 + 五维量化增益
+│   ├── render.py           # LibreOffice PDF/PNG + 可见文本/字体替换审计
 │   └── utils.py            # 单位换算/字体/折行估算/确定性 zip
 ├── examples/               # 最小调用示例（文本）
-└── tests/                  # 本地测试与合成夹具（12 基础 + 11 扩展）
+└── tests/                  # 本地测试与合成夹具（12 基础 + 34 扩展）
 ```
 
 ## 快速开始

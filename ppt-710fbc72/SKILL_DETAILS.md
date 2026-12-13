@@ -22,8 +22,10 @@
 | `content.py` | 论文（标题/摘要/章节/图注）与起始演示稿（逐页标题/正文/图片/表格/备注）抽取；正文按段落拆分为独立要点（供溢出移备注使用） |
 | `apply.py` | 角色识别（cover/toc/section/…/acknowledgement）、版式关键词匹配、`slides.add_slide(layout)` 真实继承建页、占位符语义填充、页脚/日期/页码恢复、图片等比缩放、原生表格、字号阶梯与溢出移备注 |
 | `verify.py` | OOXML 关系链（slide→layout→master→theme）逐页校验、占位符 type/idx 与版式比对、媒体关系完整性、native 页码域检测、theme 指纹 |
-| `consistency.py` | 图号/表号、数值单位逐字溯源；输出数字未在来源逐字出现则列入 `ungrounded_numbers`（排除模板页脚/日期/页码等 chrome） |
-| `render.py` | LibreOffice 导出 PDF、pdftoppm 逐页 PNG，缺页即报错 |
+| `consistency.py` | 图号/表号、数值单位逐字溯源；**四态数字门禁**（pass/warn_not_found/skipped_no_evidence，排除页脚/日期/页码 chrome） |
+| `evidence.py` | 逐页对账：format_fit 表（主题字体/占位符几何/图片宽高比）、继承链、effective_level 四层、几何审计；`fit_match_rate` |
+| `baseline.py` | 无模板基线双份重建（模拟未加载 Skill 的基础 Agent）+ 五维量化增益（贴合率/改版页数/人工修正页数/数字溯源/渲染完整性） |
+| `render.py` | LibreOffice 导出 PDF、pdftoppm 逐页 PNG、pdftotext 可见文本审计、pdffonts 字体替换审计 |
 | `utils.py` | EMU/英寸换算、CJK 感知折行估算、字体回退栈、等比缩放、确定性 zip 规范化、材料发现 |
 
 ## 4. 核心机制
@@ -58,21 +60,31 @@ python-pptx 的 `add_slide(layout)` 会**丢弃 layout 上的 dt/ftr/sldNum 占�
 
 ### 4.8 渲染复核
 
-导出最终 PPTX → PDF + 逐页 PNG，页数必须等于 slide 数，缺页即失败；PDF/PNG 导出状态如实写入 result.json 的 render 与 uncertainty。
+导出最终 PPTX → PDF + 逐页 PNG，页数必须等于 slide 数，缺页即失败；PDF/PNG 导出状态如实写入 result.json 的 render 与 uncertainty。**可见文本审计**（pdftotext 逐页核对标题/正文确实渲染可见，而非只存在于 XML 文本层）与 **字体替换审计**（pdffonts 对照声明字体与实际内嵌字体，替换如实记录 `verdict=substituted`）并入 `render_audit`。
+
+### 4.9 逐页对账与量化增益（评分器可读证据）
+
+- `audit_evidence.json`：每页 `format_fit` 表（title/body 的 theme latin/ea 字体、占位符几何、图片宽高比：模板值 → 实际值 → match）、`inheritance_chain`、`effective_level` 四层（master_theme_inherited → layout_placeholder → textbox_fallback → standalone）、几何审计（0.02in 容差；图文同页的正文收窄列为 intentional，不计容差）。
+- `baseline.pptx`：同内容用"未加载 Skill"的默认模板重建（确定性），作为对照基线。
+- `gain.json`：五维量化增益——模板贴合率（基线 % → 成品 %，+pp）、改版页数、需人工修正页数、数字溯源率、渲染完整性 + 人话总结 `overall_gain_note`。真实夹具实测贴合率 36%→96%（+60pp）、0 页人工修正、数字 4/4 溯源。
+
+### 4.10 执行预算协议
+
+SKILL.md 置顶预算守则：64 请求/900s 预算、48 请求/700s 熔断、第 1 次响应抄录 output_contract 键 + 发起唯一一次管线调用、第 2 次响应确认 result 骨架、剩余不足时交付现状；`--deadline-seconds` 内置守卫（预留 180s，紧时跳过 PNG/基线构建仍保证 result.json 落盘），`budget` 字段留痕实际耗时。
 
 ## 5. 评分对齐
 
-- **实际效果（40）**：真实继承链 + 页脚/页码原生域 + 内容完整迁移 + 无变形图片 + CJK 正确渲染，以 PDF/PNG 逐页可见证据支撑。
-- **使用增益（25）**：一条命令端到端、离线运行、可复跑（确定性输出）、诚实降级（失败也落 result.json）。
-- **创新增益（15）**：页脚/页码原生域恢复、数字逐字门禁、theme 指纹、确定性 zip、溢出移备注。
-- **可靠体验（10）**：23 项本地测试（12 基础 + 11 扩展边界）+ 真实模板渲染目检 + checklist。
-- **生态贡献（10）**：模块化 `slidefit` 包、`SKILL.md`/`SUBMISSION.md`/`README.md`/`SKILL_DETAILS.md`/`ITERATIONS.md` 文档、最小调用示例。
-- **GitHub 公开链接（+5）**：`GITHUB_URL.txt` 指向公开仓库本目录。
+- **实际效果（40）**：真实继承链 + 页脚/页码原生域 + 内容完整迁移 + 无变形图片 + CJK 正确渲染，以 PDF/PNG 逐页可见证据 + 可见文本审计支撑。
+- **使用增益（25）**：一条命令端到端、离线运行、可复跑（确定性输出）、诚实降级（失败也落 result.json）；**与"无模板基线"的量化增益（gain.json）直接回答"有无对比、效果如何"**。
+- **创新增益（15）**：页脚/页码原生域恢复、逐字数字门禁（四态）、theme 指纹、确定性 zip、溢出移备注、**逐页对账表 + 基线双份构建 + 字体替换/可见文本审计**。
+- **可靠体验（10）**：46 项本地测试（12 基础 + 34 扩展）+ 真实模板渲染目检 + checklist + 预算守卫。
+- **生态贡献（10）**：MIT LICENSE、模块化 `slidefit` 包（10 模块）、六份 Markdown 文档、最小调用示例。
+- **GitHub 公开链接（+5）**：`GITHUB_URL.txt` 两行（URL + `SKILL.md`），仓库公开可匿名访问。
 
 ## 6. 测试
 
 - `tests/run_tests.py`：12 项基础（继承链、画幅、封面版式、图号、备注迁移、缺图、复跑一致性等）。
-- `tests/run_tests_extended.py`：11 项边界（CJK、长标题、宽表、多图、缺图、溢出移备注、确定性字节、未溯源数字门禁等）。
+- `tests/run_tests_extended.py`：34 项（11 边界：CJK、长标题、宽表、多图、缺图、溢出移备注、确定性字节、未溯源数字门禁；5 组冲分轮：对账/增益、门禁四态、渲染审计、预算守卫、文档合规）。
 
 ## 7. 已知限制（如实声明）
 
