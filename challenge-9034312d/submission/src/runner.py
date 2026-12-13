@@ -205,10 +205,14 @@ def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extr
     if kind is None:
         kind = spec.get("kind") or spec.get("diagram_kind") or spec.get("diagram_type")
 
-    # chart dispatch: tabular data figure (bar/line/scatter) with data mapping
+    # chart dispatch: tabular data figure (bar/line/scatter) with data mapping.
+    # Requires an actual chart object; kind=chart without data falls back to
+    # the diagram pipeline so a mis-typed spec still yields a figure.
     chart_spec = spec.get("chart") or (spec.get("data") if spec.get("chart") is None else None)
-    if kind == "chart" or (chart_spec and not raw_nodes):
+    if chart_spec and (kind == "chart" or not raw_nodes):
         return _run_chart(chart_spec, spec, case_id, output_contract, work_dir, out_dir)
+    if kind == "chart" and not chart_spec:
+        kind = None
 
     nodes, n_issues = extract.normalize_nodes(raw_nodes, kind or "route")
     edges, e_issues = extract.normalize_edges(raw_edges, nodes, kind or "route")

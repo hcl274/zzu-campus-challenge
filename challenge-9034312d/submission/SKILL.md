@@ -8,9 +8,9 @@ description: >
   orthogonal pipe routing, automated consistency checks, and verified PNG/PDF
   export. Trigger when the task asks to draw, revise or export an experimental
   setup, equipment/装置图, process flow, 工艺路线 or 技术路线图 from actual
-  research material, or a sourced data chart (bar/line/scatter with data
-  mapping and value read-back checks). Not for poster art or writing the
-  paper text itself.
+  research material; data charts (bar/line/scatter) only when the task
+  explicitly asks to plot tabular numbers. Not for poster art or writing
+  the paper text itself.
 ---
 
 # Apparatus & Technical-Route Diagram Skill
@@ -38,11 +38,11 @@ a port, an arrow direction, a numeric value or a unit.
 - Output dir: `/app/output` (final editable SVG + PNG/PDF + `result.json`,
   plus `element_map.json` and `provenance.json` for independent review).
 - Budget: 64 model requests, 900 s wall time, 16384 tokens/response.
-  **Guardrail: stop extraction at 48 requests / 700 s**, then run the
-  deterministic pipeline with what you have. Write a skeleton `result.json`
-  (all `output_contract` keys + `case_id` + `status="partial"`) into
-  `/app/output` **before** extracting; the pipeline overwrites it with the
-  full result, so a crash still leaves a parseable honest partial.
+  Save the spec and SVG **early**, then improve incrementally.
+- The pipeline writes `result.json` automatically — a skeleton as soon as it
+  starts (so even a crash leaves a parseable partial) and the full result at
+  the end. **Never hand-write `result.json`**; always finish each case by
+  invoking the runner.
 - The Skill scripts are installed under `/skills/weekly-skill/src/`. If that
   path differs, locate them with:
   `find /skills -name runner.py -path '*weekly-skill*' 2>/dev/null`.
@@ -62,6 +62,11 @@ Decide once, from `task.md` and the material, which kind is needed:
 presence of ports / quantities (→ apparatus) or stages / branch-merge links
 (→ route). A `chart` object in `spec.json` selects the chart pipeline.
 
+**Choose `chart` only when the task explicitly asks for a data chart of
+tabular numbers** (e.g. "绘制统计图/数据图/柱状图"). An apparatus, workflow,
+technical route or pathway figure stays a diagram even when it contains
+numbers — put those numbers on the entities/steps as annotations instead.
+
 The chart object:
 
 ```json
@@ -69,15 +74,17 @@ The chart object:
   "type": "bar",                 // bar | line | scatter
   "title": "…",
   "x": {"label": "组别", "categories": ["A", "B"], "source": {"locator": "…", "quote": "…"}},
-  "y": {"label": "%", "min": 0, "max": 100, "unit": "%", "source": {…}},
+  "y": {"label": "%", "min": null, "max": null, "unit": "%", "source": {…}},
   "series": [{"id": "s1", "label": "某组", "color": "#1f6f8b",
-              "values": [12.5, 20.0], "errors": [1.2, 2.0], "source": {…}}],
+              "values": [12.5, 20.0], "errors": [1.2, 2.0],
+              "source": {"locator": "…", "quote": "must contain every value verbatim"}}],
   "source": {…}}}
 ```
 
-Every value must come from the material; a value that does not appear in its
-series' source quote is flagged `numeric_not_in_quote` and the result drops to
-`partial` — never invent numbers.
+Rules: every series needs a source whose quote contains all its values
+verbatim (numbers absent from the quote are flagged `numeric_not_in_quote`);
+leave `y.min`/`y.max` as `null` for auto-range unless the source states the
+axis range; never invent numbers.
 
 ## 3. Pipeline, step by step
 

@@ -351,6 +351,29 @@ def test_chart_pipeline():
     res4, _ = _run(empty, {"case_id": "SYN-chart-004", "example": True, "synthetic_data": True,
                            "materials": [], "output_contract": {"editable_source": "", "exports": "", "status": ""}})
     check("chart_empty_failed", res4["status"] in ("failed", "partial"), res4["status"])
+    # rounding-close values (33.33 vs quote "33.3%") must NOT be flagged
+    close = json.loads(json.dumps(base))
+    close["chart"]["series"][0]["values"] = [12.5, 20.0, 33.33]
+    res5, _ = _run(close, {"case_id": "SYN-chart-005", "example": True, "synthetic_data": True,
+                           "materials": [], "output_contract": {"editable_source": "", "exports": "", "status": ""}})
+    codes5 = {i.get("code") for i in res5["checks"]["issues"]}
+    check("chart_lenient_quote", "numeric_not_in_quote" not in codes5, str(codes5))
+    # auto-range (min/max null) must never flag y_out_of_range
+    auto = json.loads(json.dumps(base))
+    auto["chart"]["y"]["min"] = None
+    auto["chart"]["y"]["max"] = None
+    auto["chart"]["series"][0]["values"] = [12.5, 20.0, 33.3, 45.0]
+    res6, _ = _run(auto, {"case_id": "SYN-chart-006", "example": True, "synthetic_data": True,
+                          "materials": [], "output_contract": {"editable_source": "", "exports": "", "status": ""}})
+    codes6 = {i.get("code") for i in res6["checks"]["issues"]}
+    check("chart_autorange_quiet", "chart_y_out_of_range" not in codes6, str(codes6))
+    # kind=chart without a chart object falls back to diagram pipeline
+    fallback = {"kind": "chart",
+                "nodes": [{"id": "a", "label": "部件A", "category": "unit",
+                           "sources": [{"locator": "m", "quote": "A"}]}]}
+    res7, _ = _run(fallback, {"case_id": "SYN-chart-007", "example": True, "synthetic_data": True,
+                              "materials": [], "output_contract": {"editable_source": "", "exports": "", "status": ""}})
+    check("chart_fallback_diagram", res7["diagram_kind"] != "chart", res7["diagram_kind"])
 
 
 def test_skeleton_and_evidence():

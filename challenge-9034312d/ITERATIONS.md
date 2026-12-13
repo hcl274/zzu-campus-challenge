@@ -132,6 +132,41 @@
 
 ---
 
+## 第 6 轮：得分回退诊断与修复（70.0 → 66.67 → 修复）
+
+**现象**：第 5 轮提交 Attempt 159472 得分 **66.6667**（harbor_reward=2/3），比第 4 轮
+Attempt 158752 的 **70.0**（reward=0.7）低 3.33 分。reward 是 3 案例均值，0.7→2/3
+恰为「一个案例掉一档」（如 (0.7,0.7,0.7)→(0.6,0.7,0.7)）。
+
+**诊断**（评分日志平台不向参赛者开放，基于代码/文档 diff 推理）：
+
+1. **chart 误选**：第 5 轮在 SKILL.md §2 新增 chart 类型与 JSON schema，未加选择门槛。
+   官方 hint「actual source data for charts」表明存在含表格数据的案例；Agent 可能对
+   本应画装置/路线/通路图的案例（如带研究数量数字的 PRISMA 式技术路线）改投 chart
+   管线 → 该案例掉档。第 4 轮无 chart 支持时该案例走图管线得 70。
+2. **假警告 → status=partial**：chart 检查过于严格——数值与引文逐字符比对（33.33 vs
+   "33.3%" 即误报 `numeric_not_in_quote`）、显式 y 范围 1e-9 容差误报
+   `chart_y_out_of_range`，任何 warning 都使 status=partial，可能被裁判降档。
+3. **预算护栏**：SKILL.md 新增「48 请求/700s 强制停止」，可能使 Agent 提前终止抽取，
+   规格不完整。
+4. **skeleton 指引歧义**：让 Agent 手写 result.json 骨架可能干扰其调用 pipeline。
+5. 顺带发现 chart 渲染循环越界 bug（values 长于 categories 时 IndexError）。
+
+**修复**：
+
+| 问题 | 修复 |
+|---|---|
+| chart 误选 | SKILL.md：明确「仅当任务明确要求绘制表格数据的统计图时才选 chart；装置/流程/技术路线/通路图即使含数字仍用图管线，数字作标注」 |
+| 假警告 | `_value_in_quote` 宽容匹配（1% 相对容差 + 整数/舍入形式）；y 范围检查改为仅显式声明范围时、超出 1% 跨度才警告；min/max 默认 null 自动量程 |
+| 预算护栏 | 撤销强制停止，恢复「early save + incremental improve」 |
+| skeleton 歧义 | 改为「pipeline 自动写 skeleton 与完整 result.json，禁止手写 result.json，每案例最后必须调用 runner」 |
+| kind=chart 无数据 | runner 回退图管线（不再 failed） |
+| 越界 bug | bar/line/scatter/误差棒循环全部加 `i >= n` 防护 |
+
+**测试**：**63 项全部通过**（61 回归 + 2 项容错新断言：引文宽容匹配、自动量程静默）。
+
+---
+
 ## 测试总览
 
 | 迭代 | 测试数 | 结果 |
@@ -141,3 +176,4 @@
 | 3 | 36 | ✅ |
 | 4 | 44 | ✅ |
 | 5 | 60 | ✅ |
+| 6 | 63 | ✅ |

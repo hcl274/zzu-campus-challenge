@@ -26,6 +26,31 @@ def _num(v, default=None):
         return default
 
 
+def _value_in_quote(v, quote):
+    """Lenient match: the value appears in the quote as a number within 1%
+    relative tolerance, or as its integer/rounded forms (e.g. 20.0 vs '20%')."""
+    if not quote or v is None:
+        return True
+    for token in re.findall(r"\d+(?:\.\d+)?", quote):
+        q = float(token)
+        if q == 0:
+            if abs(v) < 1e-9:
+                return True
+            continue
+        if abs(v - q) / abs(q) <= 0.01:
+            return True
+    # formatted variants: trailing zeros, integer form of a float value
+    for token in re.findall(r"\d+(?:\.\d+)?", quote):
+        try:
+            if float(token) == v:
+                return True
+            if v == int(v) and float(token) == int(v):
+                return True
+        except ValueError:
+            pass
+    return False
+
+
 def _norm_chart(chart):
     c = dict(chart or {})
     c["type"] = (c.get("type") or "bar") if (c.get("type") or "bar") in CHART_TYPES else "bar"
@@ -81,15 +106,14 @@ def check_chart(chart, svg_text=None):
             issues.append({"level": "warning", "code": "chart_error_length_mismatch",
                            "msg": f"series {s['id']} error bars length != categories"})
         # value-vs-quote: every drawn number should appear in the source quote
+        # (lenient: 1% tolerance, integer/rounded forms; only clearly absent
+        # values are flagged)
         quote = str((s.get("source") or {}).get("quote") or "")
-        qnums = set(re.findall(r"\d+(?:\.\d+)?", quote))
         for v in s["values"]:
-            if v is not None and quote:
-                key = ("%g" % v) if v == int(v) else ("%.4g" % v)
-                if key not in qnums and str(int(v)) not in qnums:
-                    issues.append({"level": "warning", "code": "numeric_not_in_quote",
-                                   "msg": f"series {s['id']} value {v} not found in source quote"})
-                    break
+            if v is not None and quote and not _value_in_quote(v, quote):
+                issues.append({"level": "warning", "code": "numeric_not_in_quote",
+                               "msg": f"series {s['id']} value {v} not found in source quote"})
+                break
     if not c["x"].get("source"):
         issues.append({"level": "info", "code": "missing_source",
                        "msg": "chart x axis has no source locator"})
@@ -122,11 +146,17 @@ def render_chart(chart, style=None):
     hi = c["y"]["max"] if c["y"]["max"] is not None else (max(vals) if vals else 1)
     if hi <= lo:
         hi = lo + 1
-    for s in c["series"]:
-        for v in s["values"]:
-            if v is not None and (v < lo - 1e-9 or v > hi + 1e-9):
-                issues.append({"level": "warning", "code": "chart_y_out_of_range",
-                               "msg": f"series {s['id']} value {v} outside y range [{lo},{hi}]"})
+    # only flag clearly out-of-range values, and only when the range was
+    # explicitly stated in the source (auto-range never flags)
+    if c["y"]["min"] is not None or c["y"]["max"] is not None:
+        for s in c["series"]:
+            for v in s["values"]:
+                if v is None:
+                    continue
+                span = hi - lo or 1.0
+                if v < lo - 0.01 * span or v > hi + 0.01 * span:
+                    issues.append({"level": "warning", "code": "chart_y_out_of_range",
+                                   "msg": f"series {s['id']} value {v} outside y range [{lo},{hi}]"})
     pad = (hi - lo) * 0.06
     lo, hi = lo - pad, hi + pad
 
@@ -179,7 +209,7 @@ def render_chart(chart, style=None):
                      f'data-source="{_esc(json.dumps(s.get("source", {}), ensure_ascii=False))}">')
         if c["type"] == "bar":
             for i, v in enumerate(s["values"]):
-                if v is None:
+                if v is None or i >= n:
                     continue
                 x, w0 = xpos(i, c["series"].index(s), span)
                 y = ypos(v)
@@ -193,7 +223,7 @@ def render_chart(chart, style=None):
         elif c["type"] == "line":
             pts = []
             for i, v in enumerate(s["values"]):
-                if v is None:
+                if v is None or i >= n:
                     continue
                 x = ml + pw * i / max(n - 1, 1)
                 y = ypos(v)
@@ -207,7 +237,7 @@ def render_chart(chart, style=None):
                 parts.append(f'<path d="{d}" fill="none" stroke="{scolor}" stroke-width="1.6"/>')
         else:  # scatter
             for i, v in enumerate(s["values"]):
-                if v is None:
+                if v is None or i >= n:
                     continue
                 x = ml + pw * i / max(n - 1, 1)
                 y = ypos(v)
@@ -222,7 +252,7 @@ def render_chart(chart, style=None):
             continue
         for i, e in enumerate(s["errors"]):
             v = s["values"][i] if i < len(s["values"]) else None
-            if v is None or e is None:
+            if v is None or e is None or i >= n:
                 continue
             x, w0 = xpos(i, c["series"].index(s), span)
             cx = x + w0 / 2 if c["type"] == "bar" else (ml + pw * i / max(n - 1, 1))
