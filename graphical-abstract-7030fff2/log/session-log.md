@@ -79,3 +79,16 @@
 - SKILL.md 重写工作流：案例五分流路由、Phase 0 骨架落盘、预算相位（目标 10–16 次请求，硬熔断）、强制 PNG 目检 ≤3 轮；§3.5 表驱动图表（柱值打印/置信须线/显著性括线）、§3.6 edit_source、§3.7 Office 交付。
 - 回归矩阵扩至 21 用例 + 变异测试 + 字节保持断言，21/21 通过。
 - 本轮按用户要求只推 GitHub，未提交平台评分（提交预算保护）。
+
+## 正式提交 #3（2026-12-13，迭代 5 / R5 版本）
+
+- 题面核查：最新题面**不要求 SUBMISSION.md**（仅要求 SKILL.md + 文本资源 + GITHUB_URL.txt）。
+- 提交包审计：`submission/` 16 个 UTF-8 文本文件（SKILL.md、GITHUB_URL.txt、examples/2、src/13）、303KB、无符号链接；删除误入的 `src/__pycache__/` 12 个 .pyc 二进制缓存；无 SVG/PNG/PDF 等运行产物混入（全部按运行时生成）；敏感信息扫描通过；frontmatter 合法（name=graphical-abstract）。
+- GITHUB_URL 匿名可访问：仓库页/文件 4 个 URL 全部 200（未登录），远端 GITHUB_URL.txt 与本地一致（commit 8e3b7cdc）。
+- 轨迹：conversation-record 格式追加迭代 5 真实会话记录（44 事件），`trace validate` valid=true。
+- 官方预检：`submit --dry-run` 通过（bundle 682KB，harness `harbor-lbg`，16 个文本文件全部打包进 outputs/，无二进制/缓存条目）。
+- 赛期与资格：challenge status=open（ZZU p2 截止约 12-15，未过）；此前 2 次提交 + 1 次已删除，本次为第 3 次。
+- **正式提交成功：`attempt_id=160269`，status=submitted，createdAt=2026-12-13T15:15:49Z，评分队列 queued**。
+- 提交日志：`logs/submit-20261213T151546Z.out`（提交包之外）。
+- 查询：`playground status --attempt-id 160269`；作品页 https://play.bohrium.com/#challenge/graphical-abstract-7030fff2
+- 参考：attempt 159613 已出分 70/100。
