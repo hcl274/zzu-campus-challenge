@@ -85,3 +85,8 @@
 - **问题**：迭代 5 提交时 `playground submit` 被重复执行两次（第一次查看输出、第二次提取 attempt_id），产生两条内容相同的排队记录 159480 / 159481（队列 143/144）。平台无 CLI 撤销命令。
 - **撤销办法（已验证有效）**：`DELETE /api/attempts/{attempt_id}`（注意**不带 challenge 前缀**的路径；带 `challenges/{cid}/attempts/{id}` 前缀返回 405）。159480 删除后立即从 `playground attempt list` 消失，其余记录（159481/158750/158322）完好；官方文档无此端点记载，属未公开接口，仅限删除自己名下 attempt。
 - **防重复流程（写入后续迭代规范）**：提交命令每次迭代只执行一次；attempt_id 从首次返回的 JSON 中读取（`"attempt_id"` 字段），不得再次执行 submit 来取 id；如需查看列表用 `playground attempt list`。
+
+## 额度核对与赛事组求助（2026-12-13）
+
+- **额度核对（参赛端可查部分）**：`/api/me/attempts` 显示本题名下仅剩 158750（scored/final）与 159481（queued），159480 已彻底消失；参赛端无配额计数字段（公开 attempts 列表 countsTowardQuota=null，challenge 元数据无 limit 字段），官方文档说明配额仅在提交时以 429 quotaExhausted 返回。按文档规则推断：仅被评分提交占额（当前 1 次，159481 出分后为 2 次），159480 删除时 workerReceivedAt=null、无评测反馈，按规则不应占额；但「评分流程可在评测前预占名额、进程中断时占用可残留」需服务端才能确认。
+- **求助**：评测侧日志参赛者无权读取（`playground attempt logs` 仅题主/协作者/管理员）。已在讨论区（questions 分类）发布公开求助帖 **topic 207**（tag: challenge-98e5a474），按官方指引附题目 ID、提交 ID、状态与时间（已脱敏，无令牌）：请赛事组核查已删除的 159480 是否仍占名额、确认 159481 队列正常；承诺核查完成前不重投。
