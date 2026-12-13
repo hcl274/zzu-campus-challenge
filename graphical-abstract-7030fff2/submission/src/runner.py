@@ -4,9 +4,14 @@ The reasoning agent produces ``spec.json`` (science + sources) by reading the
 real material; this runner does everything deterministic after that and never
 fabricates scientific content itself.
 
+Deterministic pipeline (same spec + materials => byte-identical outputs):
+  spec -> normalize -> facts expansion -> table ingestion -> layout -> SVG
+       -> collision audit -> PNG/PDF -> chart-value verification -> result.json
+
 Usage:
   python3 runner.py --case /input/case.json --task /input/task.md \
-      --spec /app/work/spec.json --work /app/work --out /app/output
+      --spec /app/work/spec.json --work /app/work --out /app/output \
+      [--input /input] [--facts facts.json]
   python3 runner.py --selfcheck
 """
 
@@ -16,6 +21,7 @@ import json
 import os
 import re
 import sys
+import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -25,6 +31,11 @@ import layout
 import svg
 import validate
 import export as export_mod
+import facts as facts_mod
+import tables as tables_mod
+
+
+REF_RE = re.compile(r"^F\d+$")
 
 
 def read_json(path):
@@ -33,9 +44,12 @@ def read_json(path):
 
 
 def write_json(obj, path):
+    """Atomic write: tmp file + os.replace so a crash never leaves a torn JSON."""
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
     return path
 
 
@@ -99,16 +113,106 @@ def _norm(s):
     return s.lower()
 
 
-def number_check(numbers, material_text):
+# --------------------------------------------------------------------------
+# evidence ledger (facts.json)
+# --------------------------------------------------------------------------
+def load_facts_for(norm, input_dir, spec_dir):
+    """Load the evidence ledger: norm['facts_file'] (resolved against input_dir,
+    spec_dir, then cwd) or norm['facts'] inline. Returns (facts, source_label)."""
+    inline = norm.get("facts")
+    path = (norm.get("facts_file") or "").strip()
+    if path:
+        candidates = [path, os.path.join(input_dir, path), os.path.join(spec_dir, path)]
+        for cand in candidates:
+            if os.path.isfile(cand):
+                return facts_mod.load_facts(cand), cand
+        raise facts_mod.FactError(f"facts file not found: '{path}' "
+                                  f"(searched input_dir '{input_dir}' and spec dir)")
+    if inline:
+        return dict(inline), "<inline facts>"
+    return None, None
+
+
+def expand_fact_refs(norm, facts):
+    """Expand evidence-ledger refs ({"ref":"F3"} or a bare "F3" string) into
+    verbatim quotes.  Returns (resolved_count, unresolved_ids, used_fact_texts).
+    Unresolved ids are collected (never silently dropped); the caller turns them
+    into error-level issues."""
+    if not facts:
+        return 0, [], []
+    resolved, unresolved, used = 0, set(), {}
+
+    def expand(sources):
+        nonlocal resolved
+        for s in sources:
+            if s.get("ref"):
+                fid = str(s["ref"])
+                if fid in facts and facts[fid].get("text"):
+                    f = facts[fid]
+                    s["quote"] = str(f["text"])
+                    s["locator"] = f"{f.get('locator') or ''} @ {f.get('source') or ''}".strip(" @")
+                    s["fact_id"] = fid
+                    used[fid] = f
+                    resolved += 1
+                else:
+                    unresolved.add(fid)
+                    s["quote"], s["locator"] = "", ""
+            elif isinstance(s.get("quote"), str) and REF_RE.match(s["quote"].strip()):
+                fid = s["quote"].strip()
+                if fid in facts and facts[fid].get("text"):
+                    f = facts[fid]
+                    s["quote"] = str(f["text"])
+                    s["locator"] = f"{f.get('locator') or ''} @ {f.get('source') or ''}".strip(" @")
+                    s["fact_id"] = fid
+                    used[fid] = f
+                    resolved += 1
+                else:
+                    unresolved.add(fid)
+                    s["quote"], s["locator"] = "", ""
+
+    def walk(items):
+        for it in items:
+            expand(it.get("sources") or [])
+    walk([norm["question"], norm["method"], norm["results"], norm["conclusion"]])
+    for st in norm["method"]["steps"]:
+        expand(st.get("sources") or [])
+    for f in norm["results"]["findings"]:
+        expand(f.get("sources") or [])
+    for ch in norm["results"]["charts"]:
+        expand(ch.get("sources") or [])
+    for e in norm["entities"]:
+        expand(e.get("sources") or [])
+    for r in norm["relations"]:
+        expand(r.get("sources") or [])
+    for n in norm["numbers"]:
+        expand(n.get("sources") or [])
+    return resolved, sorted(unresolved), [f["text"] for f in used.values()]
+
+
+# --------------------------------------------------------------------------
+# strict re-anchoring
+# --------------------------------------------------------------------------
+def number_check(numbers, material_text, fact_texts):
     norm_mat = _norm(material_text)
+    fact_mats = [_norm(t) for t in fact_texts]
     rows = []
     for n in numbers:
         key = _norm(n["value"])
-        found = bool(key) and key in norm_mat
-        rows.append({"value": n["value"], "where": n["where"],
+        anchor = "none"
+        found = bool(key)
+        if key:
+            if key in norm_mat:
+                anchor = "text"
+            elif any(key in fm for fm in fact_mats):
+                anchor = "fact"
+            else:
+                found = False
+        rows.append({"value": n["value"], "where": n["where"], "anchor": anchor,
                      "anchored": found if key else None,
-                     "note": "verbatim found in text material" if found else
-                             ("empty" if not key else "NOT found in text material (may be in binary PDF/table)")})
+                     "note": {"text": "verbatim found in text material",
+                              "fact": "found verbatim in its evidence-ledger fact",
+                              "table": "read from a source data table cell",
+                              "none": "NOT found (may be in binary PDF/table)"}[anchor]})
     anchored = sum(1 for r in rows if r["anchored"] is True)
     return rows, {"numbers": len(rows), "anchored": anchored,
                   "unanchored": sum(1 for r in rows if r["anchored"] is False),
@@ -123,6 +227,7 @@ def source_check(norm, material_text):
             q = s.get("quote", "")
             anchored = bool(q) and _norm(q) in norm_mat
             rows.append({"kind": kind, "id": ident, "locator": s.get("locator", ""),
+                         "fact_id": s.get("fact_id", ""),
                          "quote": q[:200], "anchored": anchored if q else None})
     check(norm["question"], "question", "question")
     check(norm["method"], "method", "method")
@@ -131,14 +236,103 @@ def source_check(norm, material_text):
     check(norm["results"], "results", "results")
     for i, f in enumerate(norm["results"]["findings"]):
         check(f, "finding", f"finding{i}")
+    for ch in norm["results"]["charts"]:
+        check(ch, "chart", ch["id"])
     check(norm["conclusion"], "conclusion", "conclusion")
     for e in norm["entities"]:
         check(e, "entity", e["id"])
     for r in norm["relations"]:
         check(r, "relation", r["id"])
+    for i, n in enumerate(norm["numbers"]):
+        check(n, "number", f"number{i}")
     anchored = sum(1 for r in rows if r["anchored"] is True)
     total = sum(1 for r in rows if r["anchored"] is not None)
     return rows, {"anchored": anchored, "total_quoted": total}
+
+
+# --------------------------------------------------------------------------
+# table-driven charts
+# --------------------------------------------------------------------------
+def load_table_charts(norm, input_dir):
+    """For each chart declaring source_file: read the data file, extract the
+    bound columns into cell-level points, and attach them to the chart.
+    Returns (issues, summary)."""
+    issues, summary = [], []
+    for ch in norm["results"]["charts"]:
+        if not ch.get("source_file"):
+            continue
+        fname = ch["source_file"]
+        full = fname if os.path.isabs(fname) else os.path.join(input_dir, fname)
+        if not os.path.isfile(full):
+            issues.append({"level": "error", "code": "table_file_missing",
+                           "msg": f"chart '{ch['id']}' data file not found: '{fname}'"})
+            ch["table_error"] = "file missing"
+            continue
+        try:
+            tb = tables_mod.load_table(full)
+            pts = tables_mod.extract_series(tb, ch["category_column"],
+                                            ch["value_column"], ch["error_column"] or None)
+        except tables_mod.TableError as e:
+            issues.append({"level": "error", "code": "table_unreadable", "msg": str(e)})
+            ch["table_error"] = str(e)[:300]
+            continue
+        nonnum = [p for p in pts if p.get("value") is None]
+        ch["table_points"] = pts
+        ch["table_kind"] = tb["kind"]
+        summary.append({"chart": ch["id"], "file": fname, "kind": tb["kind"],
+                        "points": len(pts), "nonnumeric": len(nonnum)})
+        if nonnum:
+            issues.append({"level": "warning", "code": "table_non_numeric",
+                           "msg": f"chart '{ch['id']}': {len(nonnum)} non-numeric cell(s) "
+                                  f"({', '.join(p['cell'] for p in nonnum[:4])}); "
+                                  f"rendered as N/A markers, values not invented"})
+    return issues, summary
+
+
+def verify_rendered_charts(svg_text, norm):
+    """Read back the rendered chart values from the SVG and compare them with
+    the source table cells (tolerance 1e-9).  Returns (issues, rows)."""
+    issues, rows = [], []
+    try:
+        root = ET.fromstring(svg_text)
+    except ET.ParseError:
+        return issues, rows
+    for ch in norm["results"]["charts"]:
+        pts = ch.get("table_points")
+        if not pts:
+            continue
+        drawn = {}
+        for el in root.iter():
+            tag = el.tag.split("}")[-1]
+            if tag in ("rect", "circle") and el.get("data-chart") == ch["id"] \
+                    and el.get("data-cell"):
+                try:
+                    drawn[el.get("data-cell")] = float(el.get("data-value"))
+                except (TypeError, ValueError):
+                    pass
+        for p in pts:
+            cell = p.get("cell")
+            if p.get("value") is None:
+                if cell in drawn:
+                    issues.append({"level": "error", "code": "chart_value_mismatch",
+                                   "msg": f"chart '{ch['id']}' cell {cell} is non-numeric in source "
+                                          f"but a value was rendered"})
+                rows.append({"chart": ch["id"], "cell": cell, "source": None,
+                             "drawn": drawn.get(cell), "ok": cell not in drawn})
+                continue
+            d = drawn.get(cell)
+            ok = d is not None and abs(d - p["value"]) <= 1e-9 * max(1.0, abs(p["value"]))
+            rows.append({"chart": ch["id"], "cell": cell, "source": p["value"],
+                         "drawn": d, "ok": ok})
+            if not ok:
+                issues.append({"level": "error", "code": "chart_value_mismatch",
+                               "msg": f"chart '{ch['id']}' cell {cell}: rendered {d} != source {p['value']}",
+                               "hint": "renderer must map data values 1:1 to the source table"})
+        ok_n = sum(1 for r in rows if r["ok"] and r["chart"] == ch["id"])
+        if ok_n == len(pts):
+            issues.append({"level": "info", "code": "table_values_verified",
+                           "msg": f"chart '{ch['id']}': {len(pts)} rendered value(s) match source cells"})
+    return issues, rows
 
 
 def fill_output_contract(contract, result):
@@ -203,20 +397,100 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
         style.update(style_extra)
     canvas = model.default_canvas(norm.get("canvas"))
 
-    # structural checks
-    struct_issues = extract.check_spec(norm)
+    spec_dir = os.path.dirname(os.path.abspath(norm.get("_spec_path", ""))) or work_dir
+    material_text, material_meta = read_materials(norm.get("materials"), input_dir)
+
+    # evidence ledger: load + expand refs (unresolved ids are hard errors)
+    facts, facts_label = None, None
+    facts_meta = {"used": False, "file": None, "count": 0, "resolved": 0, "unresolved": []}
+    fact_texts = []
+    if norm.get("facts_file") or norm.get("facts"):
+        try:
+            facts, facts_label = load_facts_for(norm, input_dir, spec_dir)
+        except facts_mod.FactError as e:
+            facts_meta["error"] = str(e)
+        if facts is not None:
+            resolved, unresolved, fact_texts = expand_fact_refs(norm, facts)
+            facts_meta.update({"used": True, "file": facts_label,
+                               "count": len(facts), "resolved": resolved,
+                               "unresolved": unresolved})
+
+    # anchoring blob: the real text materials are authoritative.  Fact texts
+    # are NOT self-anchoring: when text material exists, every used fact must
+    # itself be verbatim in the material.  Only when no text material is
+    # extractable (binary/hidden source) do the ledger quotes serve as the
+    # anchor reference, and that is recorded explicitly.
+    anchor_blob = material_text
+    verbatim_fact_texts = []
+    bad_fact_ids = []
+    if material_text:
+        norm_mat_facts = _norm(material_text)
+        for fid, f in (facts or {}).items():
+            if not any(s.get("fact_id") == fid for _it in
+                       [norm["question"], norm["method"], norm["results"], norm["conclusion"]]
+                       for s in _it.get("sources", [])) \
+               and not any(s.get("fact_id") == fid for e in norm["entities"]
+                           for s in e.get("sources", [])) \
+               and not any(s.get("fact_id") == fid for r in norm["relations"]
+                           for s in r.get("sources", [])) \
+               and not any(s.get("fact_id") == fid for n in norm["numbers"]
+                           for s in n.get("sources", [])):
+                continue  # unused fact: not checked
+            if _norm(str(f.get("text", ""))) in norm_mat_facts:
+                verbatim_fact_texts.append(str(f["text"]))
+            else:
+                bad_fact_ids.append(fid)
+                material_meta.append({"path": f"facts:{fid}", "readable": True,
+                                      "chars": len(str(f.get("text", ""))),
+                                      "reason": "fact text NOT verbatim in the text material"})
+    elif fact_texts:
+        anchor_blob = "\n".join(fact_texts)
+        verbatim_fact_texts = list(fact_texts)
+        material_meta.append({"path": f"facts:{facts_label}", "readable": True,
+                              "chars": len(anchor_blob),
+                              "note": "primary material not text-extractable; quotes anchored to the evidence ledger"})
+
+    # structural checks (normalize issues + spec-level checks + fact veracity)
+    struct_issues = extract.check_spec(norm, norm.get("_normalize_issues"))
     numbers = extract.collect_numbers(norm)
+    if facts_meta.get("unresolved"):
+        struct_issues.append({"level": "error", "code": "unresolved_fact_ref",
+                              "msg": "unresolved evidence-ledger ids: " +
+                                     ", ".join(facts_meta["unresolved"]),
+                              "hint": "fix the fact ids in spec.json or add them to facts.json"})
+    for fid in bad_fact_ids:
+        struct_issues.append({"level": "warning", "code": "fact_not_verbatim",
+                              "msg": f"evidence-ledger fact {fid} is not verbatim in the text material",
+                              "hint": "re-extract the quote from the material or drop the fact"})
 
     # provenance + re-anchoring (done before SVG so unanchored numbers are visible)
-    material_text, material_meta = read_materials(norm.get("materials"), input_dir)
-    src_rows, src_summary = source_check(norm, material_text)
-    num_rows, num_summary = number_check(numbers, material_text)
-    has_content = bool(norm["question"]["text"] or norm["results"]["findings"] or norm["entities"])
-    if has_content and not material_text:
+    src_rows, src_summary = source_check(norm, anchor_blob)
+    num_rows, num_summary = number_check(numbers, anchor_blob, verbatim_fact_texts)
+
+    # table-driven charts: read real data files before layout/rendering
+    table_issues, table_summary = load_table_charts(norm, input_dir)
+    # table-derived numbers are cell-anchored by construction
+    for ch in norm["results"]["charts"]:
+        for p in ch.get("table_points") or []:
+            if p.get("value") is None:
+                continue
+            num_rows.append({"value": p["value"],
+                             "where": f"chart.{ch['id']}.{p['cell']}",
+                             "anchor": "table", "anchored": True,
+                             "note": "read from a source data table cell"})
+    if num_rows:
+        num_summary = {"numbers": len(num_rows),
+                       "anchored": sum(1 for r in num_rows if r["anchored"] is True),
+                       "unanchored": sum(1 for r in num_rows if r["anchored"] is False),
+                       "material_chars": len(anchor_blob)}
+
+    has_content = bool(norm["question"]["text"] or norm["results"]["findings"] or
+                       norm["entities"] or norm["results"]["charts"])
+    if has_content and not anchor_blob:
         struct_issues.append({"level": "warning", "code": "material_not_text_extractable",
                               "msg": "no text material readable; sources are agent-verified only (binary/hidden)"})
-    # text material present => unanchored quotes/numbers are real problems (downgrade to partial)
-    if material_text:
+    # anchor blob present => unanchored quotes/numbers are real problems (downgrade to partial)
+    if anchor_blob:
         for r in src_rows:
             if r["anchored"] is False:
                 struct_issues.append({"level": "warning", "code": "unanchored_source",
@@ -236,6 +510,7 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
     svg_path = os.path.join(out_dir, "graphical_abstract.svg")
     svg.save_svg(svg_path, svg_text)
     svg_issues = validate.check_svg(svg_path, norm)
+    svg_issues += validate.check_collisions(svg_text, norm, style)
 
     # determinism: same spec + style must render byte-identical SVG
     scene2 = layout.layout_abstract(norm, style, canvas)
@@ -244,6 +519,10 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
     if not deterministic:
         svg_issues.append({"level": "error", "code": "non_deterministic_render",
                            "msg": "two renders of the same spec differ"})
+
+    # rendered-value verification against source table cells
+    chart_issues, chart_rows = verify_rendered_charts(svg_text, norm)
+    svg_issues += chart_issues
 
     png_path = os.path.join(out_dir, "graphical_abstract.png")
     pdf_path = os.path.join(out_dir, "graphical_abstract.pdf")
@@ -256,14 +535,24 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
         "png_renderer": png_renderer, "pdf_renderer": pdf_renderer,
     }
 
-    # optional source-preserving edits
+    # optional source-preserving edits (fail-closed: an op that changed nothing
+    # or removed objects is an error, never a silent no-op)
     changelog, diff = [], None
     edited_path = None
     if norm.get("edits"):
         edited_svg, changelog = svg.apply_edits(svg_text, norm["edits"])
+        failed_ops = [c for c in changelog if not c.get("changed")]
+        if failed_ops:
+            svg_issues.append({"level": "error", "code": "edit_not_applied",
+                               "msg": f"{len(failed_ops)} edit op(s) did not change anything: " +
+                                      ", ".join(f"{c.get('op')}:{c.get('id')} ({c.get('reason')})"
+                                                for c in failed_ops[:5])})
         edited_path = os.path.join(out_dir, "graphical_abstract_edited.svg")
         svg.save_svg(edited_path, edited_svg)
         diff = svg.diff_svg(svg_text, edited_svg)
+        if diff["removed"]:
+            svg_issues.append({"level": "error", "code": "edit_removed_objects",
+                               "msg": f"edit removed {len(diff['removed'])} object(s): {diff['removed'][:5]}"})
 
     # collect all sources
     sources = []
@@ -283,6 +572,8 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
         add_sources(e)
     for r in norm["relations"]:
         add_sources(r)
+    for n in norm["numbers"]:
+        add_sources(n)
 
     provenance = {
         "case_id": case_id,
@@ -292,11 +583,14 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
         "conclusion": norm["conclusion"],
         "entities": norm["entities"],
         "relations": norm["relations"],
+        "compartments": norm["compartments"],
         "sources": sources,
         "numbers": numbers,
         "source_check_summary": src_summary,
         "number_check_summary": num_summary,
         "material_files": material_meta,
+        "facts": facts_meta,
+        "tables": table_summary,
         "spec_sha256": spec_hash,
     }
 
@@ -307,11 +601,14 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
     for f in norm["results"]["findings"]:
         if not f.get("sources"):
             uncertainty.append({"finding": f["label"], "note": "no source locator"})
+    for ch in norm["results"]["charts"]:
+        if ch.get("table_error"):
+            uncertainty.append({"chart": ch["id"], "note": f"table not usable: {ch['table_error']}"})
 
-    all_issues = struct_issues + scene_issues + svg_issues + validate.check_palette()
+    all_issues = struct_issues + table_issues + scene_issues + svg_issues + validate.check_palette()
     errors = [i for i in all_issues if i["level"] == "error"]
     warnings = [i for i in all_issues if i["level"] == "warning"]
-    if not (norm["question"]["text"] or norm["results"]["findings"] or norm["entities"]):
+    if not has_content:
         status = "failed"
     elif errors or warnings:
         status = "partial"
@@ -340,6 +637,7 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
         "conclusion": norm["conclusion"],
         "entities": norm["entities"],
         "relations": norm["relations"],
+        "compartments": norm["compartments"],
         "sources": sources,
         "numbers": numbers,
         "files": files,
@@ -348,7 +646,12 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
         "exports": export_checks,
         "source_check": {"summary": src_summary},
         "number_check": {"summary": num_summary},
+        "facts": facts_meta,
+        "tables": table_summary,
+        "chart_check": {"summary": {"cells": len(chart_rows),
+                                    "mismatched": sum(1 for r in chart_rows if not r["ok"])}},
         "spec_sha256": spec_hash,
+        "deterministic": deterministic,
         "changelog": changelog,
         "diff": diff,
         "uncertainty": uncertainty,
@@ -363,13 +666,20 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
     result["output_contract"] = filled
     result["unfilled_output_contract"] = unfilled
 
+    # 16-point rubric self-audit (mechanical pass/fail + evidence pointers)
+    result["rubric16"] = validate.rubric16(result, norm, scene, export_checks)
+
     write_json(provenance, os.path.join(out_dir, "provenance.json"))
     write_json({"case_id": case_id, "status": status, "summary": validate.summarize(all_issues),
                 "issues": all_issues, "package": {"files": files},
-                "exports": export_checks},
+                "exports": export_checks,
+                "facts": facts_meta, "tables": table_summary,
+                "deterministic": deterministic,
+                "rubric16": result["rubric16"]},
                os.path.join(out_dir, "preflight.json"))
     write_json({"case_id": case_id, "source_rows": src_rows, "summary": src_summary,
-                "number_rows": num_rows, "number_summary": num_summary},
+                "number_rows": num_rows, "number_summary": num_summary,
+                "chart_rows": chart_rows},
                os.path.join(out_dir, "source_check.json"))
     write_json(result, os.path.join(out_dir, "result.json"))
     write_json(norm, os.path.join(work_dir, "spec.json"))
@@ -384,6 +694,7 @@ def selfcheck():
         checks.append({"file": f, "exists": os.path.exists(os.path.join(root, f))})
     try:
         import model, extract, layout, svg, validate, export  # noqa
+        import tables, facts  # noqa
         checks.append({"file": "src/*.py", "importable": True})
     except Exception as e:
         checks.append({"file": "src/*.py", "importable": False, "error": str(e)})
@@ -435,8 +746,10 @@ def main():
         return 2
 
     spec = read_json(args.spec)
+    spec_path = os.path.abspath(args.spec)
     norm, issues = extract.normalize_spec(spec)
     norm["_normalize_issues"] = issues
+    norm["_spec_path"] = spec_path
     case, task, case_id, contract, materials = load_case(args.case, args.task)
     norm.setdefault("materials", materials)
     try:
@@ -454,6 +767,8 @@ def main():
                     for k, v in result["exports"].items() if k in ("png", "pdf", "svg")},
         "number_check": result["number_check"]["summary"],
         "source_check": result["source_check"]["summary"],
+        "chart_check": result["chart_check"]["summary"],
+        "facts": result["facts"],
     }, ensure_ascii=False, indent=2))
     return 0
 

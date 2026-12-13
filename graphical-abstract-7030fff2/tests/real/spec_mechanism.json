@@ -1,0 +1,583 @@
+{
+  "schema": "2",
+  "title": "JAK/STAT 通路在 ATL 细胞中的组成性激活与 AG490 的抑制机制",
+  "subject": "HTLV-1 感染的 T 细胞系（MT-2、HUT-102、ED-40515(-)）与 ATL 原代细胞中 IL-2R-Jak-Stat 通路的组成性激活，以及 Jak 抑制剂 AG490 对该通路的抑制",
+  "goal": "展示 配体/受体（IL-2R）→ 激酶（Jak1/2/3）→ 转录因子（Stat3/5 磷酸化、二聚化、入核）→ 靶基因（pim-1、c-myc、XIAP、survivin） 的层级机制，以及 AG490 抑制该通路后引起的 G1 阻滞（G1 比例升高、S 期比例下降）与凋亡增强",
+  "panels": [
+    {
+      "id": "p1",
+      "title": "Mechanism: IL-2R → Jak → Stat → 靶基因 与 AG490 的抑制位点",
+      "role": "mechanism",
+      "items": [
+        {
+          "kind": "entity",
+          "id": "e1",
+          "label": "IL-2R (IL-2Rα)",
+          "role": "receptor",
+          "compartment": "membrane",
+          "sources": [
+            "F7"
+          ]
+        },
+        {
+          "kind": "entity",
+          "id": "e2",
+          "label": "Jak1/Jak2/Jak3",
+          "role": "protein",
+          "compartment": "cytoplasm",
+          "sources": [
+            "F6",
+            "F14"
+          ]
+        },
+        {
+          "kind": "entity",
+          "id": "e3",
+          "label": "Stat3",
+          "role": "tf",
+          "compartment": "cytoplasm",
+          "sources": [
+            "F15"
+          ]
+        },
+        {
+          "kind": "entity",
+          "id": "e4",
+          "label": "Stat5",
+          "role": "tf",
+          "compartment": "cytoplasm",
+          "sources": [
+            "F16"
+          ]
+        },
+        {
+          "kind": "entity",
+          "id": "e5",
+          "label": "AG490 (tyrphostin)",
+          "role": "small_molecule",
+          "compartment": "cytoplasm",
+          "sources": [
+            "F4",
+            "F6"
+          ]
+        },
+        {
+          "kind": "entity",
+          "id": "e6",
+          "label": "Stat 二聚体 (Stat3/Stat5)",
+          "role": "tf",
+          "compartment": "nucleus",
+          "sources": [
+            "F11"
+          ]
+        },
+        {
+          "kind": "entity",
+          "id": "e7",
+          "label": "c-fos 启动子 (SIE)",
+          "role": "gene",
+          "compartment": "nucleus",
+          "sources": [
+            "F18",
+            "F30"
+          ]
+        },
+        {
+          "kind": "entity",
+          "id": "e8",
+          "label": "β-casein 启动子",
+          "role": "gene",
+          "compartment": "nucleus",
+          "sources": [
+            "F19",
+            "F30"
+          ]
+        },
+        {
+          "kind": "entity",
+          "id": "e9",
+          "label": "pim-1 基因",
+          "role": "gene",
+          "compartment": "nucleus",
+          "sources": [
+            "F22"
+          ]
+        },
+        {
+          "kind": "entity",
+          "id": "e10",
+          "label": "c-myc 基因",
+          "role": "gene",
+          "compartment": "nucleus",
+          "sources": [
+            "F22"
+          ]
+        },
+        {
+          "kind": "entity",
+          "id": "e11",
+          "label": "XIAP",
+          "role": "protein",
+          "compartment": "cytoplasm",
+          "sources": [
+            "F23",
+            "F24"
+          ]
+        },
+        {
+          "kind": "entity",
+          "id": "e12",
+          "label": "survivin",
+          "role": "protein",
+          "compartment": "cytoplasm",
+          "sources": [
+            "F23",
+            "F24"
+          ]
+        },
+        {
+          "kind": "entity",
+          "id": "e13",
+          "label": "cyclin D2",
+          "role": "protein",
+          "compartment": "cytoplasm",
+          "sources": [
+            "F9"
+          ]
+        },
+        {
+          "kind": "entity",
+          "id": "e14",
+          "label": "Cdk4",
+          "role": "protein",
+          "compartment": "cytoplasm",
+          "sources": [
+            "F10"
+          ]
+        },
+        {
+          "kind": "entity",
+          "id": "e15",
+          "label": "p53",
+          "role": "protein",
+          "compartment": "nucleus",
+          "sources": [
+            "F12"
+          ]
+        },
+        {
+          "kind": "entity",
+          "id": "e16",
+          "label": "p21",
+          "role": "protein",
+          "compartment": "nucleus",
+          "sources": [
+            "F13"
+          ]
+        },
+        {
+          "kind": "entity",
+          "id": "e17",
+          "label": "Pim-1 (蛋白)",
+          "role": "protein",
+          "compartment": "cytoplasm",
+          "sources": [
+            "F29"
+          ]
+        },
+        {
+          "kind": "entity",
+          "id": "e18",
+          "label": "c-Myc (蛋白)",
+          "role": "protein",
+          "compartment": "cytoplasm",
+          "sources": [
+            "F29"
+          ]
+        },
+        {
+          "kind": "activates",
+          "id": "r1",
+          "source": "e1",
+          "target": "e2",
+          "label": "IL-2R 介导 Jak-Stat 信号",
+          "sources": [
+            "F8"
+          ]
+        },
+        {
+          "kind": "phosphorylates",
+          "id": "r2",
+          "source": "e2",
+          "target": "e3",
+          "label": "Jak 磷酸化 Stat3",
+          "sources": [
+            "F11",
+            "F20"
+          ]
+        },
+        {
+          "kind": "phosphorylates",
+          "id": "r3",
+          "source": "e2",
+          "target": "e4",
+          "label": "Jak 磷酸化 Stat5",
+          "sources": [
+            "F11",
+            "F20"
+          ]
+        },
+        {
+          "kind": "translocation",
+          "id": "r4",
+          "source": "e3",
+          "target": "e6",
+          "label": "Stat3 二聚化并易位入核",
+          "sources": [
+            "F11"
+          ]
+        },
+        {
+          "kind": "translocation",
+          "id": "r5",
+          "source": "e4",
+          "target": "e6",
+          "label": "Stat5 二聚化并易位入核",
+          "sources": [
+            "F11"
+          ]
+        },
+        {
+          "kind": "binds",
+          "id": "r6",
+          "source": "e6",
+          "target": "e7",
+          "label": "结合 c-fos 启动子 SIE 元件",
+          "sources": [
+            "F18"
+          ]
+        },
+        {
+          "kind": "binds",
+          "id": "r7",
+          "source": "e6",
+          "target": "e8",
+          "label": "结合 β-casein 启动子元件",
+          "sources": [
+            "F19"
+          ]
+        },
+        {
+          "kind": "transcription_up",
+          "id": "r8",
+          "source": "e6",
+          "target": "e9",
+          "label": "Stat 直接靶基因（转录激活）",
+          "sources": [
+            "F22"
+          ]
+        },
+        {
+          "kind": "transcription_up",
+          "id": "r9",
+          "source": "e6",
+          "target": "e10",
+          "label": "Stat 直接靶基因（转录激活）",
+          "sources": [
+            "F22"
+          ]
+        },
+        {
+          "kind": "transcription_up",
+          "id": "r10",
+          "source": "e6",
+          "target": "e11",
+          "label": "Stat 调控基因（转录激活）",
+          "sources": [
+            "F23"
+          ]
+        },
+        {
+          "kind": "transcription_up",
+          "id": "r11",
+          "source": "e6",
+          "target": "e12",
+          "label": "Stat 调控基因（转录激活）",
+          "sources": [
+            "F23"
+          ]
+        },
+        {
+          "kind": "inhibits",
+          "id": "r12",
+          "source": "e5",
+          "target": "e2",
+          "label": "AG490 抑制 Jak1/Jak2/Jak3 磷酸化",
+          "sources": [
+            "F6",
+            "F21"
+          ]
+        },
+        {
+          "kind": "inhibits",
+          "id": "r13",
+          "source": "e5",
+          "target": "e3",
+          "label": "AG490 抑制 Stat3 磷酸化",
+          "sources": [
+            "F17"
+          ]
+        },
+        {
+          "kind": "inhibits",
+          "id": "r14",
+          "source": "e5",
+          "target": "e4",
+          "label": "AG490 抑制 Stat5 磷酸化",
+          "sources": [
+            "F17"
+          ]
+        },
+        {
+          "kind": "inhibits",
+          "id": "r15",
+          "source": "e5",
+          "target": "e13",
+          "label": "AG490 下调 cyclin D2 表达",
+          "sources": [
+            "F9"
+          ]
+        },
+        {
+          "kind": "inhibits",
+          "id": "r16",
+          "source": "e5",
+          "target": "e14",
+          "label": "AG490 下调 Cdk4 表达",
+          "sources": [
+            "F10"
+          ]
+        },
+        {
+          "kind": "activates",
+          "id": "r17",
+          "source": "e5",
+          "target": "e15",
+          "label": "AG490 上调 p53 表达",
+          "sources": [
+            "F12"
+          ]
+        },
+        {
+          "kind": "activates",
+          "id": "r18",
+          "source": "e5",
+          "target": "e16",
+          "label": "AG490 诱导 p21 表达",
+          "sources": [
+            "F13"
+          ]
+        },
+        {
+          "kind": "inhibits",
+          "id": "r19",
+          "source": "e5",
+          "target": "e11",
+          "label": "AG490 下调 XIAP 表达",
+          "sources": [
+            "F24"
+          ]
+        },
+        {
+          "kind": "inhibits",
+          "id": "r20",
+          "source": "e5",
+          "target": "e12",
+          "label": "AG490 下调 survivin 表达",
+          "sources": [
+            "F24"
+          ]
+        },
+        {
+          "kind": "inhibits",
+          "id": "r21",
+          "source": "e5",
+          "target": "e17",
+          "label": "AG490 下调 Pim-1 蛋白表达",
+          "sources": [
+            "F29"
+          ]
+        },
+        {
+          "kind": "inhibits",
+          "id": "r22",
+          "source": "e5",
+          "target": "e18",
+          "label": "AG490 下调 c-Myc 蛋白表达",
+          "sources": [
+            "F29"
+          ]
+        }
+      ]
+    }
+  ],
+  "compartments": [
+    {
+      "id": "extracellular",
+      "label": "Extracellular",
+      "order": 0
+    },
+    {
+      "id": "membrane",
+      "label": "Plasma membrane",
+      "order": 1,
+      "style": "membrane"
+    },
+    {
+      "id": "cytoplasm",
+      "label": "Cytoplasm",
+      "order": 2
+    },
+    {
+      "id": "nucleus",
+      "label": "Nucleus",
+      "order": 3
+    }
+  ],
+  "numbers": [
+    {
+      "value": 52,
+      "unit": "%",
+      "context": "MT-2 G1 期细胞比例，未处理对照",
+      "sources": [
+        "F2"
+      ]
+    },
+    {
+      "value": 72,
+      "unit": "%",
+      "context": "MT-2 G1 期细胞比例，25 µM AG490 处理 24 h",
+      "sources": [
+        "F2"
+      ]
+    },
+    {
+      "value": 51,
+      "unit": "%",
+      "context": "HUT-102 G1 期细胞比例，未处理对照",
+      "sources": [
+        "F2"
+      ]
+    },
+    {
+      "value": 83,
+      "unit": "%",
+      "context": "HUT-102 G1 期细胞比例，25 µM AG490 处理 24 h",
+      "sources": [
+        "F2"
+      ]
+    },
+    {
+      "value": 35,
+      "unit": "%",
+      "context": "ED-40515(-) G1 期细胞比例，未处理对照",
+      "sources": [
+        "F2"
+      ]
+    },
+    {
+      "value": 44,
+      "unit": "%",
+      "context": "ED-40515(-) G1 期细胞比例，25 µM AG490 处理 24 h",
+      "sources": [
+        "F2"
+      ]
+    },
+    {
+      "value": 36,
+      "unit": "%",
+      "context": "MT-2 S 期细胞比例，未处理对照",
+      "sources": [
+        "F3"
+      ]
+    },
+    {
+      "value": 18,
+      "unit": "%",
+      "context": "MT-2 S 期细胞比例，25 µM AG490 处理 24 h",
+      "sources": [
+        "F3"
+      ]
+    },
+    {
+      "value": 13,
+      "unit": "months",
+      "context": "侵袭性 ATL 患者的中位生存时间",
+      "sources": [
+        "F5"
+      ]
+    },
+    {
+      "value": 25,
+      "unit": "µM",
+      "context": "AG490 处理浓度（细胞周期实验）",
+      "sources": [
+        "F4"
+      ]
+    },
+    {
+      "value": 50,
+      "unit": "µM",
+      "context": "AG490 处理浓度（凋亡实验）",
+      "sources": [
+        "F4"
+      ]
+    }
+  ],
+  "notes": "自建材料，非官方案例。全部事实逐字摘自 PMC1483830（Tomita et al., Retrovirology 2006;3:22, DOI 10.1186/1742-4690-3-22），定位见 facts_mechanism.json。下游蛋白（cyclin D2、Cdk4、p53、p21、XIAP、survivin、Pim-1、c-Myc）的亚细胞定位为教科书常规定位，论文未明示，仅用于布局。",
+  "facts_file": "facts_mechanism.json",
+  "materials": [
+    "material_mechanism.txt"
+  ],
+  "question": {
+    "heading": "研究问题",
+    "text": "Human T-cell leukemia virus type 1 (HTLV-1), the etiologic agent for adult T-cell leukemia (ATL), induces cytokine-independent proliferation of T-cells, associated with the acquisition of constitutive activation of Janus kinases (Jak) and signal transducers and activators of transcription (Stat) proteins.",
+    "sources": [
+      {
+        "ref": "F31"
+      },
+      {
+        "ref": "F32"
+      }
+    ]
+  },
+  "method": {
+    "heading": "方法",
+    "text": "We first examined HTLV-1-infected T-cell lines [MT-2, HUT-102 and ED-40515(-)] for the phosphorylation status of Stat3 and Stat5.",
+    "sources": [
+      {
+        "ref": "F33"
+      }
+    ]
+  },
+  "results": {
+    "heading": "核心结果",
+    "text": "Twenty-five μM AG490 inhibited cell-cycle progression, as demonstrated by the increased proportion of cells in G1 phase [MT-2: from 52% to 72%; HUT-102: from 51% to 83%; ED-40515(-): from 35% to 44%] and decreased percentage of cells in S phase [MT-2: from 36% to 18%; HUT-102: from 36% to 8%; ED-40515(-): from 51% to 43%], indicating G1 cell-cycle arrest.",
+    "findings": [],
+    "sources": [
+      {
+        "quote": "Twenty-five μM AG490 inhibited cell-cycle progression, as demonstrated by the increased proportion of cells in G1 phase [MT-2: from 52% to 72%; HUT-102: from 51% to 83%; ED-40515(-): from 35% to 44%] and decreased percentage of cells in S phase [MT-2: from 36% to 18%; HUT-102: from 36% to 8%; ED-40515(-): from 51% to 43%], indicating G1 cell-cycle arrest.",
+        "locator": "Results §\"AG490 induces cell-cycle arrest and apoptosis of HTLV-1-infected T-cell lines\", p1"
+      }
+    ]
+  },
+  "conclusion": {
+    "heading": "结论",
+    "text": "We have demonstrated that constitutive activation of Jak-Stat is responsible for the proliferation and survival of ATL cells.",
+    "sources": [
+      {
+        "ref": "F35"
+      }
+    ]
+  }
+}

@@ -150,10 +150,51 @@ PDF：`cairosvg → rsvg-convert → LibreOffice → matplotlib(矢量)`。
 | negative | partial（预期） | 伪造来源被 `unanchored_source` 拦截 |
 | real | success | 真实 NEJM 摘要，10 数字/16 来源全回证 |
 
-## 九、已知局限与后续可做（未实现，如实记录）
+### 迭代 4 · 提分规划落地（本轮）
 
-- 文字宽度仍用启发式字宽表；可用 matplotlib FreeType `FT2Font` 测真实 advance（他仓 yourhoneypomelo-cell 做法），但会引入布局对 matplotlib 的依赖。
-- 证据台账「ref-by-id」（Agent 只写事实 id、脚本展开逐字 quote，Alita/hua0317 做法）可进一步消除引文转写差异，属 spec schema 级改动。
-- 未做边-文字碰撞检测（Xiasts fig_eye）、PDF 文本块重叠检测、PNG 边缘裁剪检测；这些是成品级几何自检，可作为下一轮。
-- 未提供可编辑 PPTX 原生导出（LightFury333 做法），当前以 SVG 为唯一可编辑源。
+按 提分规划.md 的 P1–P8 实施，全部有真实论文材料与机械断言支撑：
+
+| 项 | 实施内容 |
+|---|---|
+| P1 表驱动图表 | `src/tables.py`（纯标准库读 CSV/TSV/JSON/XLSX），chart 支持 `source_file + category/value/error_column`；数值逐格读自文件 → SVG 写入 `data-cell`/`data-value` → 渲染后回读逐格核对（`chart_value_mismatch`=error，变异测试覆盖）；非数值单元格渲染「N/A」标（`table_non_numeric` warning）；文件缺失=`table_file_missing` error。真实用例：PMC6171875 Fig 4D 剂量组均值±SD（4 组，全部回证）。 |
+| P2 机制区室/膜带/修饰徽标 | `compartments`（虚线区室带 + `style:"membrane"` 双层膜线，受体跨膜居中）；未声明 compartment 的实体进「定位未说明」虚线带；`receptor/transporter` 强制膜带；`gene/mrna/mirna/species` 斜体；新关系类型 `phosphorylates/dephosphorylates/ubiquitinates`（白底 P/−P/Ub 徽标）、`translocation`（虚线箭头）、`transcription_up/down`、`recruits/converts`、`activates`。真实用例：PMC1483830 JAK/STAT（3 区室 18 实体 22 关系，机制带 + 四栏）。 |
+| P3 证据台账 | `src/facts.py`：facts.json ref-by-id（嵌套/扁平两格式）、`load_facts`/`expand_fact_refs`；未解析 id=`unresolved_fact_ref` error；**台账不自证**——文本材料可读时台账引文必须与材料逐字一致，否则 `fact_not_verbatim` warning；材料不可提取时以台账为唯一证据并如实登记。真实用例：PMC1483830 台账 F1–F35（39 处引用）、PMC6171875 F1–F9（11 处引用）。 |
+| P4 真实字体度量 + 碰撞审计 | `src/fontmetrics.py`：matplotlib FT2Font 实测 advance（`ft.set_size(size,72)` + `get_width_height()[0]/64`，CJK 回退 Noto Sans CJK，DejaVu "WWWW"@12=47.5px 对比旧启发式 ~30px）；Liang-Barsky 裁剪 + 包围盒相交比；碰撞审计分级：`text_collision`/`text_over_entity`/`canvas_overflow`/`font_floor`=warning，`edge_text_collision`/`line_pierces_entity`=info；边标签对重叠降为 info（白底 halo 可读）。 |
+| P5 rubric16 自检 | `result.json.rubric16`：按 16 点评分表逐项机检（任务完成度15/正确性15/完整性5/可核验5/质量15/效率5/可验证5/新增5/方法5/证据5/易用3/稳定4/异常3/文档3/复用4/分享3），附证据串。 |
+| P6 result.json 契约 | 新增 `chart_check`/`facts`/`tables`/`rubric16` 字段；`output_contract` 全键回填 + `unfilled_output_contract` 清单；安全草稿先落盘再渲染。 |
+| P7 fail-closed 编辑 | 未命中对象的 edit=`edit_not_applied` error；diff `removed` 非空即失败。 |
+| P8 负例回归 | 6 个负例夹具（表格缺失/非数值单元格/台账引用未解析/台账引文伪造/未知关系类型/编辑未命中）+ 图表值变异测试；`run_tests.py` 一键全量 17 断言。 |
+
+**本轮修复的历史缺陷**（负例暴露）：
+- 台账文本被并入锚定语料 → 伪造引文可自证（已修复：材料权威、台账不自证）；
+- `normalize_spec` 的 issue 从未传入 `check_spec` → `unknown_relation_kind` 等结构性错误被静默丢弃（已修复）；
+- 无实体用例 `mech_rect` 未初始化 → NameError（已修复）；
+- 关系标签重叠误报 warning、图例超宽 `canvas_overflow`、footer 两行行距小于字号导致自碰撞、窄面板下图表分类标签互叠（均已修复：精简图例/行距 1.3×/字号自适应+省略号截断+`data-full-label`）。
+
+## 九、测试矩阵（16 用例 + 1 变异测试，全部机械断言）
+
+`python3 run_tests.py`（在 `ga-dev/` 目录）：
+
+| 用例 | 状态 | 验证点 |
+|---|---|---|
+| flow_signal / center_drug / staged / panel / edit | success | 通路/对照/堆叠/网格/编辑各模板 |
+| center_longtext | partial（预期） | 缺关键数值 `missing_value` 降级 |
+| negative | partial（预期） | 伪造来源 `unanchored_source` 拦截 |
+| real_nejm | success | Le 2015 NEJM 摘要，10 数字/16 来源回证 |
+| real_mechanism | success | PMC1483830 JAK/STAT：3 区室膜带 + 徽标 + 斜体基因 + 台账 F1–F35，39 refs/34 facts/21 数字全回证 |
+| real_table | success | PMC6171875 表驱动柱状图：4 数据格逐格核对 0 错，11 数字全回证 |
+| neg_table_missing | partial（预期） | 数据文件缺失硬报错，不杜撰 |
+| neg_table_nonnum | partial（预期） | 非数值单元格 N/A 标记 |
+| neg_fact_unresolved | partial（预期） | 未解析台账 id 硬报错 |
+| neg_fact_notverbatim | partial（预期） | 台账伪造引文被材料核对拦截 |
+| neg_unknown_kind | partial（预期） | 未知关系类型拦截 |
+| neg_edit_miss | partial（预期） | 编辑未命中 fail-closed |
+| mutation_chart | mismatch caught | 篡改 SVG data-value 后 `chart_value_mismatch` 命中 |
+
+## 十、已知局限与后续可做（未实现，如实记录）
+
+- 布局仍为确定性近似：字体度量已是真实 advance，但复杂拓扑（>25 实体、密集交叉边）仍可能需要 `edits` 微调。
 - 无 cairosvg/rsvg/inkscape 环境时走 LibreOffice→poppler/gs；仍失败才 matplotlib 回退并如实记录。
+- 未提供可编辑 PPTX 原生导出（LightFury333 做法），当前以 SVG 为唯一可编辑源。
+- 未做 PDF 文本块重叠检测、PNG 边缘裁剪检测（成品级几何自检的下一轮候选项）。
+- 评分是黑盒（harbor_reward 单值），本轮各增益为估计值；隐藏用例的最终收益以平台评分为准。

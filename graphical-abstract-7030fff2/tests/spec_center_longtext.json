@@ -1,51 +1,158 @@
 {
   "title": "A 涂层与 B 涂层的耐腐蚀性对比",
   "layout": "center",
-  "canvas": {"width": 1400, "height": 1000, "dpi": 300},
+  "canvas": {
+    "width": 1400,
+    "height": 1000,
+    "dpi": 300
+  },
   "question": {
     "heading": "研究问题",
     "text": "在 3.5% NaCl 溶液中，A 涂层与 B 涂层的耐腐蚀性能孰优？",
-    "sources": [{"quote": "在 3.5% NaCl 溶液中，A 涂层与 B 涂层的耐腐蚀性能孰优？", "locator": "material_center.txt 研究问题段"}]
+    "sources": [
+      {
+        "quote": "在 3.5% NaCl 溶液中，A 涂层与 B 涂层的耐腐蚀性能孰优？",
+        "locator": "material_center.txt 研究问题段"
+      }
+    ]
   },
   "method": {
     "heading": "方法",
     "text": "相同基材制备 A/B 涂层，浸泡 3.5% NaCl 溶液 720 小时，电化学阻抗谱 + 失重法评价，每条件三个平行样。",
-    "sources": [{"quote": "浸泡于 3.5% NaCl 溶液 720 小时", "locator": "material_center.txt 方法段"}]
+    "sources": [
+      {
+        "quote": "浸泡于 3.5% NaCl 溶液 720 小时",
+        "locator": "material_center.txt 方法段"
+      }
+    ]
   },
   "results": {
     "heading": "核心结果",
     "findings": [
-      {"label": "A 涂层腐蚀电流密度", "value": "0.8", "unit": "μA/cm²", "baseline": "B 涂层 2.4 μA/cm²", "sources": [{"quote": "A 涂层的腐蚀电流密度为 0.8 μA/cm²", "locator": "material_center.txt 核心结果段"}]},
-      {"label": "B 涂层腐蚀电流密度", "value": "2.4", "unit": "μA/cm²", "baseline": "A 涂层 0.8 μA/cm²", "sources": [{"quote": "B 涂层的腐蚀电流密度为 2.4 μA/cm²", "locator": "material_center.txt 核心结果段"}]},
-      {"label": "B 涂层点蚀深度（材料未给数值）", "value": null, "unit": "", "baseline": "A 涂层未见明显点蚀", "sources": [{"quote": "具体点蚀深度在材料中未给出数值", "locator": "material_center.txt 未给数值段"}]}
+      {
+        "label": "A 涂层腐蚀电流密度",
+        "value": "0.8",
+        "unit": "μA/cm²",
+        "baseline": "B 涂层 2.4 μA/cm²",
+        "sources": [
+          {
+            "quote": "A 涂层的腐蚀电流密度为 0.8 μA/cm²",
+            "locator": "material_center.txt 核心结果段"
+          }
+        ]
+      },
+      {
+        "label": "B 涂层腐蚀电流密度",
+        "value": "2.4",
+        "unit": "μA/cm²",
+        "baseline": "A 涂层 0.8 μA/cm²",
+        "sources": [
+          {
+            "quote": "B 涂层的腐蚀电流密度为 2.4 μA/cm²",
+            "locator": "material_center.txt 核心结果段"
+          }
+        ]
+      },
+      {
+        "label": "B 涂层点蚀深度（材料未给数值）",
+        "value": null,
+        "unit": "",
+        "baseline": "A 涂层未见明显点蚀",
+        "sources": [
+          {
+            "quote": "具体点蚀深度在材料中未给出数值",
+            "locator": "material_center.txt 未给数值段"
+          }
+        ]
+      }
     ],
     "charts": [
       {
         "id": "corr",
         "kind": "bar",
         "title": "腐蚀电流密度",
-        "categories": ["A 涂层", "B 涂层"],
-        "series": [
-          {"label": "腐蚀电流密度", "values": [0.8, 2.4], "unit": "μA/cm²",
-           "source": {"quote": "A 涂层的腐蚀电流密度为 0.8 μA/cm²，B 涂层的腐蚀电流密度为 2.4 μA/cm²", "locator": "material_center.txt 核心结果段"}}
+        "categories": [
+          "A 涂层",
+          "B 涂层"
         ],
-        "source": {"quote": "腐蚀电流密度", "locator": "material_center.txt 核心结果段"}
+        "series": [
+          {
+            "label": "腐蚀电流密度",
+            "values": [
+              0.8,
+              2.4
+            ],
+            "unit": "μA/cm²",
+            "source": {
+              "quote": "A 涂层的腐蚀电流密度为 0.8 μA/cm²，B 涂层的腐蚀电流密度为 2.4 μA/cm²",
+              "locator": "material_center.txt 核心结果段"
+            }
+          }
+        ],
+        "source": {
+          "quote": "腐蚀电流密度",
+          "locator": "material_center.txt 核心结果段"
+        }
       }
     ],
-    "sources": [{"quote": "A 涂层的腐蚀电流密度为 0.8 μA/cm²", "locator": "material_center.txt 核心结果段"}]
+    "sources": [
+      {
+        "quote": "A 涂层的腐蚀电流密度为 0.8 μA/cm²",
+        "locator": "material_center.txt 核心结果段"
+      }
+    ]
   },
   "conclusion": {
     "heading": "结论",
     "text": "3.5% NaCl 溶液中，A 涂层耐腐蚀性优于 B 涂层。",
     "qualification": "仅基于 720 小时浸泡，未测更长周期或真实海洋环境。",
-    "sources": [{"quote": "A 涂层的耐腐蚀性优于 B 涂层", "locator": "material_center.txt 结论段"}]
+    "sources": [
+      {
+        "quote": "A 涂层的耐腐蚀性优于 B 涂层",
+        "locator": "material_center.txt 结论段"
+      }
+    ]
   },
   "entities": [
-    {"id": "A", "label": "A 涂层", "role": "涂层", "sources": [{"quote": "A 涂层", "locator": "material_center.txt 标题"}]},
-    {"id": "B", "label": "B 涂层", "role": "涂层", "sources": [{"quote": "B 涂层", "locator": "material_center.txt 标题"}]}
+    {
+      "id": "A",
+      "label": "A 涂层",
+      "role": "material",
+      "sources": [
+        {
+          "quote": "A 涂层",
+          "locator": "material_center.txt 标题"
+        }
+      ]
+    },
+    {
+      "id": "B",
+      "label": "B 涂层",
+      "role": "material",
+      "sources": [
+        {
+          "quote": "B 涂层",
+          "locator": "material_center.txt 标题"
+        }
+      ]
+    }
   ],
   "relations": [
-    {"id": "cmp", "source": "A", "target": "B", "kind": "correlates", "label": "耐腐蚀性对比（非因果）", "sources": [{"quote": "A 涂层与 B 涂层的耐腐蚀性能", "locator": "material_center.txt 标题"}]}
+    {
+      "id": "cmp",
+      "source": "A",
+      "target": "B",
+      "kind": "correlates",
+      "label": "耐腐蚀性对比（非因果）",
+      "sources": [
+        {
+          "quote": "A 涂层与 B 涂层的耐腐蚀性能",
+          "locator": "material_center.txt 标题"
+        }
+      ]
+    }
   ],
-  "materials": ["material_center.txt"]
+  "materials": [
+    "material_center.txt"
+  ]
 }

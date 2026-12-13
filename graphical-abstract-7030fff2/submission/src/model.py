@@ -9,22 +9,61 @@ visual vocabulary.  It never invents scientific content.
 # kind -> how the edge is drawn.  This is the single place where "association"
 # is kept visually distinct from "confirmed causal" so a correlation is never
 # silently upgraded to a cause in the figure.
+#   arrow: "arrow" solid | "tee" inhibition bar | "open" hollow | "dots" both ends | None
+#   badge: short glyph rendered on a white disc at the edge midpoint (P, Ub, ...)
 RELATION_KINDS = {
     "causes":     {"arrow": "arrow",     "dash": None,    "label": "导致/促进"},
     "inhibits":   {"arrow": "tee",       "dash": None,    "label": "抑制"},
     "promotes":   {"arrow": "arrow",     "dash": None,    "label": "促进"},
+    "activates":  {"arrow": "arrow",     "dash": None,    "label": "激活"},
     "correlates": {"arrow": None,        "dash": "6,4",   "label": "相关(非因果)"},
     "associates": {"arrow": None,        "dash": "6,4",   "label": "关联"},
+    "association": {"arrow": "dots",     "dash": "6,4",   "label": "关联"},
     "sequence":   {"arrow": "arrow",     "dash": "2,3",   "label": "时序"},
     "contains":   {"arrow": None,        "dash": None,    "label": "包含"},
     "member":     {"arrow": None,        "dash": None,    "label": "属于"},
     "transforms": {"arrow": "arrow",     "dash": None,    "label": "转化为"},
+    "converts":   {"arrow": "open",      "dash": None,    "label": "转化为"},
     "binds":      {"arrow": None,        "dash": None,    "label": "结合"},
     "regulates":  {"arrow": "open",      "dash": None,    "label": "调控(方向未明)"},
+    "phosphorylates":      {"arrow": "arrow", "dash": None,   "badge": "P",  "label": "磷酸化"},
+    "dephosphorylates":    {"arrow": "arrow", "dash": None,   "badge": "−P", "label": "去磷酸化"},
+    "ubiquitinates":       {"arrow": "arrow", "dash": None,   "badge": "Ub", "label": "泛素化"},
+    "recruits":            {"arrow": "open",  "dash": None,   "label": "招募"},
+    "translocation":       {"arrow": "arrow", "dash": "6,5",  "label": "易位"},
+    "translocates":        {"arrow": "arrow", "dash": "6,5",  "label": "易位"},
+    "transcription_up":    {"arrow": "arrow", "dash": "6,5",  "label": "转录激活"},
+    "transcription_down":  {"arrow": "tee",   "dash": "6,5",  "label": "转录抑制"},
 }
 # Causal vs associative: an edge whose kind is below MUST NOT render a solid
 # causal arrowhead.  The layout/validate pass asserts this too.
-NON_CAUSAL_KINDS = {"correlates", "associates", "contains", "member", "binds", "regulates"}
+NON_CAUSAL_KINDS = {"correlates", "associates", "association", "contains",
+                    "member", "binds", "regulates"}
+
+# -- entity roles (controlled vocabulary) ------------------------------------
+# Italic roles are typographic declarations: gene/mRNA/miRNA/species names are
+# italicized by convention; proteins stay upright.
+ENTITY_ROLES = {
+    "gene", "mrna", "mirna", "protein", "kinase", "phosphatase", "enzyme",
+    "complex", "family", "ligand", "receptor", "transporter", "ion",
+    "small_molecule", "tf", "cell", "tissue", "organism", "process",
+    "stimulus", "material", "device", "sample", "species", "drug",
+    "inhibitor", "antibody", "target", "biomarker", "phenotype", "outcome",
+}
+ITALIC_ROLES = {"gene", "mrna", "mirna", "species"}
+# Roles that live in / on the plasma membrane band.
+MEMBRANE_ROLES = {"receptor", "transporter"}
+
+# -- compartments -------------------------------------------------------------
+# Default top-down ordering used when the spec does not declare compartments.
+DEFAULT_COMPARTMENTS = [
+    {"id": "not_specified", "label": "cellular localization not specified", "order": -1, "style": "dashed"},
+    {"id": "extracellular", "label": "Extracellular", "order": 0, "style": None},
+    {"id": "membrane", "label": "Plasma membrane", "order": 1, "style": "membrane"},
+    {"id": "cytoplasm", "label": "Cytoplasm", "order": 2, "style": None},
+    {"id": "organelle", "label": "Organelle", "order": 3, "style": None},
+    {"id": "nucleus", "label": "Nucleus", "order": 4, "style": None},
+]
 
 
 # -- default palette: distinguishable in color + grayscale, with hatches ------

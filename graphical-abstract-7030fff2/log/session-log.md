@@ -44,3 +44,14 @@
 - 凭据核查：提交包与轨迹均无 `asp_`/`ghp_` 令牌泄漏；GITHUB_URL.txt 仅含公开链接。
 - **正式提交成功**：`attempt_id=158288`，`status=submitted`，评分队列 `state=queued`（平台将运行 3 固定案例 × 3 重复 × 2 条件并异步评分）。
 - 查询：`playground status --attempt-id 158288`；作品页 https://play.bohrium.com/#challenge/graphical-abstract-7030fff2
+
+## 迭代 4（2026-12-13）：提分规划 P1–P8 落地
+
+- P1 表驱动图表（tables.py）：PMC6171875 真实剂量表逐格读值 → data-cell/data-value → 渲染后回读核对；负例（缺失/非数值）+ 变异测试全过。
+- P2 机制区室/膜带/修饰徽标/斜体角色：PMC1483830 JAK/STAT 机制图（3 区室 18 实体 22 关系）success。
+- P3 证据台账 ref-by-id（facts.py）：未解析 id 硬报错；台账引文与材料逐字核对（不自证）；两真实用例台账 F1–F35/F1–F9。
+- P4 真实字体度量（FT2Font + Noto CJK 回退）+ 几何碰撞审计分级。
+- P5 rubric16 自检写入 result.json；P6 result.json 契约补 chart_check/facts/tables/rubric16；P7 编辑 fail-closed。
+- P8 负例回归 6 夹具 + run_tests.py 一键全量（17/17 断言通过）。
+- 修复本轮暴露的历史缺陷：台账自证、normalize issues 丢失、mech_rect 未初始化、关系标签误报、footer 自碰撞、窄图分类标签互叠。
+- 状态：全量回归 17/17；stage 副本 selfcheck 通过；仅推 GitHub，未提交平台。

@@ -1,0 +1,67 @@
+{
+  "source": "PMC6171875 (PLoS ONE 2018;13(10):e0204948; DOI 10.1371/journal.pone.0204948)",
+  "paper": {
+    "pmcid": "PMC6171875",
+    "doi": "10.1371/journal.pone.0204948",
+    "title": "Conotoxin MVIIA improves cell viability and antioxidant system after spinal cord injury in rats",
+    "journal": "PLoS ONE",
+    "year": 2018,
+    "license": "Open Access CC BY 4.0"
+  },
+  "facts": [
+    {
+      "id": "F1",
+      "text": "Cell death values (mean ± standard deviation) were 85.81% ± 15.62, 93.96% ± 14.99, 77.43% ± 3.62, and 84.97% ± 13.47",
+      "locator": "Results §1.5 Cell death, Fig 4D 数值句（前半连续逐字片段；数值即 table_response.csv 的 Mean/SD 来源）",
+      "source": "PMC6171875 (PLoS ONE 2018;13(10):e0204948)"
+    },
+    {
+      "id": "F2",
+      "text": "for MVIIA 2.5 μM rats, MVIIA 5 μM rats, MVIIA 10 μM rats, and MVIIA 20 μM rats, respectively (Fig 4D) (S1 Fig).",
+      "locator": "Results §1.5 Cell death, Fig 4D 数值句（后半连续逐字片段；组别→数值对应关系）",
+      "source": "PMC6171875 (PLoS ONE 2018;13(10):e0204948)"
+    },
+    {
+      "id": "F3",
+      "text": "The data were normalized in relation to PLA (100).",
+      "locator": "Fig 4 图注（Graphic representation of the results... 段末句）",
+      "source": "PMC6171875 (PLoS ONE 2018;13(10):e0204948)"
+    },
+    {
+      "id": "F4",
+      "text": "Comparison of the mean cell death values revealed significant differences (p < 0.01) between SHAM rats (29.46% ± 2.99) and rats subjected to SCI.",
+      "locator": "Results §1.5 Cell death, 段首句（统计背景）",
+      "source": "PMC6171875 (PLoS ONE 2018;13(10):e0204948)"
+    },
+    {
+      "id": "F5",
+      "text": "or to spinal cord injury (SCI) and subsequent injection of PBS (placebo, PLA rats) or MVIIA (MVIIA 2.5, 5, 10, and 20 μM rats) 4 h after the trauma",
+      "locator": "Fig 3 图注首句中的连续逐字片段（实验设计：SCI 后 4 h 给药，4 个剂量组）",
+      "source": "PMC6171875 (PLoS ONE 2018;13(10):e0204948)"
+    },
+    {
+      "id": "F6",
+      "text": "To analyze cell death, 400-μm slices were stained with 3 μL of ethidium homodimer-1 (6 μM; live/dead assay, Molecular Probes, Eugene, OR)",
+      "locator": "Materials and methods §8.2 Cell death 首句中的连续逐字片段（检测方法）",
+      "source": "PMC6171875 (PLoS ONE 2018;13(10):e0204948)"
+    },
+    {
+      "id": "F7",
+      "text": "Conotoxin MVIIA improves cell viability and antioxidant system after spinal cord injury in rats",
+      "locator": "论文标题（研究问题/研究对象）",
+      "source": "PMC6171875 (PLoS ONE 2018;13(10):e0204948)"
+    },
+    {
+      "id": "F8",
+      "text": "Together, our results demonstrate for the first time that late intrathecal administration of MVIIA, a blocker of N-type calcium channels, protects spinal cord cells in rats submitted to SCI",
+      "locator": "Discussion 末段首句（连续逐字片段，≤30 词）",
+      "source": "PMC6171875 (PLoS ONE 2018;13(10):e0204948)"
+    },
+    {
+      "id": "F9",
+      "text": "MVIIA effect on cell death 48 h after spinal cord injury in Wistar rats.",
+      "locator": "S1 Fig 标题（正文对 Fig 4D 的对照图注；48 h 时间点出处）",
+      "source": "PMC6171875 (PLoS ONE 2018;13(10):e0204948)"
+    }
+  ]
+}

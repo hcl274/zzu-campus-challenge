@@ -10,18 +10,23 @@ Bohrium Campus Challenge · ZZU 分站赛 p2 赛题。
 ```
 graphical-abstract-7030fff2/
 ├── problem.md           # 官方题面存档
+├── run_tests.py         # 一键全量回归（16 用例 + 1 变异测试，全部机械断言）
 ├── submission/          # 提交包（Harbor 安装到 /skills/weekly-skill）
 │   ├── SKILL.md         # Skill 本体（name/description frontmatter + 完整工作流）
 │   ├── GITHUB_URL.txt   # 公开作品链接（第 1 行）+ 相对路径（第 2 行）
+│   ├── examples/        # 自带最小可运行示例（自建材料）
 │   └── src/             # 确定性 Python 工具链（纯标准库 + 可选 numpy/matplotlib）
-│       ├── model.py     # 关系类型→箭头语义、配色、字号、画布默认值
+│       ├── model.py     # 关系类型→箭头语义、实体角色词表、配色、字号、画布默认值
 │       ├── extract.py   # spec 归一化 + 因果夸大/缺单位/缺基准/缺数值检测 + 数字抽取
-│       ├── layout.py    # 4 种版式（flow/center/staged/panel）+ 内容自适应高度与画布自动加高
-│       ├── svg.py       # 可编辑 SVG 生成 + 柱/折线图 + 源保真编辑 + diff
-│       ├── validate.py  # 文字密度/溢出/出版字号/分层/位图嵌入 检查
+│       ├── layout.py    # 4 种版式（flow/center/staged/panel）+ 机制区室/膜带 + 内容自适应加高
+│       ├── svg.py       # 可编辑 SVG 生成 + 柱/折线/表驱动图表 + 源保真编辑 + diff
+│       ├── validate.py  # 文字密度/溢出/出版字号/分层/位图嵌入/几何碰撞审计 + rubric16
 │       ├── export.py    # SVG→PNG/PDF 渲染回退链 + 文件校验
+│       ├── tables.py    # 纯标准库 CSV/TSV/JSON/XLSX 读取 + 序列抽取 + 渲染回读核对
+│       ├── facts.py     # 证据台账 ref-by-id（加载/展开/校验）
+│       ├── fontmetrics.py  # 沙箱实测字体度量（FT2Font）+ 线段裁剪 + 包围盒相交比
 │       └── runner.py    # 编排入口 + 来源/数字回证 + output_contract 回填 + --selfcheck
-├── tests/               # 自建非正式测试材料 + 1 篇真实论文材料（提交包之外）
+├── tests/               # 16 个测试用例（自建材料 + 两篇真实论文 + 6 个负例）
 ├── RESEARCH.md          # GitHub 检索结论与设计说明（含三轮吸收的方法）
 ├── SKILL_DETAIL.md      # Skill 详细说明 + 历次迭代（发现的问题/更新的内容）
 └── log/session-log.md   # 开发会话记录（提交包之外）
@@ -30,7 +35,7 @@ graphical-abstract-7030fff2/
 ## 评测环境视角的调用
 
 评测时输入在 `/input/case.json` + `/input/task.md`，产物在 `/app/output`。
-推理 Agent 读真实材料后写出 `/app/work/spec.json`，再执行：
+推理 Agent 读真实材料后写出 `/app/work/spec.json`（推荐配合证据台账 `facts.json`，见 SKILL.md §3.4），再执行：
 
 ```bash
 python3 /skills/weekly-skill/src/runner.py \
@@ -39,14 +44,15 @@ python3 /skills/weekly-skill/src/runner.py \
 ```
 
 产出 `graphical_abstract.svg`（可编辑源）、`graphical_abstract.png`、`graphical_abstract.pdf`、
-`result.json`（含 `case_id` 与全部 `output_contract` 字段、来源、不确定性、修改记录、诚实状态）。
+`result.json`（含 `case_id` 与全部 `output_contract` 字段、`chart_check`/`facts`/`tables`/`rubric16`、
+来源、不确定性、修改记录、诚实状态）。
 
 ## 本地自检
 
 ```bash
 cd graphical-abstract-7030fff2
 python3 submission/src/runner.py --selfcheck
-python3 submission/src/runner.py --spec tests/spec_flow_signal.json --input tests --work /tmp/w --out /tmp/o
+python3 run_tests.py     # 全量回归（16 用例 + 1 变异测试）
 ```
 
 ## 正式提交（需真实 trajectory；本仓库只存档，未提交平台）

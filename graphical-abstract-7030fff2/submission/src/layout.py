@@ -16,7 +16,7 @@ import model
 # text metrics (deterministic approximation; CJK-aware)
 # --------------------------------------------------------------------------
 def char_w(ch, fs):
-    """Per-character advance-width table (CJK-aware, deterministic approx)."""
+    """Per-character advance-width fallback table (CJK-aware, deterministic)."""
     o = ord(ch)
     if ch == " ":
         return fs * 0.30
@@ -36,7 +36,13 @@ def char_w(ch, fs):
 
 
 def text_w(text, fs):
-    return sum(char_w(c, fs) for c in str(text))
+    """Real font-advance width via fontmetrics (FT2Font); falls back to the
+    deterministic approximation table when font measurement is unavailable."""
+    try:
+        import fontmetrics
+        return fontmetrics.text_width(str(text), float(fs))
+    except Exception:
+        return sum(char_w(c, fs) for c in str(text))
 
 
 _CJK = "\u2e80-\u9fff\u3040-\u30ff\uac00-\ud7af\uf900-\ufaff"
@@ -170,7 +176,8 @@ def layout_abstract(norm, style, canvas):
     gap = float(style["panel_gap"])
     title_h = line_h(float(style["title_size"])) + 14
     mech_h = 0.0
-    footer_h = 30.0
+    mech_rect = None
+    footer_h = float(style["caption_size"]) * 1.3 + 22.0
 
     layout = norm["layout"]
     if layout not in model.TEMPLATES:
@@ -192,12 +199,12 @@ def layout_abstract(norm, style, canvas):
                 center_charts = list(p["charts"])
                 p["charts"] = []
 
-    # reserve height for mechanism band (adaptive to entity count)
+    # reserve height for mechanism band (adaptive to entity count + compartments)
     content_top = pad + title_h
     if has_mech and layout != "center":
         fs = float(style["body_size"])
-        rows = mechanism_rows(entities, W - 2 * pad - 16, fs)
-        mech_h = rows * (line_h(fs) + 16) + 16
+        mech_bands = mechanism_bands(entities, W - 2 * pad - 16, fs, norm.get("compartments"))
+        mech_h = mechanism_height(mech_bands, fs)
         content_top += mech_h + gap
 
     content_H = H - content_top - pad - footer_h
@@ -275,7 +282,8 @@ def layout_abstract(norm, style, canvas):
         mech_rect = (pad, pad + title_h, W - 2 * pad, mech_h)
 
     # position entities inside the mechanism band
-    mech_scene = layout_mechanism(entities, relations, mech_rect, style) if mech_rect else None
+    mech_scene = layout_mechanism(entities, relations, mech_rect, style,
+                                  norm.get("compartments")) if mech_rect else None
 
     scene = {
         "canvas": canvas,
@@ -303,7 +311,7 @@ def layout_abstract(norm, style, canvas):
 
 
 # --------------------------------------------------------------------------
-# mechanism (entities + relations) layout
+# mechanism (entities + relations) layout with compartment bands
 # --------------------------------------------------------------------------
 def _pack_rows(entities, avail_w, fs, pad=8.0):
     """Greedy row packing of entity boxes; returns list of rows (entity, w)."""
@@ -320,28 +328,110 @@ def _pack_rows(entities, avail_w, fs, pad=8.0):
     return rows
 
 
-def mechanism_rows(entities, avail_w, fs):
-    return len(_pack_rows(entities, avail_w, fs))
+def _band_style_for(entity, compartments):
+    """Resolve the band style ('membrane'/'dashed'/None) for an entity."""
+    cid = entity.get("compartment") or ""
+    for c in compartments or []:
+        if c["id"] == cid:
+            return c
+    return None
 
 
-def layout_mechanism(entities, relations, rect, style):
+def mechanism_bands(entities, avail_w, fs, compartments=None):
+    """Group entities into compartment bands (top-down by declared order).
+
+    Returns a list of band dicts: {id, label, style, rows:[[(entity, w), ...]]}.
+    Entities without a declared compartment (or with an unknown one) go into a
+    leading dashed 'not specified' band only when at least one other entity IS
+    compartmented; otherwise a single unlabeled band reproduces the legacy grid.
+    """
+    compartmented = [e for e in entities if (e.get("compartment") or "") and
+                     any(c["id"] == e["compartment"] for c in compartments or [])]
+    if not compartmented:
+        return [{"id": None, "label": "", "style": None,
+                 "rows": _pack_rows(entities, avail_w, fs)}]
+
+    lookup = {c["id"]: c for c in compartments or []}
+    groups, unassigned = {}, []
+    for e in entities:
+        cid = e.get("compartment") or ""
+        if cid in lookup:
+            groups.setdefault(cid, []).append(e)
+        else:
+            unassigned.append(e)
+
+    bands = []
+    if unassigned:
+        rows = _pack_rows(unassigned, avail_w, fs)
+        bands.append({"id": "not_specified", "label": "cellular localization not specified",
+                      "style": "dashed", "rows": rows})
+    order = sorted([c for c in lookup.values() if c["id"] in groups],
+                   key=lambda c: (c.get("order", 99), c["id"]))
+    for c in order:
+        bands.append({"id": c["id"], "label": c.get("label") or c["id"],
+                      "style": c.get("style"), "rows": _pack_rows(groups[c["id"]], avail_w, fs)})
+    return bands
+
+
+def _entity_box_h(band_style, fs):
+    return 44.0 if band_style == "membrane" else line_h(fs) + 10.0
+
+
+def mechanism_height(bands, fs, gap=10.0):
+    total = 0.0
+    for b in bands:
+        row_h = line_h(fs) + 16.0
+        h = len(b["rows"]) * row_h + 14.0
+        if b.get("label"):
+            h += 22.0
+        if b["style"] == "membrane":
+            h = max(h, 56.0)
+        total += h
+    return total + gap * max(0, len(bands) - 1)
+
+
+def mechanism_rows(entities, avail_w, fs, compartments=None):
+    bands = mechanism_bands(entities, avail_w, fs, compartments)
+    # legacy callers only need a rough row count; return total packed rows
+    return sum(len(b["rows"]) for b in bands)
+
+
+def layout_mechanism(entities, relations, rect, style, compartments=None):
     if not entities:
         return None
     x, y, w, h = rect
     fs = float(style["body_size"])
-    pad = 8.0
-    avail = w - 2 * pad
-    rows = _pack_rows(entities, avail, fs, pad)
-    nrows = len(rows)
-    row_h = (h - 2 * pad) / nrows if nrows else 0
+    avail = w - 16.0
+    bands = mechanism_bands(entities, avail, fs, compartments)
     pos = {}
-    for r, row in enumerate(rows):
-        total = sum(lw for _, lw in row) + 16.0 * (len(row) - 1)
-        cx = x + pad + (avail - total) / 2  # center the row horizontally
-        lh = line_h(fs)
-        for e, lw in row:
-            ey = y + pad + r * row_h + (row_h - lh) / 2
-            pos[e["id"]] = (round(cx, 1), round(ey, 1), round(lw, 1), round(lh, 1))
-            cx += lw + 16.0
+    band_meta = []
+    row_h = line_h(fs) + 16.0
+    yc = y + 8.0
+    for b in bands:
+        label_h = 22.0 if b.get("label") else 0.0
+        bh = len(b["rows"]) * row_h + 14.0 + label_h
+        membrane_cy = None
+        if b["style"] == "membrane":
+            bh = max(bh, 56.0)
+            membrane_cy = yc + bh / 2.0
+        b["y0"], b["y1"] = round(yc, 1), round(yc + bh, 1)
+        rows_y = yc + label_h
+        for r, row in enumerate(b["rows"]):
+            total = sum(lw for _, lw in row) + 16.0 * (len(row) - 1)
+            cx = x + 8.0 + (avail - total) / 2.0  # center the row horizontally
+            for e, lw in row:
+                eh = _entity_box_h(b["style"], fs)
+                if membrane_cy is not None:
+                    ey = membrane_cy - eh / 2.0
+                else:
+                    ey = rows_y + r * row_h + (row_h - eh) / 2.0
+                pos[e["id"]] = (round(cx, 1), round(ey, 1), round(lw, 1), round(eh, 1))
+                cx += lw + 16.0
+        band_meta.append({
+            "id": b["id"], "label": b["label"], "style": b["style"],
+            "y0": b["y0"], "y1": b["y1"],
+            "membrane_cy": round(membrane_cy, 1) if membrane_cy is not None else None,
+        })
+        yc = b["y1"] + 10.0
     return {"x": round(x, 1), "y": round(y, 1), "w": round(w, 1), "h": round(h, 1),
-            "nodes": pos, "edges": relations}
+            "nodes": pos, "edges": relations, "bands": band_meta}

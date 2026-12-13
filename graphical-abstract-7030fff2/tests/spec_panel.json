@@ -137,7 +137,7 @@
     {
       "id": "X",
       "label": "X 蛋白",
-      "role": "蛋白",
+      "role": "protein",
       "sources": [
         {
           "quote": "X 蛋白",
@@ -148,7 +148,7 @@
     {
       "id": "Y",
       "label": "Y 激酶",
-      "role": "激酶",
+      "role": "kinase",
       "sources": [
         {
           "quote": "Y 激酶",
@@ -159,7 +159,7 @@
     {
       "id": "Z",
       "label": "Z 细胞增殖",
-      "role": "表型",
+      "role": "phenotype",
       "sources": [
         {
           "quote": "Z 细胞增殖",

@@ -1,0 +1,15 @@
+{
+  "title": "负例: 事实台账引用未解析 id",
+  "layout": "flow",
+  "facts_file": "negative/neg_facts_ok.json",
+  "question": {"text": "X 蛋白是否通过抑制 Y 激酶活性，降低 Z 细胞的增殖速率？",
+               "sources": [{"ref": "F1"}, {"ref": "F99"}]},
+  "method": {"text": "在体外培养的 Z 细胞系中分别敲低或过表达 X 蛋白",
+             "sources": [{"quote": "在体外培养的 Z 细胞系中分别敲低或过表达 X 蛋白", "locator": "material_signal.txt"}]},
+  "results": {"findings": [{"label": "增殖率", "value": "18", "unit": "%",
+                          "sources": [{"quote": "增殖率由 42% 降至 18%", "locator": "material_signal.txt"}]}]},
+  "conclusion": {"text": "X 蛋白通过抑制 Y 激酶降低 Z 细胞的体外增殖",
+                 "sources": [{"quote": "X 蛋白通过抑制 Y 激酶降低 Z 细胞的体外增殖", "locator": "material_signal.txt"}]},
+  "materials": ["material_signal.txt"],
+  "notes": "负例：spec 引用了不存在的 F99，必须硬报错 unresolved_fact_ref 并降级，绝不静默放行。"
+}

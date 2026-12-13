@@ -1,0 +1,16 @@
+{
+  "title": "负例: 编辑目标不存在",
+  "layout": "flow",
+  "question": {"text": "X 蛋白是否通过抑制 Y 激酶活性，降低 Z 细胞的增殖速率？",
+               "sources": [{"quote": "X 蛋白是否通过抑制 Y 激酶活性，降低 Z 细胞的增殖速率？", "locator": "material_signal.txt"}]},
+  "method": {"text": "在体外培养的 Z 细胞系中分别敲低或过表达 X 蛋白",
+             "sources": [{"quote": "在体外培养的 Z 细胞系中分别敲低或过表达 X 蛋白", "locator": "material_signal.txt"}]},
+  "results": {"findings": [{"label": "增殖率", "value": "18", "unit": "%",
+                          "sources": [{"quote": "增殖率由 42% 降至 18%", "locator": "material_signal.txt"}]}]},
+  "conclusion": {"text": "X 蛋白通过抑制 Y 激酶降低 Z 细胞的体外增殖",
+                 "sources": [{"quote": "X 蛋白通过抑制 Y 激酶降低 Z 细胞的体外增殖", "locator": "material_signal.txt"}]},
+  "entities": [{"id": "X", "label": "X 蛋白", "sources": [{"quote": "X 蛋白", "locator": "material_signal.txt"}]}],
+  "edits": [{"op": "set_label", "id": "NOPE", "value": "不存在"}],
+  "materials": ["material_signal.txt"],
+  "notes": "负例：编辑操作未命中任何对象，必须报 edit_not_applied 并降级（fail-closed），绝不静默忽略。"
+}

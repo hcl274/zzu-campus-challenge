@@ -131,7 +131,7 @@
     {
       "id": "A",
       "label": "A 药物",
-      "role": "药物",
+      "role": "drug",
       "sources": [
         {
           "quote": "A 药物",
@@ -142,7 +142,7 @@
     {
       "id": "B",
       "label": "B 药物",
-      "role": "药物",
+      "role": "drug",
       "sources": [
         {
           "quote": "B 药物",

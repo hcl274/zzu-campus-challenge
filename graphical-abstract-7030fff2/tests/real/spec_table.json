@@ -1,0 +1,126 @@
+{
+  "schema": "2",
+  "title": "MVIIA 各剂量组在脊髓损伤后 48 h 的细胞死亡比例",
+  "subject": "大鼠脊髓损伤（SCI）后 4 h 给予不同剂量 MVIIA（2.5/5/10/20 μM），48 h 后以 live/dead 染色定量细胞死亡",
+  "goal": "用表驱动（table-driven）方式渲染 4 个剂量组的均值±SD 柱状图，数值全部来自论文正文的 Fig 4D 数值句",
+  "panels": [
+    {
+      "id": "p1",
+      "title": "Results: 细胞死亡比例（% of PLA=100）",
+      "role": "results",
+      "items": [
+        {
+          "kind": "chart",
+          "chart_id": "chart1",
+          "title": "Cell death 48 h after SCI (normalized to PLA = 100)",
+          "sources": [
+            "F1",
+            "F2",
+            "F3"
+          ]
+        }
+      ]
+    }
+  ],
+  "charts": [
+    {
+      "id": "chart1",
+      "type": "bar",
+      "unit": "%",
+      "source_file": "table_response.csv",
+      "category_column": "Group",
+      "value_column": "Mean",
+      "error_column": "SD",
+      "sources": [
+        "F1",
+        "F2",
+        "F3",
+        "F9"
+      ]
+    }
+  ],
+  "compartments": [
+    {
+      "id": "extracellular",
+      "label": "Extracellular",
+      "order": 0
+    },
+    {
+      "id": "membrane",
+      "label": "Plasma membrane",
+      "order": 1,
+      "style": "membrane"
+    },
+    {
+      "id": "cytoplasm",
+      "label": "Cytoplasm",
+      "order": 2
+    },
+    {
+      "id": "nucleus",
+      "label": "Nucleus",
+      "order": 3
+    }
+  ],
+  "numbers": [
+    {
+      "value": 100,
+      "unit": "%",
+      "context": "PLA 安慰剂组（数据归一化基准，原文未给 SD）",
+      "sources": [
+        "F3"
+      ]
+    },
+    {
+      "value": 77.43,
+      "unit": "%",
+      "context": "MVIIA 10 μM 组的细胞死亡比例（mean ± SD: 77.43 ± 3.62）",
+      "sources": [
+        "F1",
+        "F2"
+      ]
+    }
+  ],
+  "notes": "自建材料，非官方案例。CSV 数据逐字转录自 PMC6171875（PLoS ONE 2018;13(10):e0204948, DOI 10.1371/journal.pone.0204948）Results §1.5 Cell death 中 Fig 4D 数值句，未做任何修改；见 facts_table.json 与 SOURCES.md。",
+  "facts_file": "facts_table.json",
+  "question": {
+    "heading": "研究问题",
+    "text": "Conotoxin MVIIA improves cell viability and antioxidant system after spinal cord injury in rats",
+    "sources": [
+      {
+        "ref": "F7"
+      }
+    ]
+  },
+  "method": {
+    "heading": "方法",
+    "text": "To analyze cell death, 400-μm slices were stained with 3 μL of ethidium homodimer-1 (6 μM; live/dead assay, Molecular Probes, Eugene, OR)",
+    "sources": [
+      {
+        "ref": "F6"
+      }
+    ]
+  },
+  "results": {
+    "heading": "核心结果",
+    "text": "Cell death values (mean ± standard deviation) were 85.81% ± 15.62, 93.96% ± 14.99, 77.43% ± 3.62, and 84.97% ± 13.47",
+    "findings": [],
+    "sources": [
+      {
+        "ref": "F1"
+      },
+      {
+        "ref": "F2"
+      }
+    ]
+  },
+  "conclusion": {
+    "heading": "结论",
+    "text": "Together, our results demonstrate for the first time that late intrathecal administration of MVIIA, a blocker of N-type calcium channels, protects spinal cord cells in rats submitted to SCI",
+    "sources": [
+      {
+        "ref": "F8"
+      }
+    ]
+  }
+}

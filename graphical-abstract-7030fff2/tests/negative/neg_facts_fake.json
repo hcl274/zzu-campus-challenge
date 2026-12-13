@@ -1,0 +1,5 @@
+{
+  "facts": [
+    {"id": "F1", "text": "这段伪造引文并不存在于任何材料之中 XYZ", "locator": "p1", "source": "material_signal.txt"}
+  ]
+}

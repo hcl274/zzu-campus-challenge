@@ -8,7 +8,8 @@ dangling relations, ambiguous entities).
 
 import re
 
-from model import NON_CAUSAL_KINDS, RELATION_KINDS
+from model import (NON_CAUSAL_KINDS, RELATION_KINDS, ENTITY_ROLES, ITALIC_ROLES,
+                   MEMBRANE_ROLES, DEFAULT_COMPARTMENTS)
 
 
 def _as_list(v):
@@ -35,10 +36,129 @@ def _norm_sources(sources):
         if isinstance(s, str):
             out.append({"quote": s, "locator": ""})
         elif isinstance(s, dict):
+            if s.get("ref") and not (s.get("quote") or s.get("text")):
+                # evidence-ledger reference: expanded later by the runner
+                out.append({"ref": str(s["ref"]), "quote": "", "locator": "",
+                            "note": str(s.get("note") or "")})
+                continue
             q = s.get("quote") or s.get("text") or ""
             loc = s.get("locator") or s.get("location") or s.get("where") or ""
             out.append({"quote": str(q), "locator": str(loc)})
     return out
+
+
+def _norm_compartments(spec):
+    """Normalize spec.compartments (optional); returns (list, issues)."""
+    out, issues = [], []
+    declared = _as_list(spec.get("compartments"))
+    if not declared:
+        return out, issues
+    seen = set()
+    for i, c in enumerate(declared):
+        if not isinstance(c, dict):
+            continue
+        cid = str(c.get("id") or c.get("compartment_id") or "")
+        if not cid or cid in seen:
+            issues.append({"level": "warning", "code": "bad_compartment",
+                           "msg": f"compartment entry {i} has missing/duplicate id"})
+            continue
+        seen.add(cid)
+        style = str(c.get("style") or "")
+        if style not in ("", "membrane", "dashed"):
+            issues.append({"level": "warning", "code": "bad_compartment_style",
+                           "msg": f"compartment '{cid}' style '{style}' unknown; allowed: membrane, dashed"})
+        out.append({"id": cid, "label": str(c.get("label") or cid),
+                    "order": c.get("order", i), "style": style or None})
+    return out, issues
+
+
+def _norm_numbers(spec):
+    out = []
+    for n in _as_list(spec.get("numbers")):
+        if not isinstance(n, dict):
+            continue
+        v = n.get("value")
+        if v is None:
+            continue
+        out.append({
+            "value": v,
+            "unit": str(n.get("unit") or ""),
+            "context": str(n.get("context") or n.get("label") or ""),
+            "sources": _norm_sources(n.get("sources")),
+        })
+    return out
+
+
+def _norm_charts(spec, issues):
+    """Normalize chart definitions; support table-driven (source_file + columns)
+    and legacy inline series/categories."""
+    out = []
+    for ch in _as_list(spec.get("charts")):
+        if not isinstance(ch, dict):
+            continue
+        cid = str(ch.get("id") or ch.get("chart_id") or f"chart{len(out) + 1}")
+        kind = str(ch.get("kind") or ch.get("type") or "bar")
+        if kind not in ("bar", "line", "points"):
+            issues.append({"level": "warning", "code": "unknown_chart_kind",
+                           "msg": f"chart '{cid}' kind '{kind}' unknown; using bar"})
+            kind = "bar"
+        src_file = ch.get("source_file")
+        if src_file and not (ch.get("category_column") and ch.get("value_column")):
+            issues.append({"level": "error", "code": "table_columns_missing",
+                           "msg": f"chart '{cid}' declares source_file but lacks category_column/value_column"})
+        out.append({
+            "id": cid,
+            "kind": kind,
+            "title": str(ch.get("title") or ""),
+            "unit": str(ch.get("unit") or ""),
+            "x_label": str(ch.get("x_label") or ch.get("xlabel") or ""),
+            "y_label": str(ch.get("y_label") or ch.get("ylabel") or ""),
+            "source_file": str(src_file) if src_file else "",
+            "category_column": str(ch.get("category_column") or ""),
+            "value_column": str(ch.get("value_column") or ""),
+            "error_column": str(ch.get("error_column") or ""),
+            "categories": [str(c) for c in _as_list(ch.get("categories"))],
+            "series": [s for s in _as_list(ch.get("series")) if isinstance(s, dict)],
+            "sources": _norm_sources(ch.get("sources")),
+        })
+    return out
+
+
+def _panel_items(spec):
+    """Collect entities/relations/chart refs from explicit spec.panels (schema 2)."""
+    ents, rels, chart_refs, panel_meta = [], [], {}, []
+    for p in _as_list(spec.get("panels")):
+        if not isinstance(p, dict):
+            continue
+        pid = str(p.get("id") or "")
+        role = str(p.get("role") or "")
+        for it in _as_list(p.get("items")):
+            if not isinstance(it, dict):
+                continue
+            k = str(it.get("kind") or "")
+            if k == "entity":
+                ents.append(it)
+            elif k == "relation":
+                rels.append(it)
+            elif k == "chart":
+                cid = str(it.get("chart_id") or it.get("id") or "")
+                if cid:
+                    chart_refs.setdefault(cid, []).append({
+                        "panel": pid, "title": str(it.get("title") or ""),
+                        "sources": _norm_sources(it.get("sources"))})
+        panel_meta.append({
+            "id": pid, "role": role, "title": str(p.get("title") or ""),
+            "text": str(p.get("text") or ""),
+            "sources": _norm_sources(p.get("sources")),
+        })
+    return ents, rels, chart_refs, panel_meta
+
+
+def _panel_section(panel_meta, role):
+    for p in panel_meta:
+        if p["role"] == role:
+            return p
+    return None
 
 
 def normalize_spec(spec):
@@ -62,11 +182,37 @@ def normalize_spec(spec):
     if isinstance(c, str):
         c = {"text": c}
 
+    compartments, comp_issues = _norm_compartments(spec)
+    issues.extend(comp_issues)
+    panel_ents, panel_rels, chart_refs, panel_meta = _panel_items(spec)
+
+    # schema-2 panels: derive the four elements when the spec has no explicit
+    # question/method/results/conclusion sections
+    if panel_meta and not (q or m or r or c):
+        qp = _panel_section(panel_meta, "question")
+        mp = _panel_section(panel_meta, "method")
+        rp = _panel_section(panel_meta, "results")
+        cp = _panel_section(panel_meta, "conclusion")
+        mech = next((p for p in panel_meta if p["role"] == "mechanism"), None)
+        q = {"text": (qp["text"] if qp else "") or spec.get("goal") or spec.get("subject") or "",
+             "sources": (qp["sources"] if qp else [])}
+        m = {"text": (mp["text"] if mp else "") or (mech["title"] if mech else "") or "",
+             "steps": [], "sources": (mp["sources"] if mp else [])}
+        r = {"text": (rp["text"] if rp else ""), "findings": [],
+             "charts": [], "sources": (rp["sources"] if rp else [])}
+        c = {"text": (cp["text"] if cp else ""), "qualification": "",
+             "sources": (cp["sources"] if cp else [])}
+
     norm = {
+        "schema": str(spec.get("schema") or "1"),
         "title": spec.get("title") or "",
         "layout": spec.get("layout") or "flow",
         "style": style,
         "canvas": canvas,
+        "compartments": compartments,
+        "numbers": _norm_numbers(spec),
+        "facts_file": str(spec.get("facts_file") or ""),
+        "facts": spec.get("facts") if isinstance(spec.get("facts"), dict) else None,
         "question": {
             "heading": q.get("heading") or "研究问题",
             "text": str(q.get("text") or q.get("label") or ""),
@@ -91,7 +237,7 @@ def normalize_spec(spec):
                  "sources": _norm_sources(f.get("sources"))}
                 for f in _as_list(r.get("findings")) if isinstance(f, dict)
             ],
-            "charts": [f for f in _as_list(r.get("charts")) if isinstance(f, dict)],
+            "charts": _norm_charts(spec, issues),
             "sources": _norm_sources(r.get("sources")),
         },
         "conclusion": {
@@ -102,12 +248,15 @@ def normalize_spec(spec):
         },
         "entities": [],
         "relations": [],
+        "panels": panel_meta,
+        "chart_refs": chart_refs,
         "edits": _as_list(spec.get("edits")),
         "materials": _as_list(spec.get("materials")),
     }
 
-    # entities
-    for e in _as_list(spec.get("entities")):
+    # entities (top-level + panel items; dedupe by id keeps first occurrence)
+    seen_ents = set()
+    for e in _as_list(spec.get("entities")) + panel_ents:
         if not isinstance(e, dict):
             continue
         eid = str(e.get("id") or "")
@@ -115,16 +264,32 @@ def normalize_spec(spec):
             issues.append({"level": "error", "code": "entity_no_id",
                            "msg": "entity without id", "hint": "assign a stable id"})
             continue
+        if eid in seen_ents:
+            continue
+        seen_ents.add(eid)
+        role = str(e.get("role") or e.get("type") or "")
+        comp = str(e.get("compartment") or "")
+        if role and role not in ENTITY_ROLES:
+            issues.append({"level": "warning", "code": "unknown_role",
+                           "msg": f"entity {eid} has unknown role '{role}'",
+                           "hint": "use one of " + ",".join(sorted(ENTITY_ROLES))})
+        if comp and compartments and comp not in {c["id"] for c in compartments}:
+            issues.append({"level": "warning", "code": "dangling_compartment",
+                           "msg": f"entity {eid} compartment '{comp}' not in declared compartments"})
+        if role in MEMBRANE_ROLES and comp and comp != "membrane":
+            issues.append({"level": "info", "code": "membrane_role_mismatch",
+                           "msg": f"entity {eid} role '{role}' should sit in compartment 'membrane' (given '{comp}')"})
         norm["entities"].append({
             "id": eid,
             "label": str(e.get("label") or eid),
-            "role": str(e.get("role") or e.get("type") or ""),
+            "role": role,
+            "compartment": comp,
             "sources": _norm_sources(e.get("sources")),
             "uncertainty": str(e.get("uncertainty") or ""),
         })
 
-    # relations
-    for rel in _as_list(spec.get("relations")):
+    # relations (top-level + panel items)
+    for rel in _as_list(spec.get("relations")) + panel_rels:
         if not isinstance(rel, dict):
             continue
         rid = str(rel.get("id") or f"rel{len(norm['relations']) + 1}")
@@ -142,6 +307,13 @@ def normalize_spec(spec):
             "label": str(rel.get("label") or ""),
             "sources": _norm_sources(rel.get("sources")),
         })
+
+    # charts referenced from panels that have no top-level definition
+    for cid, refs in chart_refs.items():
+        if any(ch["id"] == cid for ch in norm["results"]["charts"]):
+            continue
+        issues.append({"level": "error", "code": "chart_ref_unresolved",
+                       "msg": f"panel references chart '{cid}' but no chart definition found"})
 
     return norm, issues
 
@@ -171,20 +343,22 @@ def detect_causal_overstatement(relations):
 def collect_numbers(spec):
     """Collect every numeric token the figure would display, with provenance.
 
-    Returns a list of dicts {value, where}.  Each number token is re-anchored
-    verbatim into the source material by the runner (strict number check).
+    Returns a list of dicts {value, where, sources}.  Each number token is
+    re-anchored by the runner (strict number check): against the text material,
+    against its own expanded evidence-ledger facts, or against a data table cell.
     """
     nums = []
     def add_text(s, where):
         for m in re.finditer(r"\d+(?:\.\d+)?", str(s)):
-            nums.append({"value": m.group(0), "where": where})
-    def add_value(v, where):
+            nums.append({"value": m.group(0), "where": where, "sources": []})
+    def add_value(v, where, sources=None):
         v = str(v).strip()
         if v and re.search(r"\d", v):
             # keep a whole numeric value like "0.8" (not sub-tokenize)
             m = re.search(r"\d+(?:\.\d+)?", v)
             if m:
-                nums.append({"value": m.group(0), "where": where})
+                nums.append({"value": m.group(0), "where": where,
+                             "sources": list(sources or [])})
     if spec.get("title"):
         add_text(spec["title"], "title")
     for sec in ("question", "conclusion"):
@@ -194,17 +368,20 @@ def collect_numbers(spec):
     for st in spec["method"].get("steps", []):
         add_text(st["label"], "method.step")
     for f in spec["results"].get("findings", []):
-        add_value(f["value"], "results.finding.value")
+        add_value(f["value"], "results.finding.value", f.get("sources"))
         add_text(f["label"], "results.finding.label")
         add_text(f["baseline"], "results.finding.baseline")
     for ch in spec["results"].get("charts", []):
         add_text(ch.get("title"), "chart.title")
-        for s in _as_list(ch.get("series")):
-            if isinstance(s, dict):
-                for v in _as_list(s.get("values")):
-                    add_value(v, "chart.series.value")
+        if not ch.get("source_file"):  # table-driven chart values are cell-anchored by the runner
+            for s in _as_list(ch.get("series")):
+                if isinstance(s, dict):
+                    for v in _as_list(s.get("values")):
+                        add_value(v, "chart.series.value", ch.get("sources"))
         for cat in _as_list(ch.get("categories")):
             add_text(cat, "chart.category")
+    for n in spec.get("numbers", []):
+        add_value(n["value"], f"number.{str(n.get('context') or '')[:40]}", n["sources"])
     for e in spec["entities"]:
         add_text(e["label"], f"entity.{e['id']}.label")
     for r in spec["relations"]:

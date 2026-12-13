@@ -1,0 +1,51 @@
+# 机制图材料：JAK/STAT 通路在 ATL 中的组成性激活与 AG490 的抑制机制
+# 来源：Tomita M, Kawakami H, Uchihara J, Okudaira T, Masuda M, Matsuda T, Tanaka Y, Ohshiro K, Mori N.
+# "Inhibition of constitutively active Jak-Stat pathway suppresses cell growth of human T-cell leukemia
+#  virus type 1-infected T-cell lines and primary adult T-cell leukemia cells."
+# Retrovirology 2006;3:22. PMCID: PMC1483830. DOI: 10.1186/1742-4690-3-22（开放获取）
+# 以下引文均为论文逐字句（含原文方括号引文标记）；定位以 [节名, 段落] 表示。
+
+## 研究问题
+Human T-cell leukemia virus type 1 (HTLV-1), the etiologic agent for adult T-cell leukemia (ATL), induces cytokine-independent proliferation of T-cells, associated with the acquisition of constitutive activation of Janus kinases (Jak) and signal transducers and activators of transcription (Stat) proteins. [Abstract]
+Adult T-cell leukemia (ATL) is an aggressive lymphoproliferative disorder that occurs in individuals infected with human T-cell leukemia virus type 1 (HTLV-1) [1-3]. [Background, p1]
+The prognosis of ATL patients remains poor with a median survival time of 13 months in aggressive cases [5]. [Background, p1]
+
+## 方法与模型
+We first examined HTLV-1-infected T-cell lines [MT-2, HUT-102 and ED-40515(-)] for the phosphorylation status of Stat3 and Stat5. [Results §"Constitutive tyrosine phosphorylation of Stat3 and Stat5 in HTLV-1-infected T-cell lines", p1]
+HTLV-1-infected T-cell lines were treated with different concentration of AG490 (0, 25 or 50 μM) and cell numbers were counted 24 and 48 h after treatment. [Results §"AG490 inhibits the cell growth of HTLV-1-infected T-cell lines and primary ATL cells", p1]
+AG490 is a recent addition to the synthetically derived tyrphostin family of tyrosine kinase inhibitors. [Background, p3]
+AG490 selectively inhibits Jak family kinases but has no effect on other lymphocyte tyrosine kinases, including Lck, Lyn, Btk, Syk and Src [16,17]. [Background, p3]
+
+## 核心结果（含具体数值）
+Twenty-five μM AG490 inhibited cell-cycle progression, as demonstrated by the increased proportion of cells in G1 phase [MT-2: from 52% to 72%; HUT-102: from 51% to 83%; ED-40515(-): from 35% to 44%] and decreased percentage of cells in S phase [MT-2: from 36% to 18%; HUT-102: from 36% to 8%; ED-40515(-): from 51% to 43%], indicating G1 cell-cycle arrest. [Results §"AG490 induces cell-cycle arrest and apoptosis of HTLV-1-infected T-cell lines", p1]
+AG490 suppressed the growth of HTLV-1-infected T-cell lines in a dose and time dependent manner (Figure 4A). [Results §"AG490 inhibits the cell growth of HTLV-1-infected T-cell lines and primary ATL cells", p1]
+AG490 increased the proportion of cells positive for Annexin-V in all cell lines (Figure 4D), indicating the increased apoptosis of AG490-treated cells. [Results §"AG490 induces cell-cycle arrest and apoptosis of HTLV-1-infected T-cell lines", p1]
+AG490 also suppressed constitutive phosphorylation of Stat3 and Stat5 in freshly isolated ATL cells (Figure 3C). [Results §"AG490 reduces constitutive activation of Stat3 and Stat5 through inhibition of Jak kinases in HTLV-1-infected T-cell lines", p1]
+
+## 结论
+We have demonstrated that constitutive activation of Jak-Stat is responsible for the proliferation and survival of ATL cells. [Conclusion, p1]
+Our results indicate that activation of Jak-Stat pathway is responsible for the proliferation and survival of ATL cells. [Abstract]
+
+## 通路/机制描述（配体-受体-激酶-转录因子-基因层级）
+High expression of the interleukin-2 receptor α chain (IL-2Rα) is a common feature of ATL cells and HTLV-1-infected T-cell lines [6]. [Background, p2]
+One of the well-documented signalling pathways mediated by IL-2R is Janus kinase (Jak)-Signal transducers and activators of transcription (Stat) [7]. [Background, p2]
+Jak proteins transduce signals by phosphorylating Stat proteins, which in turn dimerize and translocate to the nucleus to activate the expression of genes necessary for cell proliferation and differentiation [8]. [Background, p2]
+Using AG490, a Jak-specific inhibitor, we demonstrated that the activation of Stat3 and Stat5 was mediated by the constitutive phosphorylation of Jak proteins. [Abstract]
+The SIE-binding protein complexes from MT-2, HUT-102 and ED-40515(-) cells included Stat3, since the complex was supershifted by specific antibody for Stat3 (Figure 1D). [Results §"Constitutive activation of Stat3- and Stat5-DNA binding activity in HTLV-1-infected T-cell lines", p1]
+The β-casein-binding protein complexes from MT-2 and HUT-102 cells included Stat5 (Figure 1E, upper panels). [Results §"Constitutive activation of Stat3- and Stat5-DNA binding activity in HTLV-1-infected T-cell lines", p1]
+
+## 补充机制证据（spec 其余事实的逐字来源）
+All HTLV-1-infected T-cell lines displayed constitutive phosphorylation of Stat3 (Figure 1A, top panel). [Results §"Constitutive tyrosine phosphorylation of Stat3 and Stat5 in HTLV-1-infected T-cell lines", p1]
+Constitutive phosphorylation of Stat5 was observed in MT-2 and HUT-102 (Figure 1A, third panel). [Results §"Constitutive tyrosine phosphorylation of Stat3 and Stat5 in HTLV-1-infected T-cell lines", p1]
+Electrophoretic mobility shift assay (EMSA) was performed to analyze Stat-DNA binding activity of HTLV-1-infected T-cell lines using two different Stat-consensus sequences from the c-fos gene promoter [sis-inducible element (SIE)] and from the β-casein gene promoter (β-casein) (Figure 1B). [Results §"Constitutive activation of Stat3- and Stat5-DNA binding activity in HTLV-1-infected T-cell lines", p1]
+Constitutive phosphorylation of Jak1, Jak2 and Jak3 was observed in MT-2 and HUT-102 cells, and treatment of these cells with increasing concentrations of AG490 resulted in significant inhibition of phosphorylation of Jak1, Jak2 and Jak3 (Figure 3D). [Results §"AG490 reduces constitutive activation of Stat3 and Stat5 through inhibition of Jak kinases in HTLV-1-infected T-cell lines", p1]
+AG490 reduced constitutive phosphorylation in Stat3 [MT-2, HUT-102 and ED-40515(-)] and Stat5 (MT-2 and HUT-102) in a dose-dependent manner (Figures 3A and 3B). [Results §"AG490 reduces constitutive activation of Stat3 and Stat5 through inhibition of Jak kinases in HTLV-1-infected T-cell lines", p1]
+These results suggest that AG490 reduces the constitutive activation of Stat3 and Stat5 by inhibiting three Jak kinases in HTLV-1-infected T-cell lines. [Results §"AG490 reduces constitutive activation of Stat3 and Stat5 through inhibition of Jak kinases in HTLV-1-infected T-cell lines", p1]
+AG490 decreased cyclin D2 expression, however, the expression of cyclin D1 was almost unchanged (Figure 5A). [Results §"Expression of cell-cycle associated genes in AG490-treated HTLV-1-infected T-cell lines and ATL cells", p1]
+AG490 inhibited the expression of Cdk4 in a dose-dependent manner but not that of Cdk6 protein (Figure 5A). [Results §"Expression of cell-cycle associated genes in AG490-treated HTLV-1-infected T-cell lines and ATL cells", p1]
+Expression of p53 protein was increased in AG490 treated MT-2 and HUT-102 cells. [Results §"Expression of cell-cycle associated genes in AG490-treated HTLV-1-infected T-cell lines and ATL cells", p1]
+p21 was induced in MT-2 and HUT-102 cells and remained undetectable in ED-40515(-) cells. [Results §"Expression of cell-cycle associated genes in AG490-treated HTLV-1-infected T-cell lines and ATL cells", p1]
+pim-1 and c-myc genes are both direct targets of Stat [23,24]. [Results §"Expression of cell-cycle associated genes in AG490-treated HTLV-1-infected T-cell lines and ATL cells", p1]
+AG490 decreased the expression of these proteins in all HTLV-1-infected T-cell lines (Figure 5A). [Results §"Expression of cell-cycle associated genes in AG490-treated HTLV-1-infected T-cell lines and ATL cells", p1]
+AG490 significantly altered the expression of XIAP and survivin, which are Stat-regulated genes [25,26], but not that of Bcl-xL protein in all tested cell lines (Figure 6A). [Results §"Expression of anti-apoptotic genes in AG490-treated HTLV-1-infected T-cell lines and ATL cells", p1]
+These results indicated that AG490-induced apoptosis of HTLV-1-infected T-cells is mediated by downregulation of c-IAP2, XIAP, survivin and Bcl-2 expression. [Results §"Expression of anti-apoptotic genes in AG490-treated HTLV-1-infected T-cell lines and ATL cells", p1]

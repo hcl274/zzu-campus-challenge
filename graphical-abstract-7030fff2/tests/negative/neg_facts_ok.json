@@ -1,0 +1,5 @@
+{
+  "facts": [
+    {"id": "F1", "text": "X 蛋白是否通过抑制 Y 激酶活性，降低 Z 细胞的增殖速率？", "locator": "material_signal.txt", "source": "material_signal.txt"}
+  ]
+}

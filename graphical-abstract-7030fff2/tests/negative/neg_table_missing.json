@@ -1,0 +1,17 @@
+{
+  "title": "负例: 数据文件缺失",
+  "layout": "flow",
+  "question": {"text": "X 蛋白是否通过抑制 Y 激酶活性，降低 Z 细胞的增殖速率？",
+               "sources": [{"quote": "X 蛋白是否通过抑制 Y 激酶活性，降低 Z 细胞的增殖速率？", "locator": "material_signal.txt"}]},
+  "method": {"text": "在体外培养的 Z 细胞系中分别敲低或过表达 X 蛋白",
+             "sources": [{"quote": "在体外培养的 Z 细胞系中分别敲低或过表达 X 蛋白", "locator": "material_signal.txt"}]},
+  "results": {"findings": [],
+              "charts": [{"id": "c1", "type": "bar", "title": "不存在的表", "unit": "%",
+                          "source_file": "no_such_file.csv",
+                          "category_column": "Group", "value_column": "Mean",
+                          "sources": [{"quote": "用 EdU 掺入法测定细胞增殖率", "locator": "material_signal.txt"}]}]},
+  "conclusion": {"text": "X 蛋白通过抑制 Y 激酶降低 Z 细胞的体外增殖",
+                 "sources": [{"quote": "X 蛋白通过抑制 Y 激酶降低 Z 细胞的体外增殖", "locator": "material_signal.txt"}]},
+  "materials": ["material_signal.txt"],
+  "notes": "负例：表格文件缺失必须报错并降级 partial，绝不杜撰数据。"
+}

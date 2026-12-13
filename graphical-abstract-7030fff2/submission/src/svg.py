@@ -172,6 +172,19 @@ def _relation_svg(rel, pos, style):
         parts.append(_tee_head(ax2, ay2, ux, uy, size, stroke))
     elif arrow == "open":
         parts.append(_open_head(ax2, ay2, ux, uy, size, stroke))
+    elif arrow == "dots":
+        # association: small filled dots at BOTH ends, no direction implied
+        parts.append(f'<circle cx="{ax1:.1f}" cy="{ay1:.1f}" r="3.2" fill="{stroke}"/>')
+        parts.append(f'<circle cx="{ax2:.1f}" cy="{ay2:.1f}" r="3.2" fill="{stroke}"/>')
+    # modification badge (P / −P / Ub ...) on a white disc at the midpoint
+    badge = spec.get("badge")
+    if badge:
+        mx, my = (ax1 + ax2) / 2.0, (ay1 + ay2) / 2.0
+        fs = float(style["small_size"])
+        parts.append(f'<circle cx="{mx:.1f}" cy="{my:.1f}" r="{fs * 0.42:.1f}" '
+                     f'fill="#ffffff" stroke="{stroke}" stroke-width="1.0"/>')
+        parts.append(_text(mx, my + fs * 0.34, badge, fs, stroke, weight="bold",
+                           anchor="middle", ident=f"rel-badge-{rel['id']}"))
     # optional label: offset perpendicular to the edge, white halo for legibility
     if rel.get("label"):
         mx, my = (ax1 + ax2) / 2, (ay1 + ay2) / 2
@@ -191,8 +204,22 @@ def _relation_svg(rel, pos, style):
 # --------------------------------------------------------------------------
 def _chart_svg(ch, x, y, w, h, style, ident=""):
     kind = (ch.get("kind") or ch.get("type") or "bar")
-    cats = [str(c) for c in (ch.get("categories") or [])]
-    series = [s for s in (ch.get("series") or []) if isinstance(s, dict)]
+    table_pts = ch.get("table_points")
+    table_mode = bool(table_pts)
+    if table_mode:
+        # table-driven: categories/values/errors come from the real data file;
+        # every bar carries its source cell (data-cell) for read-back verification
+        cats = [str(p["label"]) for p in table_pts]
+        cells = [str(p.get("cell") or f"r{i}") for i, p in enumerate(table_pts)]
+        series = [{
+            "label": ch.get("y_label") or ch.get("unit") or "value",
+            "values": [p.get("value") for p in table_pts],
+            "error": [p.get("error") for p in table_pts],
+        }]
+    else:
+        cats = [str(c) for c in (ch.get("categories") or [])]
+        cells = []
+        series = [s for s in (ch.get("series") or []) if isinstance(s, dict)]
     title = ch.get("title") or ""
     x_label = ch.get("x_label") or ch.get("xlabel") or ""
     y_label = ch.get("y_label") or ch.get("ylabel") or ""
@@ -249,12 +276,27 @@ def _chart_svg(ch, x, y, w, h, style, ident=""):
     bar_w = min(34, group_w * 0.8 / nser)
     for ci, cat in enumerate(cats):
         cx = ax_left + group_w * ci + group_w / 2
-        parts.append(_text(cx, ax_bottom + xlabel_h - 4, cat, fs, style["ink"], anchor="middle"))
+        # adaptive category label: shrink, then truncate with ellipsis, so
+        # adjacent category labels never overlap; full label kept in data attr
+        from layout import text_w as _tw
+        lbl, lbl_fs = cat, fs
+        lw = _tw(lbl, lbl_fs)
+        if lw > group_w - 8:
+            lbl_fs = max(fs * 0.62, fs * (group_w - 8) / lw)
+            lw = _tw(lbl, lbl_fs)
+            if lw > group_w - 8:
+                while lbl and _tw(lbl + "…", lbl_fs) > group_w - 8:
+                    lbl = lbl[:-1]
+                lbl = lbl + "…"
+        parts.append(_text(cx, ax_bottom + xlabel_h - 4, lbl, lbl_fs, style["ink"], anchor="middle",
+                           extra=f'data-full-label="{esc(cat)}"' if lbl != cat else ""))
         for si, s in enumerate(series):
             color = model.palette_hex(si)
             vals_s = s.get("values", [])
             v = float(vals_s[ci]) if ci < len(vals_s) and isinstance(vals_s[ci], (int, float)) else None
             bx = cx - group_w * 0.4 + (si + 0.5) * (group_w * 0.8 / nser)
+            cell_attr = f' data-cell="{esc(cells[ci])}"' if table_mode and ci < len(cells) else ""
+            chart_attr = f' data-chart="{esc(ident)}"' if table_mode else ""
             if kind == "bar" and v is not None:
                 y0 = ypos(0.0 if lo <= 0 <= hi else lo)
                 yv = ypos(v)
@@ -262,7 +304,7 @@ def _chart_svg(ch, x, y, w, h, style, ident=""):
                 hh = abs(yv - y0)
                 parts.append(_rect(bx - bar_w / 2, yy, bar_w, hh, color, style["ink"], 0.8,
                                    cls="bar", ident=f"chart-{ident}-{si}-{ci}",
-                                   extra=f'data-series="{esc(s.get("label", ""))}" data-cat="{esc(cat)}" data-value="{_fmt(v)}"'))
+                                   extra=f'data-series="{esc(s.get("label", ""))}" data-cat="{esc(cat)}" data-value="{_fmt(v)}"{cell_attr}{chart_attr}'))
                 # grayscale double-encoding: hatch overlay (transparent pattern on top)
                 parts.append(_rect(bx - bar_w / 2, yy, bar_w, hh, hatch_fill(si), "none", 0,
                                    extra='pointer-events="none"'))
@@ -271,17 +313,30 @@ def _chart_svg(ch, x, y, w, h, style, ident=""):
                     e = float(err[ci])
                     ey_top = ypos(v + e); ey_bot = ypos(v - e)
                     parts.append(_line(bx, ey_top, bx, ey_bot, style["ink"], 1.0))
+            elif kind == "bar" and v is None and table_mode:
+                # non-numeric source cell: visible N/A marker, value NOT invented
+                y0 = ypos(0.0 if lo <= 0 <= hi else lo)
+                parts.append(_text(bx, y0 - fs * 0.7, "N/A", fs * 0.8, style["muted"],
+                                   anchor="middle", ident=f"chart-{ident}-{si}-{ci}-na",
+                                   extra=f'data-cell="{esc(cells[ci])}" data-chart="{esc(ident)}"'))
             elif kind in ("line", "points") and v is not None:
-                pts = [(ax_left + group_w * j + group_w / 2, ypos(float(series[si]["values"][j])))
-                       for j in range(ncat) if j < len(series[si].get("values", []))
-                       and isinstance(series[si]["values"][j], (int, float))]
+                pts = []
+                for j in range(ncat):
+                    vj = series[si].get("values", [])
+                    if j < len(vj) and isinstance(vj[j], (int, float)):
+                        pts.append((j, ax_left + group_w * j + group_w / 2, ypos(float(vj[j]))))
                 if kind == "line" and len(pts) > 1:
-                    p = " ".join(f"{px:.1f},{py:.1f}" for px, py in pts)
+                    p = " ".join(f"{px:.1f},{py:.1f}" for _, px, py in pts)
                     dash = line_dash(si)
                     dattr = f' stroke-dasharray="{dash}"' if dash else ""
                     parts.append(f'<polyline points="{p}" fill="none" stroke="{color}" stroke-width="2.2"{dattr}/>')
-                for px, py in pts:
-                    parts.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="3.6" fill="{color}" stroke="{style["ink"]}" stroke-width="0.7"/>')
+                for j, px, py in pts:
+                    extra = ""
+                    if table_mode and j < len(cells):
+                        extra = (f' data-cell="{esc(cells[j])}" data-chart="{esc(ident)}" '
+                                 f'data-value="{_fmt(series[si]["values"][j])}"')
+                    parts.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="3.6" fill="{color}" '
+                                 f'stroke="{style["ink"]}" stroke-width="0.7"{extra}/>')
 
     # legend + unit on a clean bottom line
     lx = ax_left
@@ -354,17 +409,45 @@ def generate_svg(norm, scene, style, spec_hash="", num_flags=None):
         g = []
         g.append(_rect(m["x"], m["y"], m["w"], m["h"], "#f4f7fb", style["grid"], 1.0,
                        cls="layer-mechanism", ident="mechanism-area"))
+        # compartment bands behind entities
+        ent_by_id = {e["id"]: e for e in norm["entities"]}
+        for b in m.get("bands") or []:
+            if b["style"] == "membrane" and b.get("membrane_cy") is not None:
+                cy = b["membrane_cy"]
+                g.append(_rect(m["x"] + 8, cy - 6, m["w"] - 16, 12, "#f6e7b4", "none", 0,
+                               ident=f"band-membrane-{b['id']}", extra='pointer-events="none"'))
+                g.append(_line(m["x"] + 8, cy - 6, m["x"] + m["w"] - 8, cy - 6, "#c9a544", 1.6,
+                              ident=f"membrane-top-{b['id']}"))
+                g.append(_line(m["x"] + 8, cy + 6, m["x"] + m["w"] - 8, cy + 6, "#c9a544", 1.6,
+                              ident=f"membrane-bottom-{b['id']}"))
+                g.append(_text(m["x"] + 16, cy - 12, b["label"], float(style["small_size"]),
+                               style["muted"], ident=f"band-label-{b['id']}",
+                               extra=f'data-compartment="{esc(b["id"] or "")}"'))
+            elif b.get("label"):
+                g.append(_rect(m["x"] + 8, b["y0"], m["w"] - 16, b["y1"] - b["y0"],
+                               "none", style["grid"], 1.0, rx=10,
+                               ident=f"band-{b['id']}",
+                               extra=f'stroke-dasharray="4 4" data-compartment="{esc(b["id"] or "")}" '
+                                     f'pointer-events="none"'))
+                g.append(_text(m["x"] + 16, b["y0"] + 20, b["label"], float(style["small_size"]),
+                               style["muted"], ident=f"band-label-{b['id']}"))
         pos = m["nodes"]
         for rel in m["edges"]:
             g.append(_relation_svg(rel, pos, style))
         for eid, (x, y, w, h) in pos.items():
-            label = next((e["label"] for e in norm["entities"] if e["id"] == eid), eid)
-            g.append(_rect(x, y, w, h, style["panel_fill"], ink, 1.2, rx=6,
+            ent = ent_by_id.get(eid) or {}
+            role = ent.get("role") or ""
+            comp = ent.get("compartment") or ""
+            italic = role in model.ITALIC_ROLES
+            rx = 12 if role in model.MEMBRANE_ROLES else 6
+            g.append(_rect(x, y, w, h, style["panel_fill"], ink, 1.2, rx=rx,
                            cls="entity", ident=f"ent-{eid}",
-                           extra=f'data-entity-id="{esc(eid)}"'))
+                           extra=f'data-entity-id="{esc(eid)}" data-role="{esc(role)}" '
+                                 f'data-compartment="{esc(comp)}"'))
+            it = 'font-style="italic" ' if italic else ""
             g.append(_text(x + w / 2, y + h / 2 + float(style["body_size"]) * 0.35,
-                           label, float(style["body_size"]), ink, anchor="middle",
-                           ident=f"ent-label-{eid}"))
+                           ent.get("label", eid), float(style["body_size"]), ink, anchor="middle",
+                           ident=f"ent-label-{eid}", extra=it))
         parts.append(_group("layer-mechanism", g))
 
     # center charts (for the 'center' template)
@@ -406,11 +489,17 @@ def generate_svg(norm, scene, style, spec_hash="", num_flags=None):
     # footer: legend of relation kinds + scale/size note + number audit
     f = scene["footer"]
     foot = []
-    foot.append(_text(f["x"], f["y"] + 12, "箭头: 实线箭头=有证据的因果/时序, T=抑制, 虚线=相关/关联(非因果), 空心=调控方向未明",
+    from layout import text_w as _lw
+    legend_full = ("箭头: 实线=激活/因果, T=抑制, 虚线=易位/转录(非直接因果)或关联, "
+                   "空心=方向未明, 圆点=无向关联, P/Ub 徽标=磷酸化/泛素化")
+    legend_short = "实线=激活/因果, T=抑制, 虚线=易位/转录/关联, 空心=方向未明"
+    avail = f["w"] - 430  # leave room for the right-side canvas note
+    legend = legend_full if _lw(legend_full, float(style["caption_size"])) <= avail else legend_short
+    foot.append(_text(f["x"], f["y"] + 12, legend,
                       float(style["caption_size"]), style["muted"], cls="layer-footer"))
     if num_flags:
         joined = ", ".join(str(x) for x in num_flags[:6])
-        foot.append(_text(f["x"], f["y"] + 28,
+        foot.append(_text(f["x"], f["y"] + 12 + float(style["caption_size"]) * 1.3,
                           f"⚠ 数字未逐字回证: {joined}（请核对原文后补证或删除）",
                           float(style["caption_size"]), style["accent"], cls="layer-footer"))
     foot.append(_text(f["x"] + f["w"], f["y"] + 12,

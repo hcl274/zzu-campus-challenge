@@ -1,37 +1,111 @@
 {
   "title": "X 蛋白通过抑制 Y 激酶降低 Z 细胞增殖",
   "layout": "flow",
-  "canvas": {"width": 1600, "height": 900, "dpi": 300},
+  "canvas": {
+    "width": 1600,
+    "height": 900,
+    "dpi": 300
+  },
   "question": {
     "heading": "研究问题",
     "text": "X 蛋白是否通过抑制 Y 激酶活性，降低 Z 细胞的增殖速率？",
-    "sources": [{"quote": "研究问题：X 蛋白是否通过抑制 Y 激酶活性，降低 Z 细胞的增殖速率？", "locator": "material_signal.txt 研究问题段"}]
+    "sources": [
+      {
+        "quote": "研究问题：X 蛋白是否通过抑制 Y 激酶活性，降低 Z 细胞的增殖速率？",
+        "locator": "material_signal.txt 研究问题段"
+      }
+    ]
   },
   "method": {
     "heading": "方法",
     "steps": [
-      {"label": "Z 细胞系敲低/过表达 X 蛋白", "sources": [{"quote": "分别敲低或过表达 X 蛋白", "locator": "material_signal.txt 方法段"}]},
-      {"label": "EdU 掺入法测增殖率", "sources": [{"quote": "用 EdU 掺入法测定细胞增殖率", "locator": "material_signal.txt 方法段"}]}
+      {
+        "label": "Z 细胞系敲低/过表达 X 蛋白",
+        "sources": [
+          {
+            "quote": "分别敲低或过表达 X 蛋白",
+            "locator": "material_signal.txt 方法段"
+          }
+        ]
+      },
+      {
+        "label": "EdU 掺入法测增殖率",
+        "sources": [
+          {
+            "quote": "用 EdU 掺入法测定细胞增殖率",
+            "locator": "material_signal.txt 方法段"
+          }
+        ]
+      }
     ],
-    "sources": [{"quote": "在体外培养的 Z 细胞系中分别敲低或过表达 X 蛋白", "locator": "material_signal.txt 方法段"}]
+    "sources": [
+      {
+        "quote": "在体外培养的 Z 细胞系中分别敲低或过表达 X 蛋白",
+        "locator": "material_signal.txt 方法段"
+      }
+    ]
   },
   "results": {
     "heading": "核心结果",
     "findings": [
-      {"label": "X过表达组增殖率", "value": "18", "unit": "%", "baseline": "对照组 42%", "sources": [{"quote": "增殖率由 42% 降至 18%", "locator": "material_signal.txt 核心结果段"}]},
-      {"label": "Y 激酶磷酸化下降", "value": "55", "unit": "%", "baseline": "对照组磷酸化水平", "sources": [{"quote": "Y 激酶磷酸化水平下降 55%", "locator": "material_signal.txt 核心结果段"}]}
+      {
+        "label": "X过表达组增殖率",
+        "value": "18",
+        "unit": "%",
+        "baseline": "对照组 42%",
+        "sources": [
+          {
+            "quote": "增殖率由 42% 降至 18%",
+            "locator": "material_signal.txt 核心结果段"
+          }
+        ]
+      },
+      {
+        "label": "Y 激酶磷酸化下降",
+        "value": "55",
+        "unit": "%",
+        "baseline": "对照组磷酸化水平",
+        "sources": [
+          {
+            "quote": "Y 激酶磷酸化水平下降 55%",
+            "locator": "material_signal.txt 核心结果段"
+          }
+        ]
+      }
     ],
-    "sources": [{"quote": "增殖率由 42% 降至 18%（P < 0.01，n = 6）", "locator": "material_signal.txt 核心结果段"}]
+    "sources": [
+      {
+        "quote": "增殖率由 42% 降至 18%（P < 0.01，n = 6）",
+        "locator": "material_signal.txt 核心结果段"
+      }
+    ]
   },
   "conclusion": {
     "heading": "结论",
     "text": "X 蛋白通过抑制 Y 激酶降低 Z 细胞的体外增殖。",
     "qualification": "仅在体外 Z 细胞系验证，尚未在体内动物模型重复。",
-    "sources": [{"quote": "本材料中不存在的伪造引文XYZ 用于验证负例拦截", "locator": "material_signal.txt （故意错误来源）"}]
+    "sources": [
+      {
+        "quote": "本材料中不存在的伪造引文XYZ 用于验证负例拦截",
+        "locator": "material_signal.txt （故意错误来源）"
+      }
+    ]
   },
   "entities": [
-    {"id": "X", "label": "X 蛋白", "role": "蛋白", "sources": [{"quote": "X 蛋白", "locator": "material_signal.txt 标题"}]}
+    {
+      "id": "X",
+      "label": "X 蛋白",
+      "role": "protein",
+      "sources": [
+        {
+          "quote": "X 蛋白",
+          "locator": "material_signal.txt 标题"
+        }
+      ]
+    }
   ],
   "relations": [],
-  "materials": ["material_signal.txt"]
+  "materials": [
+    "material_signal.txt"
+  ]
 }
