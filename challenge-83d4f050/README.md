@@ -15,6 +15,8 @@ challenge-83d4f050/
 │       ├── extract.py   # 抽取归一化 + 方向/矛盾/反馈环检测
 │       ├── layout.py    # 区室感知布局（compartments/flow/hierarchy/concept）
 │       ├── svg.py       # 可编辑 SVG 生成 + 多端型 marker + 图例 + 保源编辑
+│       ├── drawio.py    # draw.io/mxGraph 第二可编辑格式发射器（双源同 layout）
+│       ├── icons.py     # 12 个通用生物学图标原语 + 双层膜带（纯标准库）
 │       ├── validate.py  # 生物语义 / 图面质量 / 图例一致性检查
 │       ├── export.py    # SVG→PNG/PDF 渲染（回退链 + 校验）
 │       └── runner.py    # 编排入口（含 --selfcheck）
@@ -53,4 +55,4 @@ playground submit --challenge-id challenge-83d4f050 \
 ```
 
 > 约束：提交包 ≤ 50 个 UTF-8 文本文件、单文件 ≤ 500 KB、总计 ≤ 2 MB、无符号链接。
-> 当前提交包 9 个文件、约 100 KB，满足要求。
+> 当前提交包 11 个文件、约 198 KB，满足要求。
