@@ -148,6 +148,67 @@ def _check_contract(case, result_dir):
     # only assert the contract was parsed into a non-empty name list.
 
 
+def _naive_spec(paper):
+    """A naive 'no-skill baseline': paste paragraphs into slides, no evidence.
+
+    This is a *synthetic proxy* for the platform's no-skill baseline agent (which
+    the platform runs itself). It is deterministic and case-independent — it does
+    NOT read or reproduce any platform whiteboard.
+    """
+    import re as _re
+    slides = []
+    for p in paper.get("pages", []):
+        text = (p.get("text") or "").strip()
+        paras = [x.strip() for x in _re.split(r"\n\n|\n", text) if x.strip()]
+        for para in paras[:3]:
+            words = para.split()
+            slides.append({"n": len(slides) + 1, "role": "content",
+                           "title": " ".join(words[:8]),
+                           "bullets": [para], "notes": {"spoken": para}})
+    return {"meta": {"mode": "replace", "max_slides": 99}, "slides": slides}
+
+
+def _ab_fixture(d):
+    """A numbered paper + a correct skill spec for the naive-vs-skill A/B."""
+    paper = {
+        "meta": {"title": "Synthetic AB paper"},
+        "pages": [
+            {"page": 1, "text": ("Osmotic stress raises permeability by 40% (p=0.003) "
+                                "in n=12 paired cells. Heat stress has no effect (p=0.41).")},
+            {"page": 2, "text": "Methods: propidium iodide uptake measured per condition."},
+        ],
+        "figures": [{"label": "Fig. 1"}, {"label": "Fig. 2"}],
+        "tables": [{"label": "Table 1"}],
+    }
+    _write(d / "ab_paper.json", paper)
+    skill_spec = {
+        "meta": {"mode": "replace", "max_slides": 4},
+        "slides": [
+            {"n": 1, "role": "title", "title": "Osmotic stress raises permeability 40%",
+             "evidence": [{"id": "a1", "source": {"page": 1, "quote": "Osmotic stress raises permeability by 40%"}}]},
+            {"n": 2, "role": "content", "title": "Paired design separates stressors",
+             "bullets": ["Osmotic stress raises permeability by 40% (p=0.003)",
+                         "Heat stress has no effect (p=0.41)"],
+             "evidence": [{"id": "a2", "source": {"page": 1, "quote": "Osmotic stress raises permeability by 40% (p=0.003)"}},
+                          {"id": "a3", "source": {"page": 1, "quote": "Heat stress has no effect (p=0.41)"}}]},
+        ],
+    }
+    _write(d / "ab_skill_spec.json", skill_spec)
+    return paper, skill_spec
+
+
+def _run_ab(d):
+    paper, skill_spec = _ab_fixture(d)
+    naive = _naive_spec(paper)
+    _write(d / "ab_naive_spec.json", naive)
+    ver_naive = _run_verify(d / "ab_paper.json", d / "ab_naive_spec.json",
+                            d / "verify_ab_naive.json")
+    ver_skill = _run_verify(d / "ab_paper.json", d / "ab_skill_spec.json",
+                            d / "verify_ab_skill.json")
+    return (ver_naive.get("issue_count", 0), ver_skill.get("issue_count", 0),
+            ver_naive.get("issue_types", []), ver_skill.get("issue_types", []))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="work/gain_report.json")
@@ -191,8 +252,12 @@ def main():
     clean_issues += _check_slide_limit(clean_spec)
     false_positives = [i for i in clean_issues if i.get("type") not in ("notes_copy_body",)]
 
+    # ---- naive-baseline vs skill A/B on the same fixture ----
+    n_def, s_def, n_types, s_types = _run_ab(d)
+    ab_improved = s_def <= n_def
+
     report = {
-        "schema_version": "gain-evidence/v1",
+        "schema_version": "gain-evidence/v2",
         "baseline_interceptions": 0,          # a no-skill baseline has no detectors
         "skill_interceptions": caught,
         "total_defects": len(DEFECTS),
@@ -200,12 +265,24 @@ def main():
         "interception_detail": interception,
         "clean_fixture_issue_count": len(clean_issues),
         "clean_fixture_false_positives": len(false_positives),
-        "notes": ("Case-independent synthetic A/B: the baseline (no skill) fires 0 "
-                  "detectors; the skill fires {caught}/{n}. Never claims platform scores."),
+        "naive_baseline_ab": {
+            "naive_defects": n_def,
+            "skill_defects": s_def,
+            "improved": ab_improved,
+            "naive_issue_types": n_types,
+            "skill_issue_types": s_types,
+            "method": "same synthetic paper; naive=paragraph-paste, skill=evidence-bound spec; "
+                      "same verify_evidence detectors score both",
+            "honesty": "synthetic proxy for the platform's no-skill baseline; NOT a platform whiteboard score",
+        },
+        "notes": ("Case-independent synthetic self-test: (a) 8 planted defects — "
+                  "baseline 0 vs skill K/N; (b) naive-baseline A/B on the same fixture. "
+                  "Never claims platform scores."),
     }
     write_json(report, args.out)
     print(f"skill_interceptions={caught}/{len(DEFECTS)} "
-          f"clean_false_positives={len(false_positives)}")
+          f"clean_false_positives={len(false_positives)} "
+          f"naive_vs_skill={n_def}vs{s_def} improved={ab_improved}")
     for x in interception:
         print(f"  [{'CAUGHT' if x['caught'] else 'MISSED'}] {x['defect']} -> {x['detector']}")
     for fp in false_positives[:5]:

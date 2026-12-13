@@ -86,6 +86,9 @@ def set_run_font(run, latin=None, east_asian=None):
 
     python-pptx's ``run.font.name`` writes ``a:latin`` only; East-Asian text needs
     ``a:ea``, otherwise PowerPoint/LibreOffice substitute fonts and layout drifts.
+    Also tags the run ``lang="zh-CN"`` so CJK line-breaking kinsoku rules apply
+    (otherwise PowerPoint wraps CJK by Latin rules and a lone "。" or "、" can land
+    at a line head).
     """
     from pptx.oxml.ns import qn
 
@@ -98,7 +101,19 @@ def set_run_font(run, latin=None, east_asian=None):
             ea = rPr.makeelement(qn("a:ea"), {})
             rPr.append(ea)
         ea.set("typeface", east_asian)
+        if has_cjk(east_asian) or "CJK" in (east_asian or "") or "Noto" in (east_asian or ""):
+            lang = rPr.find(qn("a:lang"))
+            if lang is None:
+                lang = rPr.makeelement(qn("a:lang"), {})
+                rPr.insert(0, lang)
+            lang.set("lang", "zh-CN")
     return run
+
+
+def strip_trailing_punct(text):
+    """Strip trailing full stops / ellipses that otherwise wrap to their own line."""
+    import re
+    return re.sub(r"[。．.…，,、;；:：]\s*$", "", str(text).rstrip())
 
 
 def set_para_font(paragraph, latin=None, east_asian=None, size=None, bold=None, color=None):

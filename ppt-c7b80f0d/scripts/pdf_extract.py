@@ -158,6 +158,19 @@ def _pymupdf_extract(pdf_path, assets_dir, dpi):
                     item["asset"] = str(out_path)
                 except Exception:
                     item["asset"] = None
+        # fallback: no croppable bitmap -> render the caption's whole page so the
+        # slide can still show an (explicitly labeled) evidence image instead of
+        # silently dropping the figure.
+        if not item.get("asset") and assets_dir and 0 <= pno < doc.page_count:
+            try:
+                out_name = re.sub(r"[^A-Za-z0-9]+", "_", item["label"]).strip("_")
+                pix = doc[pno].get_pixmap(dpi=120)
+                out_path = Path(assets_dir) / f"{out_name}_page.png"
+                pix.save(str(out_path))
+                item["asset"] = str(out_path)
+                item["asset_fallback"] = "whole_page_render"
+            except Exception:
+                pass
 
     # ---- sections ----
     sections = _build_sections(page_texts)
@@ -167,6 +180,14 @@ def _pymupdf_extract(pdf_path, assets_dir, dpi):
 
     # ---- title / authors / abstract ----
     head = _head_meta(page_texts, meta)
+
+    # ---- scanned / no-text-layer detection ----
+    warnings = []
+    total_chars = sum(len(re.sub(r"\s+", "", p.get("text", ""))) for p in page_texts)
+    avg = total_chars / max(1, len(page_texts))
+    if avg < 40 or total_chars < 300:
+        warnings.append("scanned_or_no_text_layer")
+    scanned = bool(warnings)
 
     doc.close()
     return {
@@ -178,7 +199,9 @@ def _pymupdf_extract(pdf_path, assets_dir, dpi):
         "equations": equations,
         "references": refs,
         "pages": page_texts,
-        "warnings": [],
+        "warnings": warnings,
+        "needs_ocr": scanned,
+        "text_chars": total_chars,
     }
 
 
@@ -268,11 +291,19 @@ def _pdftotext_fallback(pdf_path, assets_dir, dpi):
     except Exception as e:
         return {"error": "no_parser", "detail": str(e)}
     pages = [{"page": i + 1, "text": chunk} for i, chunk in enumerate(txt.split("\f"))]
+    total_chars = sum(len(re.sub(r"\s+", "", p["text"])) for p in pages)
+    avg = total_chars / max(1, len(pages))
+    warnings = ["fallback pdftotext: figures/tables/sections not localized"]
+    scanned = avg < 40 or total_chars < 300
+    if scanned:
+        warnings.append("scanned_or_no_text_layer")
     return {
         "source": {"path": str(pdf_path), "filename": Path(pdf_path).name, "pages": len(pages)},
         "meta": {}, "sections": [], "figures": [], "tables": [], "equations": [],
         "references": [], "pages": pages,
-        "warnings": ["fallback pdftotext: figures/tables/sections not localized"],
+        "warnings": warnings,
+        "needs_ocr": scanned,
+        "text_chars": total_chars,
     }
 
 

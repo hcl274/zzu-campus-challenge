@@ -36,19 +36,34 @@ def _run(cmd, timeout=300):
 
 
 def _render_pdf(pptx, out_dir, renderer):
+    """Render PPTX -> PDF. Prefers WPS CLI (better CJK fidelity), then LibreOffice.
+
+    Returns (pdf_path, error, backend).
+    """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    if renderer == "soffice":
+    pdf = out_dir / (Path(pptx).stem + ".pdf")
+
+    # WPS CLI (kwpsconvert ppt2pdf <in> <outdir>) — present in some eval containers.
+    wps = shutil.which("kwpsconvert") or shutil.which("kwps") or shutil.which("wps")
+    if wps and renderer in ("auto", "soffice", "wps"):
+        try:
+            r = _run([wps, "ppt2pdf", str(pptx), str(out_dir)], timeout=300)
+            if r.returncode == 0 and pdf.exists():
+                return pdf, None, "wps"
+        except Exception:
+            pass
+
+    if renderer in ("auto", "soffice"):
         exe = shutil.which("soffice") or shutil.which("libreoffice")
         if not exe:
-            return None, "no soffice/libreoffice on PATH"
+            return None, "no soffice/libreoffice/wps on PATH", None
         r = _run([exe, "--headless", "--convert-to", "pdf",
                   "--outdir", str(out_dir), str(pptx)])
-        pdf = out_dir / (Path(pptx).stem + ".pdf")
         if r.returncode != 0 or not pdf.exists():
-            return None, (r.stderr or r.stdout or "soffice failed")[:400]
-        return pdf, None
-    return None, f"unknown renderer {renderer}"
+            return None, (r.stderr or r.stdout or "soffice failed")[:400], "soffice"
+        return pdf, None, "soffice"
+    return None, f"unknown renderer {renderer}", None
 
 
 def _render_pngs(pdf, out_dir):
@@ -107,14 +122,27 @@ def _check_pptx_structure(pptx, spec):
     try:
         prs = Presentation(str(pptx))
         n = len(prs.slides._sldIdLst)
-        expected = len(spec.get("slides", [])) if spec else None
+        spec_slides = spec.get("slides", []) if spec else []
+        expected = len(spec_slides)
         if expected is not None and n != expected:
             issues.append({"page": 0, "type": "slide_count",
                            "detail": f"{n} slides vs spec {expected}"})
         for i, slide in enumerate(prs.slides):
-            if spec:
-                s = spec["slides"][i] if i < expected else None
-                if s and s.get("title"):
+            if not spec_slides:
+                break
+            slide_text = " ".join(sh.text_frame.text for sh in slide.shapes
+                                  if sh.has_text_frame)
+            # match spec slide by title first (robust to mode=edit reorder), then position
+            s = None
+            for s_cand in spec_slides:
+                t = s_cand.get("title", "")
+                if t and _squash(t[:30]) in _squash(slide_text):
+                    s = s_cand
+                    break
+            if s is None:
+                s = spec_slides[i] if i < len(spec_slides) else None
+            if s is not None:
+                if s.get("title"):
                     title = s["title"]
                     found = any(
                         sh.has_text_frame and title[:30] in sh.text_frame.text
@@ -125,15 +153,14 @@ def _check_pptx_structure(pptx, spec):
                                        "detail": title[:60]})
                 # gate K: the delivered deck must contain the planned body, not
                 # an empty slide that passed planning. Spot-check the first bullet.
-                if s and s.get("bullets"):
-                    slide_text = _squash(" ".join(
-                        sh.text_frame.text for sh in slide.shapes if sh.has_text_frame))
+                if s.get("bullets"):
+                    slide_text_sq = _squash(slide_text)
                     first = s["bullets"][0]
                     probe = first.get("text", first) if isinstance(first, dict) else str(first)
-                    if len(probe) >= 6 and _squash(probe[:18]) not in slide_text:
+                    if len(probe) >= 6 and _squash(probe[:18]) not in slide_text_sq:
                         issues.append({"page": i + 1, "type": "bullet_missing",
                                        "detail": probe[:50]})
-                if s and s.get("notes"):
+                if s.get("notes"):
                     spoken = ""
                     nd = s.get("notes")
                     if isinstance(nd, dict):
@@ -148,8 +175,6 @@ def _check_pptx_structure(pptx, spec):
                         issues.append({"page": i + 1, "type": "no_notes_slide"})
                     # notes isolation: spoken script must live in notesSlide, never on the slide
                     if spoken and len(spoken) >= 20:
-                        slide_text = "".join(sh.text_frame.text for sh in slide.shapes
-                                             if sh.has_text_frame)
                         norm = lambda t: "".join(t.split()).lower()
                         if norm(spoken[:40]) in norm(slide_text):
                             issues.append({"page": i + 1, "type": "notes_leaked",
@@ -313,7 +338,7 @@ def main():
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    pdf, render_err = _render_pdf(args.pptx, out_dir, args.renderer)
+    pdf, render_err, backend = _render_pdf(args.pptx, out_dir, args.renderer)
     previews = []
     issues = []
     rendered = pdf is not None
@@ -332,18 +357,42 @@ def main():
     report = {
         "status": "ok" if rendered else "render_failed",
         "rendered": rendered,
+        "render_backend": backend,
         "pdf": str(pdf) if pdf else None,
         "previews": previews,
         "preview_count": len(previews),
         "issues": issues,
         "issue_count": len(issues),
+        "versions": _versions(),
+        "template": args.template or None,
     }
     write_json(report, out_dir / "qa_report.json")
-    print(f"rendered={rendered} previews={len(previews)} issues={len(issues)}")
+    print(f"rendered={rendered} backend={backend} previews={len(previews)} issues={len(issues)}")
     for it in issues:
         print(f"  [{it['type']}] p{it['page']}: {it['detail'][:120]}")
 
     return 0 if rendered else 1
+
+
+def _versions():
+    """Record tool/library versions for the render_and_version_log."""
+    out = {}
+    for exe in ("soffice", "libreoffice", "kwpsconvert", "pdftotext", "pdftoppm"):
+        p = shutil.which(exe)
+        if p:
+            r = _run([p, "--version"], timeout=30)
+            out[exe] = (r.stdout or r.stderr or "").strip().splitlines()[0][:80]
+    try:
+        import pptx
+        out["python_pptx"] = getattr(pptx, "__version__", "unknown")
+    except Exception:
+        out["python_pptx"] = "missing"
+    try:
+        import pymupdf
+        out["pymupdf"] = getattr(pymupdf, "__version__", "unknown")
+    except Exception:
+        out["pymupdf"] = "missing"
+    return out
 
 
 if __name__ == "__main__":

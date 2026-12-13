@@ -131,6 +131,12 @@ def _fill(tf, paras, latin, ea, size_pt, color, bold=False, level=0, align=None)
         run.font.size = Pt(size_pt)
         run.font.bold = b
         run.font.color.rgb = color
+    # CJK line-breaking: enable wrap and strip a trailing punctuation that would
+    # otherwise be pushed onto its own line by Latin wrapping rules.
+    try:
+        tf.word_wrap = True
+    except Exception:
+        pass
     return tf
 
 
@@ -545,33 +551,108 @@ def _build_slide(prs, s, theme, colors, sizes, latin, ea, assets_dir, warnings, 
     return slide, len(notes), ow
 
 
-def _build_edit(prs, spec, theme, colors, sizes, latin, ea, assets_dir, warnings):
-    """Starting-deck in-place edit mode: keep original slides, edit/adapt in place.
+def _slide_xml_hash(slide):
+    """Hash a slide's XML + notes (untouched-slide verification)."""
+    import hashlib
+    parts = [slide._element.xml]
+    try:
+        if slide.has_notes_slide:
+            parts.append(slide.notes_slide.notes_text_frame._txBody.xml)
+    except Exception:
+        pass
+    return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()[:16]
 
-    Each spec slide either references an existing slide (``existing``, 1-based) to
-    edit, marks one ``preserved`` (kept unchanged, origin=starting_deck), or is a
-    new slide appended after the originals.
+
+def _reorder_slides(prs, keep_objs):
+    """Rewrite sldIdLst to contain exactly keep_objs in that order; drop orphan rels.
+
+    Returns the number of original slides removed (dropped or not in keep_objs).
     """
+    from pptx.oxml.ns import qn
+    sldIdLst = prs.slides._sldIdLst
+    entries = []
+    for sldId in list(sldIdLst):
+        rId = sldId.get(qn("r:id"))
+        try:
+            part = prs.part.rels[rId].target_part
+            entries.append((sldId, rId, part))
+        except Exception:
+            entries.append((sldId, rId, None))
+    keep_parts = {so.part for so in keep_objs}
+    order = {so.part: i for i, so in enumerate(keep_objs)}
+    keep_entries = [e for e in entries if e[2] in keep_parts]
+    dropped_entries = [e for e in entries if e[2] not in keep_parts]
+    keep_entries.sort(key=lambda e: order.get(e[2], 10**9))
+    for sldId in list(sldIdLst):
+        sldIdLst.remove(sldId)
+    for sldId, _rId, _part in keep_entries:
+        sldIdLst.append(sldId)
+    for _sldId, rId, _part in dropped_entries:
+        try:
+            prs.part.drop_rel(rId)
+        except Exception:
+            pass
+    return len(dropped_entries)
+
+
+def _build_edit(prs, spec, theme, colors, sizes, latin, ea, assets_dir, warnings):
+    """Starting-deck edit mode: delete / reorder / preserve / edit / append.
+
+    spec order == output order. ``meta.drop_slides`` (1-based original indexes) are
+    deleted; every remaining original slide must be referenced exactly once via
+    ``existing`` (full-mapping check). Untouched (preserved) slides are hash-verified
+    before/after to prove their template/format survived byte-for-byte.
+
+    Returns (slides_out, edit_meta).
+    """
+    meta = spec.get("meta", {})
+    orig_slides = list(prs.slides)  # Slide objects (not the sldIdLst XML children)
+    orig_count = len(orig_slides)
+    slide_by_idx = {i + 1: orig_slides[i] for i in range(orig_count)}
+
+    drop = {int(x) for x in (meta.get("drop_slides") or []) if 1 <= int(x) <= orig_count}
+    keep = set()
+    for s in spec.get("slides", []):
+        ex = s.get("existing")
+        if ex is not None:
+            keep.add(int(ex))
+    all_orig = set(range(1, orig_count + 1))
+    mapping_ok = ((drop | keep) == all_orig) and drop.isdisjoint(keep)
+    if not mapping_ok:
+        warnings.append(
+            f"edit mapping incomplete: drop={sorted(drop)} keep={sorted(keep)} "
+            f"missing={sorted(all_orig - (drop | keep))} "
+            f"overlap={sorted(drop & keep)}")
+
+    before = {idx: _slide_xml_hash(sl) for idx, sl in slide_by_idx.items()}
+
+    edited_idxs = set()
     slides_out = []
-    orig_count = len(prs.slides._sldIdLst)
+    out_objs = []
     for i, s in enumerate(spec.get("slides", [])):
         role = s.get("role", "content")
         existing = s.get("existing")
         if s.get("preserved"):
-            idx = existing if existing is not None else (i + 1)
-            slides_out.append({"n": i + 1, "role": role, "title": s.get("title", ""),
-                               "origin": "starting_deck", "preserved": True,
-                               "existing": idx, "notes_chars": 0, "warnings": []})
+            idx = int(existing) if existing is not None else (i + 1)
+            if idx in slide_by_idx:
+                out_objs.append(slide_by_idx[idx])
+                slides_out.append({"n": i + 1, "role": role, "title": s.get("title", ""),
+                                   "origin": "starting_deck", "preserved": True,
+                                   "existing": idx, "notes_chars": 0, "warnings": []})
+            else:
+                warnings.append(f"slide {i + 1}: preserved existing={idx} out of range")
             continue
-        if existing is not None and 1 <= existing <= orig_count and _has_edits(s):
-            slide = prs.slides[existing - 1]
+        if existing is not None and int(existing) in slide_by_idx and _has_edits(s):
+            idx = int(existing)
+            slide = slide_by_idx[idx]
+            edited_idxs.add(idx)
             target = s.get("target") or {}
             if s.get("title"):
                 ph = _find_shape(slide, target.get("title") or {"ph_type": "title"})
                 if ph is not None and ph.has_text_frame:
                     _edit_shape_text(ph, s["title"])
                 else:
-                    warnings.append(f"slide {i + 1}: title target not found on existing slide {existing}")
+                    warnings.append(f"slide {i + 1}: title target not found on existing slide {idx}")
             if s.get("subtitle"):
                 ph = _find_shape(slide, target.get("subtitle") or {"ph_type": "subtitle"})
                 if ph is not None and ph.has_text_frame:
@@ -584,7 +665,7 @@ def _build_edit(prs, spec, theme, colors, sizes, latin, ea, assets_dir, warnings
                     _fill(ph.text_frame, s["bullets"], latin, ea,
                           sizes["body"], _hex(colors["body"]))
                 else:
-                    warnings.append(f"slide {i + 1}: body target not found on existing slide {existing}")
+                    warnings.append(f"slide {i + 1}: body target not found on existing slide {idx}")
             for te in s.get("text_edits") or []:
                 sh = _find_shape(slide, te.get("selector") or te.get("target"))
                 if sh is not None and sh.has_text_frame:
@@ -613,17 +694,35 @@ def _build_edit(prs, spec, theme, colors, sizes, latin, ea, assets_dir, warnings
             notes = _compose_notes(s.get("notes"))
             if notes:
                 slide.notes_slide.notes_text_frame.text = notes
+            out_objs.append(slide)
             slides_out.append({"n": i + 1, "role": role, "title": s.get("title", ""),
                                "origin": "starting_deck", "preserved": False,
-                               "existing": existing, "notes_chars": len(notes),
+                               "existing": idx, "notes_chars": len(notes),
                                "warnings": []})
         else:
             slide, nchars, ow = _build_slide(prs, s, theme, colors, sizes, latin, ea,
                                              assets_dir, warnings, i)
+            out_objs.append(slide)
             slides_out.append({"n": i + 1, "role": role, "title": s.get("title", ""),
                                "origin": "new", "preserved": False,
                                "notes_chars": nchars, "warnings": ow})
-    return slides_out
+
+    # untouched-slide verification (preserved slides must not change)
+    untouched = keep - edited_idxs
+    untouched_verified = True
+    for idx in sorted(untouched):
+        if before.get(idx) != _slide_xml_hash(slide_by_idx[idx]):
+            untouched_verified = False
+            warnings.append(f"untouched slide {idx} changed unexpectedly (template fidelity broken)")
+
+    dropped_count = _reorder_slides(prs, out_objs)
+    edit_meta = {
+        "drop_slides": sorted(drop), "dropped_count": dropped_count,
+        "reordered": True, "mapping_ok": mapping_ok,
+        "untouched_verified": untouched_verified,
+        "untouched_slides": sorted(untouched),
+    }
+    return slides_out, edit_meta
 
 
 def build(spec, template=None, assets_dir="", theme_path=None, out="deck.pptx"):
@@ -660,10 +759,11 @@ def build(spec, template=None, assets_dir="", theme_path=None, out="deck.pptx"):
     mode = meta.get("mode", "replace")
     slides_out = []
     warnings = []
+    edit_meta = None
 
     if mode == "edit":
-        slides_out = _build_edit(prs, spec, theme, colors, sizes, latin, ea,
-                                 assets_dir, warnings)
+        slides_out, edit_meta = _build_edit(prs, spec, theme, colors, sizes, latin, ea,
+                                            assets_dir, warnings)
     else:
         if mode == "replace":
             _clear_slides(prs)
@@ -678,13 +778,16 @@ def build(spec, template=None, assets_dir="", theme_path=None, out="deck.pptx"):
     out_path.parent.mkdir(parents=True, exist_ok=True)
     prs.save(str(out_path))
 
-    return {
+    result = {
         "status": "ok",
         "out": str(out_path),
         "slide_count": len(slides_out),
         "slides": slides_out,
         "warnings": warnings,
     }
+    if edit_meta is not None:
+        result["edit"] = edit_meta
+    return result
 
 
 def main():

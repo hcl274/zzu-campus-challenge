@@ -3,44 +3,132 @@
   "title": "deck_spec",
   "description": "页级演示规划：由叙事规划（agent 推理）产出，供 build_pptx.py 确定性生成可编辑 PPTX。",
   "type": "object",
-  "required": ["meta", "slides"],
+  "required": [
+    "meta",
+    "slides"
+  ],
   "properties": {
     "meta": {
       "type": "object",
       "properties": {
-        "paper_title": {"type": "string"},
-        "audience": {"type": "string"},
-        "duration_min": {"type": "number"},
-        "max_slides": {"type": "integer"},
-        "template": {"type": "string"},
-        "mode": {"enum": ["replace", "append", "edit"], "description": "replace=清空重建；append=保留原页追加；edit=起始 deck 原位编辑"},
-        "change_log": {"type": "array", "items": {"type": "string"}}
+        "paper_title": {
+          "type": "string"
+        },
+        "audience": {
+          "type": "string"
+        },
+        "duration_min": {
+          "type": "number"
+        },
+        "max_slides": {
+          "type": "integer"
+        },
+        "template": {
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "replace",
+            "append",
+            "edit"
+          ],
+          "description": "replace=清空重建；append=保留原页追加；edit=起始 deck 原位编辑"
+        },
+        "drop_slides": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "mode=edit：要删除的起始 deck 原始页号（1-based）；与 keep 页并集须覆盖全部原始页"
+        },
+        "change_log": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       }
     },
     "narrative": {
       "type": "object",
       "properties": {
-        "arc": {"type": "string", "description": "问题-方法-证据-贡献-限制 等论证弧线"},
-        "outline": {"type": "array", "items": {"type": "string"}}
+        "arc": {
+          "type": "string",
+          "description": "问题-方法-证据-贡献-限制 等论证弧线"
+        },
+        "outline": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       }
     },
     "slides": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["role", "title"],
+        "required": [
+          "role",
+          "title"
+        ],
         "properties": {
-          "n": {"type": "integer"},
-          "role": {"enum": ["title", "section", "content", "two_column", "figure", "table", "closing", "blank"]},
-          "title": {"type": "string", "description": "结论式标题，强度不超过原文证据"},
-          "claim": {"type": "string", "description": "本页唯一主主张"},
-          "subtitle": {"type": "string"},
+          "n": {
+            "type": "integer"
+          },
+          "role": {
+            "enum": [
+              "title",
+              "section",
+              "content",
+              "two_column",
+              "figure",
+              "table",
+              "closing",
+              "blank"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "description": "结论式标题，强度不超过原文证据"
+          },
+          "claim": {
+            "type": "string",
+            "description": "本页唯一主主张"
+          },
+          "subtitle": {
+            "type": "string"
+          },
           "bullets": {
             "type": "array",
             "items": {
               "oneOf": [
-                {"type": "string"},
-                {"type": "object", "properties": {"text": {"type": "string"}, "level": {"type": "integer"}, "bold": {"type": "boolean"}}}
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "level": {
+                      "type": "integer"
+                    },
+                    "bold": {
+                      "type": "boolean"
+                    },
+                    "attribution": {
+                      "enum": [
+                        "this_paper",
+                        "prior_work",
+                        "shared_background",
+                        "limitation"
+                      ],
+                      "description": "数字/结论归属：本文结果 / 前人工作 / 共享背景 / 局限性"
+                    }
+                  }
+                }
               ]
             }
           },
@@ -49,29 +137,88 @@
             "items": {
               "type": "object",
               "properties": {
-                "ref": {"type": "string", "description": "论文图/表编号，如 Fig. 3"},
-                "label": {"type": "string"},
-                "file": {"type": "string", "description": "assets 目录中的图片路径"},
-                "caption": {"type": "string"}
+                "ref": {
+                  "type": "string",
+                  "description": "论文图/表编号，如 Fig. 3"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "file": {
+                  "type": "string",
+                  "description": "assets 目录中的图片路径"
+                },
+                "caption": {
+                  "type": "string"
+                },
+                "visual_kind": {
+                  "enum": [
+                    "empirical_data",
+                    "schematic_diagram",
+                    "architecture_workflow",
+                    "equation_image",
+                    "table_image"
+                  ],
+                  "description": "图件性质，示意图不得当实验数据"
+                },
+                "attribution": {
+                  "enum": [
+                    "this_paper",
+                    "prior_work"
+                  ],
+                  "description": "图件来源：本文 / 前人工作"
+                }
               }
             }
           },
           "table": {
             "type": "object",
             "properties": {
-              "headers": {"type": "array", "items": {"type": "string"}},
-              "rows": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
-              "source": {"type": "string"}
+              "headers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "source": {
+                "type": "string"
+              }
             }
           },
-          "layout": {"type": "string", "description": "期望模板版式名；未命中则按 role 回退"},
-          "existing": {"type": "integer", "description": "mode=edit：要原位编辑的起始 deck 原始页（1-based）"},
-          "preserved": {"type": "boolean", "description": "mode=edit：保留原始页不变，origin=starting_deck"},
+          "layout": {
+            "type": "string",
+            "description": "期望模板版式名；未命中则按 role 回退"
+          },
+          "existing": {
+            "type": "integer",
+            "description": "mode=edit：要原位编辑的起始 deck 原始页（1-based）"
+          },
+          "preserved": {
+            "type": "boolean",
+            "description": "mode=edit：保留原始页不变，origin=starting_deck"
+          },
           "target": {
             "type": "object",
             "description": "mode=edit：角色→定位器映射（占位符 idx/类型 或 形状名）",
             "properties": {
-              "title": {"type": "object"}, "subtitle": {"type": "object"}, "body": {"type": "object"}
+              "title": {
+                "type": "object"
+              },
+              "subtitle": {
+                "type": "object"
+              },
+              "body": {
+                "type": "object"
+              }
             }
           },
           "text_edits": {
@@ -80,9 +227,16 @@
             "items": {
               "type": "object",
               "properties": {
-                "selector": {"type": "object", "description": "ph_idx/ph_type/shape_name"},
-                "target": {"type": "object"},
-                "text": {"type": "string"}
+                "selector": {
+                  "type": "object",
+                  "description": "ph_idx/ph_type/shape_name"
+                },
+                "target": {
+                  "type": "object"
+                },
+                "text": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -92,8 +246,21 @@
             "items": {
               "type": "object",
               "properties": {
-                "selector": {"type": "object"}, "target": {"type": "object"},
-                "row": {"type": "integer"}, "col": {"type": "integer"}, "text": {"type": "string"}
+                "selector": {
+                  "type": "object"
+                },
+                "target": {
+                  "type": "object"
+                },
+                "row": {
+                  "type": "integer"
+                },
+                "col": {
+                  "type": "integer"
+                },
+                "text": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -102,21 +269,86 @@
             "items": {
               "type": "object",
               "properties": {
-                "id": {"type": "string"},
-                "claim": {"type": "string"},
-                "strength": {"type": "string", "description": "stated / correlational / causal / review / hypothetical"},
-                "confidence": {"enum": ["high", "medium", "low"]},
+                "id": {
+                  "type": "string"
+                },
+                "claim": {
+                  "type": "string"
+                },
+                "strength": {
+                  "type": "string",
+                  "description": "stated / correlational / causal / review / hypothetical"
+                },
+                "confidence": {
+                  "enum": [
+                    "high",
+                    "medium",
+                    "low"
+                  ]
+                },
                 "source": {
                   "type": "object",
                   "properties": {
-                    "page": {"type": ["integer", "null"]},
-                    "section": {"type": ["string", "null"]},
-                    "figure": {"type": ["string", "null"]},
-                    "table": {"type": ["string", "null"]},
-                    "equation": {"type": ["string", "null"]},
-                    "quote": {"type": "string"},
-                    "anchor": {"type": "string", "description": "块锚点，如 p05-b012"}
+                    "page": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "section": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "figure": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "table": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "equation": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "quote": {
+                      "type": "string"
+                    },
+                    "anchor": {
+                      "type": "string",
+                      "description": "块锚点，如 p05-b012"
+                    }
                   }
+                },
+                "attribution": {
+                  "enum": [
+                    "this_paper",
+                    "prior_work",
+                    "shared_background",
+                    "limitation"
+                  ],
+                  "description": "证据归属：本文结果 / 前人工作 / 共享背景 / 局限性"
+                },
+                "evidence_type": {
+                  "enum": [
+                    "empirical_data",
+                    "schematic_diagram",
+                    "table",
+                    "equation",
+                    "text_claim",
+                    "limitation",
+                    "prior_work",
+                    "metadata"
+                  ],
+                  "description": "证据类型"
                 }
               }
             }
@@ -124,14 +356,32 @@
           "notes": {
             "type": "object",
             "properties": {
-              "spoken": {"type": "string"},
-              "transition": {"type": "string"},
-              "qna": {"type": "array", "items": {"type": "string"}},
-              "backup_evidence": {"type": "array", "items": {"type": "string"}}
+              "spoken": {
+                "type": "string"
+              },
+              "transition": {
+                "type": "string"
+              },
+              "qna": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "backup_evidence": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
             }
           },
-          "duration_sec": {"type": "number"},
-          "uncertainty": {"type": "string"}
+          "duration_sec": {
+            "type": "number"
+          },
+          "uncertainty": {
+            "type": "string"
+          }
         }
       }
     }

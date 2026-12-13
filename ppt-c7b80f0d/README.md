@@ -13,14 +13,15 @@ SKILL.md              Skill 本体（agent 遵循的流程与质量规则）
 SUBMISSION.md         好任务 / 好作品 / 好效果
 GITHUB_URL.txt        GitHub 公开作品链接（评审 +5 分用）
 scripts/
-  pdf_extract.py      论文 PDF -> 结构化 paper.json + 图件裁切 + 块锚点
-  build_pptx.py       deck_spec.json + 模板 -> 可编辑 deck.pptx（含备注、mode=edit）
-  render_qa.py        LibreOffice 渲染 PDF/PNG + 越界/丢字/字体/模板 fit_audit/gate K
-  verify_evidence.py  七道证据硬门（引文/数字/悬空引用/无证据/密度/示意/讲稿复制）
-  assemble_result.py  产出 result.json + evidence_map.json
-  gain_check.py       增益自证 A/B（8 类缺陷基线 0 vs Skill 8/8）
+  pdf_extract.py      论文 PDF -> 结构化 paper.json + 图件裁切 + 块锚点 + 扫描件检测
+  inspect_deck.py     起始 deck 逐页速览（mode=edit 前先看清每页内容）
+  build_pptx.py       deck_spec.json + 模板 -> 可编辑 deck.pptx（含 mode=edit 删页/重排）
+  render_qa.py        WPS/LibreOffice 渲染 PDF/PNG + 越界/丢字/字体/模板 fit_audit/gate K
+  verify_evidence.py  十道证据硬门（引文/数字+单位/悬空引用/无证据/密度/示意/讲稿复制/前人归属/强度膨胀/页数）
+  assemble_result.py  产出自包含 result.json + evidence_map.json + content_map.json
+  gain_check.py       增益自证（8 类缺陷拦截 + naive 基线 A/B）
   pptx_minimal.py     无 python-pptx 时的标准库 OOXML 兜底
-  common.py           公共工具（CJK 字体、文本估算、JSON、路径）
+  common.py           公共工具（CJK 字体 + 断行禁则、文本估算、JSON、路径）
 schema/
   deck_spec.schema.json
   paper_extract.schema.json
