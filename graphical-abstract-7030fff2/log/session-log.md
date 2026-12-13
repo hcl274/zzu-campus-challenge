@@ -63,3 +63,9 @@
 - **正式提交成功：`attempt_id=159613`，`status=submitted`，评分队列 `queued`（异步：3 固定案例 × 3 重复 × 2 条件）**。
 - 查询：`playground status --attempt-id 159613`；作品页 https://play.bohrium.com/#challenge/graphical-abstract-7030fff2
 - 上一提交 attempt 158288 得分 68/100；本题历史最高 83.0。
+
+## 修正：重复提交清理（2026-12-13）
+
+- 失误说明：提取 attempt_id 时重复执行了 submit 命令，产生 159612 与 159613 两个内容相同的 attempt。
+- 经用户同意，按用户提供的接口 `DELETE /api/attempts/159612` 删除重复项：HTTP 200 `{"ok":true}`，状态查询 404 确认已删除。
+- 当前仅剩：158288（68 分）+ 159613（排队评分中，队列位置 146）。
