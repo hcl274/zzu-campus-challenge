@@ -98,3 +98,13 @@
 - **验证**：5 合成 + 6 真实 + 3 对抗 + 9 新负例全绿；自检与单测通过；4 个迭代内缺陷已修（裸 path 边 postcondition、自闭合形变、changed_ids 口径、无 layer 外部 SVG 结构操作）。
 - **提交包**：新增 2 个模块（review.py/chartverify.py），共 15 个文本文件；确认无 __pycache__、无符号链接后再推 GitHub。
 - **未提交评测**（按本轮要求）：等待额度核查（topic 207）与用户指令；本次仅推送 GitHub。
+
+## 迭代 6 正式提交（attempt 160008）（2026-12-13 13:07:12 UTC）
+
+- **提交材料**：仅 `submission/`（SKILL.md + src/ 15 模块 + GITHUB_URL.txt），15 个 UTF-8 文本文件、263 479 B；无二进制成品、无符号链接、无 .pyc/__pycache__；包内敏感信息扫描无命中。
+- **题面核对**：无 SUBMISSION.md 要求（仅 `/app/submission/SKILL.md` + 文本资源）；GITHUB_URL.txt 规则（第一行链接、第二行提交目录内相对路径）已遵守，链接指向 `challenge-98e5a474` 目录，GitHub API 匿名确认仓库 public、raw SKILL.md 与本地 sha256 一致（2fc047d2…）。
+- **官方预检**：`playground task preflight` 为 Paper2Task 出题格式（要求 environment/instruction.md/task.toml），不适用于 Skill 提交；正确入口 `playground submit --dry-run` 通过——bundle 869 479 B、sha256 3455cb58…，bundle 内 outputs/=results/ 含全部 15 文件，skills/manifest.json 记录 SKILL.md sha256 与逐文件清单。
+- **轨迹**：`log/submission-trace.jsonl` 41+2 事件，`playground trace validate` valid。
+- **资格核对**：挑战 status=open、roundEndAt=null、conditions=null；159481 已 scored、159480 撤销彻底；本迭代提交一次（160008）。
+- **结果**：attempt_id=160008，status=submitted/queued，2026-12-13T13:07:12Z；查询命令 `playground status --attempt-id 160008`（或 `playground attempt list`）。
+- **日志位置**：`log/session-log.md`（本条目）、`log/submission-trace.jsonl`（平台轨迹）、`RESEARCH.md`§9、`SKILL-DETAILS.md` 迭代 6、`/tmp/submit-final.log` 与 `/tmp/dryrun.log`（沙箱临时代理，可能随会话回收）。
