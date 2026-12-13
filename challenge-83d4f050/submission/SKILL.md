@@ -3,11 +3,16 @@ name: bio-mechanism-pathway
 description: >
   Build or edit a biological mechanism / signalling / metabolic pathway figure
   from the case materials only. Extracts entities (gene, protein, complex,
-  molecule, cell, compartment, process) and mechanism relations (activation,
-  inhibition, binding, modification, translocation, conversion) each backed by
-  a verbatim source quote and locator, lays them out with correct compartments
-  and arrow semantics, and delivers a layered, editable SVG with real PNG/PDF
-  previews, a legend that is provably consistent with the figure, an
+  molecule, cell, receptor, compartment, process) and mechanism relations
+  (activation, inhibition, binding, modification, translocation, conversion)
+  each backed by a verbatim source quote and locator, machine-audits every
+  arrow direction against its own quote (passive voice, loss-of-function and
+  upstream/downstream phrasing included, Chinese and English), lays entities
+  out in canonically ordered compartments with membrane-role receptors
+  straddling the bilayer, and delivers a layered editable SVG with real
+  PNG/PDF previews plus a draw.io/mxGraph second source, a provable
+  edit-and-re-export round-trip, PTM badges, evidence-tier dashes, a
+  four-language legend that is provably consistent with the figure, an
   element-to-source map, semantic checks, and a contract-complete result.json.
   Trigger whenever the task asks to draw, revise, or export a biological
   mechanism, pathway, signalling cascade, or metabolic route from real paper,
@@ -82,6 +87,9 @@ Entity taxonomy (category drives glyph + color + legend):
 | `protein_complex` / `complex` | blue rounded rect, **double border** | multi-subunit assembly |
 | `molecule` / `metabolite` / `small_molecule` | orange **ellipse** | ligand, metabolite, second messenger |
 | `rna` | green rounded rect, italic | transcript |
+| `receptor` | green node with a receptor glyph, **sits on the membrane band** | cell-surface receptor |
+| `ion_channel` | green node with a channel glyph, on the membrane band | channel / pore |
+| `transporter` | green node with a channel glyph, on the membrane band | transporter / carrier |
 | `cell` / `cell_type` | purple rounded rect | whole cell or cell type |
 | `process` / `biological_process` | gray **dashed** rounded rect | a named biological process |
 | `phenotype` | gray **hexagon** | observable outcome / phenotype |
@@ -97,9 +105,14 @@ Rules:
 - **Complex vs member**: a family (e.g. "TNFR1/2") or a complex is one
   `protein_complex` entity, not one box per member, unless the source draws the
   members separately.
-- `compartment` — the compartment id from the material's spatial statement
-  (extracellular / membrane / cytosol / nucleus / organelle / tissue). Leave
-  `null` if the source does not state a location; do **not** guess.
+- `compartment` — the compartment id from the material's spatial statement.
+  Canonical order (used when no explicit `order` is given): extracellular →
+  membrane → cytosol → endosome → er → golgi → mitochondria → nucleus → other.
+  Leave `null` if the source does not state a location; do **not** guess.
+- **Membrane-role entities** (`receptor`, `ion_channel`, `transporter`) must be
+  assigned to a compartment whose `style.shape` is `"membrane"` (the bilayer
+  band); otherwise the gate `receptor_off_membrane` fires. They are drawn
+  straddling the band with a gap in the bilayer at their position.
 - `identifiers` — UniProt/HGNC/GeneID/CHEBI when the source gives them.
 - `sources` — at least one locator + quote. A missing source is a real defect.
 
@@ -121,24 +134,64 @@ Relation grammar (type → meaning → arrow):
 | `activates` / `stimulates` | positive regulation A→B | filled arrow →, solid |
 | `inhibits` / `represses` | negative regulation A→B | tee bar ⊣, solid |
 | `regulates` | sign **not stated** | open arrow →, solid |
+| `transcriptionally_regulates` | transcriptional control A→B | filled arrow →, dashed |
+| `translates` | mRNA→protein synthesis | filled arrow →, dashed |
 | `binds` / `interacts` | physical binding (undirected) | no head —, solid |
 | `associates` | proposed / correlation only | no head —, dotted |
-| `modifies` / `phosphorylates` / `ubiquitinates` … | covalent modification A→B | circle ○→, solid |
+| `modifies` | unspecified covalent modification A→B | circle ○→, solid |
+| `phosphorylates` / `dephosphorylates` / `ubiquitinates` / `polyubiquitinates` / `acetylates` / `methylates` / `sumoylates` / `hydroxylates` | the named covalent modification A→B | circle ○→, solid |
+| `cleaves` | proteolytic cleavage A→B | filled arrow →, solid |
+| `degrades` | promotes degradation of B | tee bar ⊣, dashed |
 | `translocates` / `transports` | movement / transport A→B | open arrow →, solid |
+| `secretes` | secretion of B | open arrow →, dashed |
+| `recruits` | A recruits B to a site/complex | open arrow →, dashed |
 | `catalyzes` / `converts` | enzymatic conversion A→B | filled arrow →, **dashed** |
 | `produces` | generates / synthesizes A→B | filled arrow →, solid |
 | `precedes` | temporal order A→B | filled arrow →, dashed |
 | `part_of` / `contains` | containment (usually nested) | arrow →, solid |
+
+Modification relations draw a **PTM badge** on the target node: `+P`
+(phosphorylates), `-P` (dephosphorylates), `Ub` / `Ub(n)` (ubiquitinates /
+polyubiquitinates), `Ac`, `Me`, `SUMO`, `OH`, `Cut` (cleaves), `Deg`
+(degrades), `Tx` (transcriptionally_regulates), `Tl` (translates).
+
+Confidence tiers (set `confidence` on each relation; `high` is the default):
+
+| confidence | rendering |
+|---|---|
+| `high` | solid line |
+| `medium` | short-dash line (6 3) |
+| `low` | dotted line (3 3) |
+| `putative` / `unknown` | dotted **grey** line; documented in the legend's evidence tier |
 
 Direction rules (the highest-frequency failure mode — check every arrow twice):
 - "A activates B" ⇒ `source=A, target=B, type=activates` (arrow A→B).
 - "B is activated by A" ⇒ still `source=A, target=B`.
 - "A inhibits B" ⇒ `type=inhibits`, the tee bar sits at **B**'s end.
 - "A is phosphorylated by B" ⇒ `source=B, target=A, type=phosphorylates`.
+- "B acts downstream of A" ⇒ `source=A, target=B`.
+- "A is required/necessary/essential for B" ⇒ `source=A, target=B`.
+- "Loss/knockdown/deletion of A reduces B" ⇒ A **promotes** B (double
+  negative) ⇒ `source=A, target=B, type=activates`.
 - If the source does not state a direction or sign, use `associates` /
   `regulates` and set `uncertainty: "direction/sign not stated in source"` —
   **never** guess activation vs inhibition.
 - Contradictory or missing evidence is recorded, never silently resolved.
+
+### Quote quality (drives the direction audit)
+
+Every directed relation must carry a quote that **names both endpoints** (or
+their unambiguous short forms) **and** the regulating verb, e.g.
+`"IFN-γ activates the IFNGR1/2 receptor"` rather than `"this activates the
+receptor"`. The runner re-reads each quote and re-derives the direction
+(machine audit, English + Chinese); when the quote contradicts the declared
+arrow the relation is **corrected** and a `direction_corrected` warning
+documents the original claim, and when the quote cannot establish the
+direction the edge renders **grey dashed with "?"** and
+`direction_unverified` fires. Prefer short quotes copied verbatim from the
+material; the canonical example material sentence should ideally contain both
+endpoint names, and you may join two verbatim spans with `...` if the source
+writes them apart.
 
 ### Step D — Write the spec and generate
 
@@ -177,27 +230,39 @@ python3 /skills/weekly-skill/src/runner.py \
   --spec /app/work/spec.json --work /app/work --out /app/output
 ```
 
-This writes `diagram.svg`, `diagram.png`, `diagram.pdf`, and `result.json`.
-Read `result.json`; if `status` is `partial` or `failed`, fix the issues in
-`checks.issues` and re-run (the pipeline is idempotent).
+This writes `diagram.svg`, `diagram.png`, `diagram.pdf`, `diagram.drawio`
+(draw.io / mxGraph second source with true source→target connections),
+`editability_proof.json` (a copy is relabeled, re-exported and pixel-checked
+to prove the SVG stays editable), and `result.json`. Read `result.json`; if
+`status` is `partial` or `failed`, fix the issues in `checks.issues` and
+re-run (the pipeline is idempotent and deterministic — the same spec
+re-renders byte-identically).
 
 ### Step E — Verify the result (always)
 
 Open `diagram.svg` (or read it) and check that every entity, arrow direction,
 sign, compartment, number, and unit matches the source. Then open `result.json`
-and confirm `files.svg/png/pdf` exist, `exports.*.valid == true`, and
-`checks.summary.errors == 0`. Fix anything that fires or justify it in the
-result.
+and confirm `files.svg/png/pdf/drawio` exist, `exports.*.valid == true`,
+`checks.summary.errors == 0`, and every entry in `checks.direction_audit` is
+`verified` (any `corrected` entry means the declared arrow disagreed with its
+own quote — fix the spec and re-run; any `unverified`/`no_quote` edge is drawn
+grey with "?" — supply an endpoint-naming quote or an explicit uncertainty).
+Fix anything that fires or justify it in the result.
 
 ## 3. Editable SVG rules (enforced by the toolkit)
 
 - Text is real `<text>`/`<tspan>` (selectable); never rasterize labels.
 - Layers: `layer-compartments`, `layer-edges`, `layer-nodes`, `layer-legend`.
 - Every node: `<g id="node-<id>" data-entity-id=... data-category=... data-sources=...>`.
-- Every edge: `<g id="edge-<id>" data-relation-id=... data-type=... data-sources=...>`.
+- Every edge: `<g id="edge-<id>" data-relation-id=... data-type=... data-direction=... data-audit=... data-sources=...>`.
 - Edges are routed straight when clear, or as a quadratic curve **around**
-  any non-endpoint node they would otherwise cross (feedback/back edges).
-- Gene/rna labels are italic; protein labels upright; complexes double-bordered.
+  any non-endpoint node they would otherwise cross (feedback/back edges);
+  parallel relations between the same pair fan out so none overlaps.
+- Gene/rna labels are italic; protein labels upright; complexes double-bordered;
+  membrane compartments draw a bilayer band with a **gap** where each
+  receptor/channel/transporter node straddles it.
+- Node label text colour is chosen to keep ≥ 4.5:1 (WCAG AA) contrast on the
+  node fill.
 - Never embed a base64 `<image>` to fake editability — that fails validation.
 
 ## 4. Local edits with source preservation
@@ -227,6 +292,15 @@ recorded in `result.json.changelog` and the change set in `result.json.diff`.
   `error`. When material text is available, each verbatim `quote` is normalized
   (lowercase, letters/digits/CJK/Greek only) and checked as a substring of the
   material; a paraphrase that does not occur verbatim fires `quote_not_found`.
+  Quotes may join two verbatim spans with `...`/`…` (ellipsis fragments are
+  matched in order), and Greek letters are additionally matched via their Latin
+  transliteration (NF-κB == NF-kB).
+- **Direction audit**: every directed relation's arrow is re-derived from its
+  own quote (passive voice, upstream/downstream, required-for, loss-of-function
+  polarity, Chinese 被/位于下游/缺失 double negatives); mismatches are
+  corrected with a `direction_corrected` warning, unresolvable ones render
+  grey dashed + "?" and fire `direction_unverified`. See Step C for the quote
+  quality rules that keep this green.
 - **Number traceability**: every numeric `attrs` value is canonicalized
   (handles e-notation, `×10^n`, superscripts, thousands separators, and skips
   names like `IL-10`) and must occur in the material; otherwise
@@ -267,9 +341,17 @@ The runner performs, and `result.json.exports` records:
   out-of-canvas, missing source, missing unit, dangling relation, unknown
   category, unknown relation type, compartment reference errors, legend/color
   mismatch, contradictory (opposite-sign) edges, **edge routed through a
-  non-endpoint entity**, crossing edges, and the source/number gates above.
-- **Reproducibility**: `result.json.verification` records `spec_sha256` and
-  `svg_sha256`; the same spec re-renders byte-identically (no timestamps).
+  non-endpoint entity**, crossing edges, **membrane-role entity outside a
+  membrane compartment** (`receptor_off_membrane`), **label contrast below
+  WCAG AA 4.5:1** (`wcag_low_contrast`), direction-audit warnings, and the
+  source/number gates above.
+- **Legend**: built from the figure itself (no hand-written legend can
+  diverge), covers every used entity category, relation type, PTM badge,
+  evidence tier and the unknown-direction mark, and is captioned in four
+  languages (图例 / Legend / Leyenda / Légende).
+- **Reproducibility**: `result.json.verification` records `spec_sha256`,
+  `svg_sha256` and a `layout_fingerprint`; the same spec re-renders
+  byte-identically (no timestamps).
 - **Contract echo**: `result.json.output_contract` echoes every field of
   `case.json.output_contract` (parsing dict / list / `required` / `properties`
   shapes) and lists any field left unfilled in `unfilled_output_contract`.
@@ -326,7 +408,7 @@ Illustrative `result.json` excerpt (not real scores):
 
 ```json
 {"case_id": "case-1", "status": "success", "workorder": "biological_mechanism_pathway",
- "files": {"svg": "diagram.svg", "png": "diagram.png", "pdf": "diagram.pdf"},
+ "files": {"svg": "diagram.svg", "png": "diagram.png", "pdf": "diagram.pdf", "drawio": "diagram.drawio"},
  "checks": {"summary": {"errors": 0, "warnings": 0, "info": 0}},
  "exports": {"svg": {"valid": true}, "png": {"valid": true}, "pdf": {"valid": true}}}
 ```
