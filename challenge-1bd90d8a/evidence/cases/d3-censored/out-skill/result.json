@@ -1,6 +1,6 @@
 {
   "editable_source": "figure.svg — editable <text>, layered <g>, data-* source binding",
-  "exports": "figure.png (300 dpi) + figure.pdf (font-embedded vector)",
+  "exports": "figure.png (300 dpi) + figure.pdf (vector, font-embedded) + figure.pptx (editable slide: native table + SVG part)",
   "provenance_and_changes": "mapping.csv (element -> row/column) + checks.json",
   "case_id": "EVID-3",
   "compliance_checks": "checks.json",
@@ -20,21 +20,23 @@
     "editable_source": "figure.svg",
     "exports": [
       "figure.png",
-      "figure.pdf"
+      "figure.pdf",
+      "figure.pptx"
     ],
     "preview": "figure.png"
   },
   "outputs": {
     "svg": "figure.svg",
     "png": "figure.png",
-    "pdf": "figure.pdf"
+    "pdf": "figure.pdf",
+    "pptx": "figure.pptx"
   },
   "summary": {
     "chart_type": "bar",
     "series": 1,
-    "elements": 4,
-    "checks": 21,
-    "checks_pass": 21,
+    "elements": 8,
+    "checks": 27,
+    "checks_pass": 27,
     "checks_fail": 0,
     "checks_warn": 0,
     "checks_unverified": 0,
@@ -59,11 +61,13 @@
       {
         "class": "spatial",
         "label": "空间关系",
-        "pass": 2,
+        "pass": 4,
         "fail": 0,
         "warn": 0,
         "unverified": 0,
         "items": [
+          "mark_x_position_matches",
+          "data_within_axes",
           "category_order_preserved",
           "label_overlap_heuristic"
         ]
@@ -71,7 +75,7 @@
       {
         "class": "encoding",
         "label": "数据编码",
-        "pass": 9,
+        "pass": 10,
         "fail": 0,
         "warn": 0,
         "unverified": 0,
@@ -81,6 +85,7 @@
           "error_bars_match_source",
           "bar_geometry_reconstructs_value",
           "point_geometry_reconstructs_value",
+          "box_geometry_reconstructs_stats",
           "axis_baseline_zero",
           "null_and_negative_handled",
           "values_complete",
@@ -90,11 +95,13 @@
       {
         "class": "labels",
         "label": "图例标注",
-        "pass": 4,
+        "pass": 6,
         "fail": 0,
         "warn": 0,
         "unverified": 0,
         "items": [
+          "label_glyphs_renderable",
+          "n_annotation_matches_source",
           "axis_unit_present",
           "legend_series_correspond",
           "significance_source_valid",
@@ -116,12 +123,13 @@
       {
         "class": "export",
         "label": "导出格式",
-        "pass": 3,
+        "pass": 4,
         "fail": 0,
         "warn": 0,
         "unverified": 0,
         "items": [
           "exports_complete",
+          "pptx_valid_and_editable",
           "pdf_font_embedded",
           "png_dpi_and_nonblank"
         ]
@@ -147,7 +155,7 @@
   ],
   "mapping": {
     "file": "mapping.csv",
-    "records": 4
+    "records": 8
   },
   "verification": [
     {
@@ -207,6 +215,51 @@
       "evidence": null,
       "class": "encoding",
       "severity": "hard"
+    },
+    {
+      "check": "mark_x_position_matches",
+      "result": "pass",
+      "note": "no numeric-x point/scatter marks — check satisfied vacuously",
+      "evidence": null,
+      "class": "spatial",
+      "severity": "hard"
+    },
+    {
+      "check": "box_geometry_reconstructs_stats",
+      "result": "pass",
+      "note": "no box marks on this chart type — check satisfied vacuously",
+      "evidence": null,
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
+      "check": "label_glyphs_renderable",
+      "result": "pass",
+      "note": "all rendered labels resolve to real glyphs under the configured font chain (no missing-glyph charges)",
+      "evidence": null,
+      "class": "labels",
+      "severity": "hard"
+    },
+    {
+      "check": "data_within_axes",
+      "result": "pass",
+      "note": "all data marks lie within the axes limits",
+      "evidence": {
+        "clipped": [],
+        "explicit_limits": false
+      },
+      "class": "spatial",
+      "severity": "soft"
+    },
+    {
+      "check": "n_annotation_matches_source",
+      "result": "pass",
+      "note": "4 n annotations, 0 disagree with the source n column",
+      "evidence": {
+        "mismatches": []
+      },
+      "class": "labels",
+      "severity": "soft"
     },
     {
       "check": "axis_unit_present",
@@ -328,6 +381,30 @@
       "severity": "hard"
     },
     {
+      "check": "pptx_valid_and_editable",
+      "result": "pass",
+      "note": "pptx package valid=True, slide text present=True (11 parts)",
+      "evidence": {
+        "valid": true,
+        "has_slide_text": true,
+        "parts": [
+          "[Content_Types].xml",
+          "_rels/.rels",
+          "ppt/_rels/presentation.xml.rels",
+          "ppt/media/image1.png",
+          "ppt/media/image2.svg",
+          "ppt/presentation.xml",
+          "ppt/slideLayouts/slideLayout1.xml",
+          "ppt/slideMasters/_rels/slideMaster1.xml.rels",
+          "ppt/slideMasters/slideMaster1.xml",
+          "ppt/slides/_rels/slide1.xml.rels",
+          "ppt/slides/slide1.xml"
+        ]
+      },
+      "class": "export",
+      "severity": "soft"
+    },
+    {
       "check": "svg_no_raster",
       "result": "pass",
       "note": "delivered SVG contains no embedded raster <image>",
@@ -364,12 +441,12 @@
     {
       "check": "glyph_coverage",
       "result": "pass",
-      "note": "0 characters not covered by the resolved font",
+      "note": "0 characters not covered by any family in the font chain",
       "evidence": {
         "missing": []
       },
       "class": "entity",
-      "severity": "hard"
+      "severity": "soft"
     },
     {
       "check": "statistics_reported",
@@ -448,6 +525,74 @@
       "source_column": "Conc (ng/mL)",
       "source_column_letter": "B",
       "source_quote": ""
+    },
+    {
+      "mark_id": "n-0",
+      "role": "n_label",
+      "series": null,
+      "category": "Ctrl",
+      "value": 6.0,
+      "error": null,
+      "error_lo": null,
+      "error_type": null,
+      "source_file": null,
+      "source_sha256": null,
+      "source_sheet": null,
+      "source_row": 0,
+      "source_column": "n",
+      "source_column_letter": null,
+      "source_quote": ""
+    },
+    {
+      "mark_id": "n-1",
+      "role": "n_label",
+      "series": null,
+      "category": "A",
+      "value": 6.0,
+      "error": null,
+      "error_lo": null,
+      "error_type": null,
+      "source_file": null,
+      "source_sha256": null,
+      "source_sheet": null,
+      "source_row": 1,
+      "source_column": "n",
+      "source_column_letter": null,
+      "source_quote": ""
+    },
+    {
+      "mark_id": "n-2",
+      "role": "n_label",
+      "series": null,
+      "category": "B",
+      "value": 6.0,
+      "error": null,
+      "error_lo": null,
+      "error_type": null,
+      "source_file": null,
+      "source_sha256": null,
+      "source_sheet": null,
+      "source_row": 2,
+      "source_column": "n",
+      "source_column_letter": null,
+      "source_quote": ""
+    },
+    {
+      "mark_id": "n-3",
+      "role": "n_label",
+      "series": null,
+      "category": "C",
+      "value": 6.0,
+      "error": null,
+      "error_lo": null,
+      "error_type": null,
+      "source_file": null,
+      "source_sha256": null,
+      "source_sheet": null,
+      "source_row": 3,
+      "source_column": "n",
+      "source_column_letter": null,
+      "source_quote": ""
     }
   ],
   "change_log": [
@@ -458,7 +603,7 @@
     "1 source cell(s) isolated (not drawn) with explicit reason recorded in mapping.csv role=skipped: bar-0-2(value missing or non-numeric (isolated, not drawn))"
   ],
   "statistics": null,
-  "caption": "bar of Conc in ng/mL. Conc (n=3; error bars show SD). Verification: 21 pass, 0 warn, 0 fail.\nStatistics: source is summary format (mean ± error); significance statements are quoted from the source text, no statistical test is invented from aggregates.",
+  "caption": "bar of Conc in ng/mL. Conc (n=3; error bars show SD). Verification: 27 pass, 0 warn, 0 fail.\nStatistics: source is summary format (mean ± error); significance statements are quoted from the source text, no statistical test is invented from aggregates.",
   "axes": {
     "xlim": [
       -0.5548000000000001,
@@ -468,6 +613,7 @@
       0.006724222854801053,
       41.64049973449077
     ],
+    "xscale": "linear",
     "axes_rect": [
       35.194988281250005,
       26.299999999999994,
@@ -477,6 +623,9 @@
     "xlabel": "Group",
     "ylabel": "Conc (ng/mL)",
     "yscale": "log",
+    "limits_y": null,
+    "limits_x": null,
+    "glyph_warnings": [],
     "categories": [
       "Ctrl",
       "A",
@@ -490,15 +639,15 @@
     "dpi": 300.0
   },
   "environment": {
-    "generator": "figskill 1.2.0",
+    "generator": "figskill 1.3.0",
     "fontset": {
       "families": [
         "DejaVu Sans",
-        "Noto Sans CJK JP"
+        "Droid Sans Fallback"
       ],
       "latin": "DejaVu Sans",
-      "cjk": "Noto Sans CJK JP",
-      "cjk_file": "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+      "cjk": "Droid Sans Fallback",
+      "cjk_file": "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
       "serif": "DejaVu Serif",
       "mono": "DejaVu Sans Mono",
       "warnings": []

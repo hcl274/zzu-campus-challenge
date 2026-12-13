@@ -1,7 +1,7 @@
 {
   "all_pass": true,
   "counts": {
-    "pass": 21,
+    "pass": 27,
     "fail": 0,
     "warn": 0,
     "unverified": 0
@@ -64,6 +64,51 @@
       "evidence": null,
       "class": "encoding",
       "severity": "hard"
+    },
+    {
+      "check": "mark_x_position_matches",
+      "result": "pass",
+      "note": "no numeric-x point/scatter marks — check satisfied vacuously",
+      "evidence": null,
+      "class": "spatial",
+      "severity": "hard"
+    },
+    {
+      "check": "box_geometry_reconstructs_stats",
+      "result": "pass",
+      "note": "no box marks on this chart type — check satisfied vacuously",
+      "evidence": null,
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
+      "check": "label_glyphs_renderable",
+      "result": "pass",
+      "note": "all rendered labels resolve to real glyphs under the configured font chain (no missing-glyph charges)",
+      "evidence": null,
+      "class": "labels",
+      "severity": "hard"
+    },
+    {
+      "check": "data_within_axes",
+      "result": "pass",
+      "note": "all data marks lie within the axes limits",
+      "evidence": {
+        "clipped": [],
+        "explicit_limits": false
+      },
+      "class": "spatial",
+      "severity": "soft"
+    },
+    {
+      "check": "n_annotation_matches_source",
+      "result": "pass",
+      "note": "5 n annotations, 0 disagree with the source n column",
+      "evidence": {
+        "mismatches": []
+      },
+      "class": "labels",
+      "severity": "soft"
     },
     {
       "check": "axis_unit_present",
@@ -189,6 +234,30 @@
       "severity": "hard"
     },
     {
+      "check": "pptx_valid_and_editable",
+      "result": "pass",
+      "note": "pptx package valid=True, slide text present=True (11 parts)",
+      "evidence": {
+        "valid": true,
+        "has_slide_text": true,
+        "parts": [
+          "[Content_Types].xml",
+          "_rels/.rels",
+          "ppt/_rels/presentation.xml.rels",
+          "ppt/media/image1.png",
+          "ppt/media/image2.svg",
+          "ppt/presentation.xml",
+          "ppt/slideLayouts/slideLayout1.xml",
+          "ppt/slideMasters/_rels/slideMaster1.xml.rels",
+          "ppt/slideMasters/slideMaster1.xml",
+          "ppt/slides/_rels/slide1.xml.rels",
+          "ppt/slides/slide1.xml"
+        ]
+      },
+      "class": "export",
+      "severity": "soft"
+    },
+    {
       "check": "svg_no_raster",
       "result": "pass",
       "note": "delivered SVG contains no embedded raster <image>",
@@ -225,12 +294,12 @@
     {
       "check": "glyph_coverage",
       "result": "pass",
-      "note": "0 characters not covered by the resolved font",
+      "note": "0 characters not covered by any family in the font chain",
       "evidence": {
         "missing": []
       },
       "class": "entity",
-      "severity": "hard"
+      "severity": "soft"
     },
     {
       "check": "statistics_reported",

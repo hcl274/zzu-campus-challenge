@@ -7,7 +7,7 @@
 
 ## Caption
 
-bar of Expression in a.u.. Expression (n=5; error bars show SD). Verification: 21 pass, 0 warn, 0 fail.
+bar of Expression in a.u.. Expression (n=5; error bars show SD). Verification: 27 pass, 0 warn, 0 fail.
 Statistics: source is summary format (mean ± error); significance statements are quoted from the source text, no statistical test is invented from aggregates.
 
 ## Verification summary
@@ -17,6 +17,11 @@ Statistics: source is summary format (mean ± error); significance statements ar
 - [PASS] error_bars_match_source: 5 error values compared, 0 mismatches
 - [PASS] bar_geometry_reconstructs_value: 5 bars measured from delivered SVG (svg_ticks scale), 0 deviate (rel_tol=0.001, abs_tol=0.5 pt)
 - [PASS] point_geometry_reconstructs_value: no point/scatter marks on this chart type — check satisfied vacuously
+- [PASS] mark_x_position_matches: no numeric-x point/scatter marks — check satisfied vacuously
+- [PASS] box_geometry_reconstructs_stats: no box marks on this chart type — check satisfied vacuously
+- [PASS] label_glyphs_renderable: all rendered labels resolve to real glyphs under the configured font chain (no missing-glyph charges)
+- [PASS] data_within_axes: all data marks lie within the axes limits
+- [PASS] n_annotation_matches_source: 5 n annotations, 0 disagree with the source n column
 - [PASS] axis_unit_present: y-axis label 'Expression (a.u.)' should carry unit 'a.u.'
 - [PASS] legend_series_correspond: single series: legend correctly omitted (no legend to verify)
 - [PASS] category_order_preserved: 5 categories, order matches source = True
@@ -28,10 +33,11 @@ Statistics: source is summary format (mean ± error); significance statements ar
 - [PASS] null_and_negative_handled: 2 null marks skipped explicitly, 0 negative values retained
 - [PASS] values_complete: 5/5 source cells handled (5 plotted, 0 explicitly isolated)
 - [PASS] marks_present: 5 data marks drawn
+- [PASS] pptx_valid_and_editable: pptx package valid=True, slide text present=True (11 parts)
 - [PASS] svg_no_raster: delivered SVG contains no embedded raster <image>
 - [PASS] pdf_font_embedded: PDF font embedding: embedded=yes, Type3=no
 - [PASS] png_dpi_and_nonblank: PNG dpi=299.9994 (target 300.0), pixel_std=72.29
-- [PASS] glyph_coverage: 0 characters not covered by the resolved font
+- [PASS] glyph_coverage: 0 characters not covered by any family in the font chain
 - [PASS] statistics_reported: summary-only source (mean ± error): statistics not computed from aggregates; significance markers come from source notes verbatim
 
 ## Files

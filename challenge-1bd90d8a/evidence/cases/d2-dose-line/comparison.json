@@ -20,15 +20,15 @@
     },
     "auto_consistency_checks": {
       "baseline": 0,
-      "skill": 21
+      "skill": 27
     },
     "manual_fixes_to_parity": {
       "baseline_towards_skill": 0,
       "skill": 1
     },
     "runtime_seconds": {
-      "baseline": 1.25,
-      "skill": 3.67
+      "baseline": 1.24,
+      "skill": 3.31
     }
   },
   "same_input_same_export_set": true,

@@ -15,13 +15,13 @@
       "R"
     ]
   },
-  "marks_total": 7,
-  "marks_annotated": 7,
+  "marks_total": 12,
+  "marks_annotated": 12,
   "note": "data-* attributes bind every mark to its source cell; labels are editable &lt;text&gt; (svg.fonttype=none)."
 }<rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:date>2026-12-13T09:26:32.803763</dc:date>
+    <dc:date>2026-12-13T13:19:53.189538</dc:date>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -53,7 +53,7 @@
       </g>
      </g>
      <g id="text_1">
-      <text style="font-size: 6.5px; font-family: 'DejaVu Sans', 'Noto Sans CJK JP'; text-anchor: middle" x="54.871001" y="187.238984" transform="rotate(-0 54.871001 187.238984)">WT</text>
+      <text style="font-size: 6.5px; font-family: 'DejaVu Sans', 'Droid Sans Fallback'; text-anchor: middle" x="54.871001" y="187.238984" transform="rotate(-0 54.871001 187.238984)">WT</text>
      </g>
     </g>
     <g id="xtick_2">
@@ -63,7 +63,7 @@
       </g>
      </g>
      <g id="text_2">
-      <text style="font-size: 6.5px; font-family: 'DejaVu Sans', 'Noto Sans CJK JP'; text-anchor: middle" x="98.788001" y="187.238984" transform="rotate(-0 98.788001 187.238984)">KO</text>
+      <text style="font-size: 6.5px; font-family: 'DejaVu Sans', 'Droid Sans Fallback'; text-anchor: middle" x="98.788001" y="187.238984" transform="rotate(-0 98.788001 187.238984)">KO</text>
      </g>
     </g>
     <g id="xtick_3">
@@ -73,7 +73,7 @@
       </g>
      </g>
      <g id="text_3">
-      <text style="font-size: 6.5px; font-family: 'DejaVu Sans', 'Noto Sans CJK JP'; text-anchor: middle" x="142.705" y="187.238984" transform="rotate(-0 142.705 187.238984)">OE</text>
+      <text style="font-size: 6.5px; font-family: 'DejaVu Sans', 'Droid Sans Fallback'; text-anchor: middle" x="142.705" y="187.238984" transform="rotate(-0 142.705 187.238984)">OE</text>
      </g>
     </g>
     <g id="xtick_4">
@@ -83,7 +83,7 @@
       </g>
      </g>
      <g id="text_4">
-      <text style="font-size: 6.5px; font-family: 'DejaVu Sans', 'Noto Sans CJK JP'; text-anchor: middle" x="186.621999" y="187.238984" transform="rotate(-0 186.621999 187.238984)">KD</text>
+      <text style="font-size: 6.5px; font-family: 'DejaVu Sans', 'Droid Sans Fallback'; text-anchor: middle" x="186.621999" y="187.238984" transform="rotate(-0 186.621999 187.238984)">KD</text>
      </g>
     </g>
     <g id="xtick_5">
@@ -93,11 +93,11 @@
       </g>
      </g>
      <g id="text_5">
-      <text style="font-size: 6.5px; font-family: 'DejaVu Sans', 'Noto Sans CJK JP'; text-anchor: middle" x="230.538999" y="187.238984" transform="rotate(-0 230.538999 187.238984)">R</text>
+      <text style="font-size: 6.5px; font-family: 'DejaVu Sans', 'Droid Sans Fallback'; text-anchor: middle" x="230.538999" y="187.238984" transform="rotate(-0 230.538999 187.238984)">R</text>
      </g>
     </g>
     <g id="text_6">
-     <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Noto Sans CJK JP'; text-anchor: middle" x="142.705" y="198.289609" transform="rotate(-0 142.705 198.289609)">Group</text>
+     <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Droid Sans Fallback'; text-anchor: middle" x="142.705" y="198.289609" transform="rotate(-0 142.705 198.289609)">Group</text>
     </g>
    </g>
    <g id="matplotlib.axis_2">
@@ -111,7 +111,7 @@
       </g>
      </g>
      <g id="text_7">
-      <text style="font-size: 6.5px; font-family: 'DejaVu Sans', 'Noto Sans CJK JP'; text-anchor: end" x="21.31" y="177.769492" transform="rotate(-0 21.31 177.769492)">0</text>
+      <text style="font-size: 6.5px; font-family: 'DejaVu Sans', 'Droid Sans Fallback'; text-anchor: end" x="21.31" y="177.769492" transform="rotate(-0 21.31 177.769492)">0</text>
      </g>
     </g>
     <g id="ytick_2">
@@ -121,7 +121,7 @@
       </g>
      </g>
      <g id="text_8">
-      <text style="font-size: 6.5px; font-family: 'DejaVu Sans', 'Noto Sans CJK JP'; text-anchor: end" x="21.31" y="141.042215" transform="rotate(-0 21.31 141.042215)">5</text>
+      <text style="font-size: 6.5px; font-family: 'DejaVu Sans', 'Droid Sans Fallback'; text-anchor: end" x="21.31" y="141.042215" transform="rotate(-0 21.31 141.042215)">5</text>
      </g>
     </g>
     <g id="ytick_3">
@@ -131,7 +131,7 @@
       </g>
      </g>
      <g id="text_9">
-      <text style="font-size: 6.5px; font-family: 'DejaVu Sans', 'Noto Sans CJK JP'; text-anchor: end" x="21.31" y="104.314938" transform="rotate(-0 21.31 104.314938)">10</text>
+      <text style="font-size: 6.5px; font-family: 'DejaVu Sans', 'Droid Sans Fallback'; text-anchor: end" x="21.31" y="104.314938" transform="rotate(-0 21.31 104.314938)">10</text>
      </g>
     </g>
     <g id="ytick_4">
@@ -141,7 +141,7 @@
       </g>
      </g>
      <g id="text_10">
-      <text style="font-size: 6.5px; font-family: 'DejaVu Sans', 'Noto Sans CJK JP'; text-anchor: end" x="21.31" y="67.587661" transform="rotate(-0 21.31 67.587661)">15</text>
+      <text style="font-size: 6.5px; font-family: 'DejaVu Sans', 'Droid Sans Fallback'; text-anchor: end" x="21.31" y="67.587661" transform="rotate(-0 21.31 67.587661)">15</text>
      </g>
     </g>
     <g id="ytick_5">
@@ -151,11 +151,11 @@
       </g>
      </g>
      <g id="text_11">
-      <text style="font-size: 6.5px; font-family: 'DejaVu Sans', 'Noto Sans CJK JP'; text-anchor: end" x="21.31" y="30.860384" transform="rotate(-0 21.31 30.860384)">20</text>
+      <text style="font-size: 6.5px; font-family: 'DejaVu Sans', 'Droid Sans Fallback'; text-anchor: end" x="21.31" y="30.860384" transform="rotate(-0 21.31 30.860384)">20</text>
      </g>
     </g>
     <g id="text_12">
-     <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Noto Sans CJK JP'; text-anchor: middle" x="7.478984" y="88.730796" transform="rotate(-90 7.478984 88.730796)">Expression (a.u.)</text>
+     <text style="font-size: 7.5px; font-family: 'DejaVu Sans', 'Droid Sans Fallback'; text-anchor: middle" x="7.478984" y="88.730796" transform="rotate(-90 7.478984 88.730796)">Expression (a.u.)</text>
     </g>
    </g>
    <g id="bar-0-0" data-role="bar" data-series="Expression" data-category="WT" data-value="12.4" data-error="1.1" data-source="data.csv:0:Expression (a.u.)">
@@ -260,26 +260,26 @@
     <path d="M 28.31 2.161593  L 257.1 2.161593  " style="fill: none; stroke: #000000; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
    </g>
    <g id="sig-0" data-role="significance" data-series="" data-category="" data-source="notes:None:None">
-    <text style="font-size: 6.5px; font-family: 'DejaVu Sans', 'Noto Sans CJK JP'; text-anchor: middle; fill: #333333" x="76.829501" y="60.797523" transform="rotate(-0 76.829501 60.797523)">**</text>
+    <text style="font-size: 6.5px; font-family: 'DejaVu Sans', 'Droid Sans Fallback'; text-anchor: middle; fill: #333333" x="76.829501" y="60.797523" transform="rotate(-0 76.829501 60.797523)">**</text>
    <title>significance   = None [source notes row None col None]</title></g>
    <g id="sig-1" data-role="significance" data-series="" data-category="" data-source="notes:None:None">
-    <text style="font-size: 6.5px; font-family: 'DejaVu Sans', 'Noto Sans CJK JP'; text-anchor: middle; fill: #333333" x="98.788001" y="7.700898" transform="rotate(-0 98.788001 7.700898)">**</text>
+    <text style="font-size: 6.5px; font-family: 'DejaVu Sans', 'Droid Sans Fallback'; text-anchor: middle; fill: #333333" x="98.788001" y="7.700898" transform="rotate(-0 98.788001 7.700898)">**</text>
    <title>significance   = None [source notes row None col None]</title></g>
-   <g id="n-0">
-    <text style="font-size: 5.85px; font-family: 'DejaVu Sans', 'Noto Sans CJK JP'; text-anchor: middle; fill: #555555" x="54.871001" y="179.745086" transform="rotate(-0 54.871001 179.745086)">n=6</text>
-   </g>
-   <g id="n-1">
-    <text style="font-size: 5.85px; font-family: 'DejaVu Sans', 'Noto Sans CJK JP'; text-anchor: middle; fill: #555555" x="98.788001" y="179.745086" transform="rotate(-0 98.788001 179.745086)">n=6</text>
-   </g>
-   <g id="n-2">
-    <text style="font-size: 5.85px; font-family: 'DejaVu Sans', 'Noto Sans CJK JP'; text-anchor: middle; fill: #555555" x="142.705" y="179.745086" transform="rotate(-0 142.705 179.745086)">n=6</text>
-   </g>
-   <g id="n-3">
-    <text style="font-size: 5.85px; font-family: 'DejaVu Sans', 'Noto Sans CJK JP'; text-anchor: middle; fill: #555555" x="186.621999" y="179.745086" transform="rotate(-0 186.621999 179.745086)">n=6</text>
-   </g>
-   <g id="n-4">
-    <text style="font-size: 5.85px; font-family: 'DejaVu Sans', 'Noto Sans CJK JP'; text-anchor: middle; fill: #555555" x="230.538999" y="179.745086" transform="rotate(-0 230.538999 179.745086)">n=6</text>
-   </g>
+   <g id="n-0" data-role="n_label" data-series="" data-category="WT" data-value="6" data-source=":0:n">
+    <text style="font-size: 5.85px; font-family: 'DejaVu Sans', 'Droid Sans Fallback'; text-anchor: middle; fill: #555555" x="54.871001" y="179.745086" transform="rotate(-0 54.871001 179.745086)">n=6</text>
+   <title>n_label  WT = 6 [source  row 0 col n]</title></g>
+   <g id="n-1" data-role="n_label" data-series="" data-category="KO" data-value="6" data-source=":1:n">
+    <text style="font-size: 5.85px; font-family: 'DejaVu Sans', 'Droid Sans Fallback'; text-anchor: middle; fill: #555555" x="98.788001" y="179.745086" transform="rotate(-0 98.788001 179.745086)">n=6</text>
+   <title>n_label  KO = 6 [source  row 1 col n]</title></g>
+   <g id="n-2" data-role="n_label" data-series="" data-category="OE" data-value="6" data-source=":2:n">
+    <text style="font-size: 5.85px; font-family: 'DejaVu Sans', 'Droid Sans Fallback'; text-anchor: middle; fill: #555555" x="142.705" y="179.745086" transform="rotate(-0 142.705 179.745086)">n=6</text>
+   <title>n_label  OE = 6 [source  row 2 col n]</title></g>
+   <g id="n-3" data-role="n_label" data-series="" data-category="KD" data-value="6" data-source=":3:n">
+    <text style="font-size: 5.85px; font-family: 'DejaVu Sans', 'Droid Sans Fallback'; text-anchor: middle; fill: #555555" x="186.621999" y="179.745086" transform="rotate(-0 186.621999 179.745086)">n=6</text>
+   <title>n_label  KD = 6 [source  row 3 col n]</title></g>
+   <g id="n-4" data-role="n_label" data-series="" data-category="R" data-value="6" data-source=":4:n">
+    <text style="font-size: 5.85px; font-family: 'DejaVu Sans', 'Droid Sans Fallback'; text-anchor: middle; fill: #555555" x="230.538999" y="179.745086" transform="rotate(-0 230.538999 179.745086)">n=6</text>
+   <title>n_label  R = 6 [source  row 4 col n]</title></g>
   </g>
  </g>
  <defs>
