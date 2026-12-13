@@ -1,0 +1,325 @@
+{
+  "layout_type": "compartments",
+  "compartments": [
+    {
+      "id": "extracellular",
+      "label": "Extracellular"
+    },
+    {
+      "id": "membrane",
+      "label": "Plasma membrane",
+      "style": {
+        "shape": "membrane"
+      }
+    },
+    {
+      "id": "cytosol",
+      "label": "Cytosol"
+    },
+    {
+      "id": "nucleus",
+      "label": "Nucleus",
+      "style": {
+        "shape": "nucleus"
+      }
+    }
+  ],
+  "entities": [
+    {
+      "id": "egf",
+      "label": "EGF",
+      "category": "molecule",
+      "compartment": "extracellular",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "EGF binds EGFR"
+        }
+      ]
+    },
+    {
+      "id": "egfr",
+      "label": "EGFR",
+      "category": "receptor",
+      "compartment": "membrane",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "EGFR autophosphorylates its cytoplasmic tail"
+        }
+      ]
+    },
+    {
+      "id": "grb2",
+      "label": "GRB2",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "GRB2 is recruited to the phosphorylated receptor"
+        }
+      ]
+    },
+    {
+      "id": "sos",
+      "label": "SOS",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "SOS is required for RAS activation"
+        }
+      ]
+    },
+    {
+      "id": "ras",
+      "label": "RAS",
+      "category": "protein",
+      "compartment": "membrane",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "RAS activates RAF"
+        }
+      ]
+    },
+    {
+      "id": "raf",
+      "label": "RAF",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "RAF phosphorylates MEK1/2"
+        }
+      ]
+    },
+    {
+      "id": "mek",
+      "label": "MEK1/2",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "MEK1/2 phosphorylates ERK1/2"
+        }
+      ]
+    },
+    {
+      "id": "erk",
+      "label": "ERK1/2",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "ERK1/2 activity increased 3.1-fold"
+        }
+      ],
+      "attrs": {
+        "activity_fold": {
+          "value": 3.1,
+          "unit": "fold",
+          "source": {
+            "locator": "material",
+            "quote": "ERK1/2 activity increased 3.1-fold"
+          }
+        }
+      }
+    },
+    {
+      "id": "elk1",
+      "label": "ELK1",
+      "category": "protein",
+      "compartment": "nucleus",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "phosphorylates ELK1"
+        }
+      ]
+    },
+    {
+      "id": "fos",
+      "label": "FOS",
+      "category": "gene",
+      "compartment": "nucleus",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "induces transcription of FOS"
+        }
+      ]
+    },
+    {
+      "id": "dusp6",
+      "label": "DUSP6",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "DUSP6 dephosphorylates ERK"
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "id": "r1_bind",
+      "source": "egf",
+      "target": "egfr",
+      "type": "binds",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "EGF binds EGFR"
+        }
+      ]
+    },
+    {
+      "id": "r2_act",
+      "source": "egf",
+      "target": "egfr",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "this binding activates EGFR"
+        }
+      ]
+    },
+    {
+      "id": "r3_recruit",
+      "source": "egfr",
+      "target": "grb2",
+      "type": "binds",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "GRB2 is recruited to the phosphorylated receptor by its SH2 domain"
+        }
+      ]
+    },
+    {
+      "id": "r4_sos_ras",
+      "source": "sos",
+      "target": "ras",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "SOS is required for RAS activation"
+        }
+      ]
+    },
+    {
+      "id": "r5_ras_raf",
+      "source": "ras",
+      "target": "raf",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "RAS activates RAF"
+        },
+        {
+          "locator": "material",
+          "quote": "RAS acts upstream of RAF"
+        }
+      ]
+    },
+    {
+      "id": "r6_raf_mek",
+      "source": "raf",
+      "target": "mek",
+      "type": "phosphorylates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "RAF phosphorylates MEK1/2"
+        }
+      ]
+    },
+    {
+      "id": "r7_mek_erk",
+      "source": "mek",
+      "target": "erk",
+      "type": "phosphorylates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "MEK1/2 phosphorylates ERK1/2"
+        },
+        {
+          "locator": "material",
+          "quote": "ERK acts downstream of MEK"
+        }
+      ]
+    },
+    {
+      "id": "r8_transloc",
+      "source": "erk",
+      "target": "elk1",
+      "type": "translocates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "ERK1/2 translocates to the nucleus"
+        }
+      ]
+    },
+    {
+      "id": "r9_erk_elk1",
+      "source": "erk",
+      "target": "elk1",
+      "type": "phosphorylates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "phosphorylates ELK1"
+        }
+      ]
+    },
+    {
+      "id": "r10_elk1_fos",
+      "source": "elk1",
+      "target": "fos",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "induces transcription of FOS"
+        }
+      ]
+    },
+    {
+      "id": "r11_dusp",
+      "source": "dusp6",
+      "target": "erk",
+      "type": "dephosphorylates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "DUSP6 dephosphorylates ERK"
+        }
+      ]
+    },
+    {
+      "id": "r12_erk_dusp",
+      "source": "erk",
+      "target": "dusp6",
+      "type": "produces",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "ERK1/2 activity induces DUSP6 expression"
+        }
+      ]
+    }
+  ]
+}
