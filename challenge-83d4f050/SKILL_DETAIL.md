@@ -17,7 +17,7 @@
 材料(PDF/文本) ──模型语义抽取──▶ spec.json ──确定性工具链──▶ diagram.svg/png/pdf + result.json
 ```
 
-`submission/src/` 7 个纯 Python 模块（仅标准库 + 可选 numpy/matplotlib/PIL，无 lxml/networkx/PyMuPDF 硬依赖）：
+`submission/src/` 9 个纯 Python 模块（仅标准库 + 可选 numpy/matplotlib/PIL，无 lxml/networkx/PyMuPDF 硬依赖）：
 
 | 模块 | 职责 |
 |---|---|
@@ -25,6 +25,7 @@
 | `extract.py` | spec 归一化（id/类别/端型消歧）、矛盾/反馈环检测、材料索引（数字归一化 + 逐字引用锚定） |
 | `layout.py` | 区室感知布局（compartments/flow/hierarchy/concept）、标签换行、重叠分离 |
 | `svg.py` | 可编辑 SVG 生成（分层、SBGN 端型、图例、PTM 徽标、膜/核原语、障碍感知布线、同对多边分离）+ 保源编辑 |
+| `drawio.py` | 同一 layout 驱动的 draw.io/mxGraph 可编辑发射器（未压缩 XML、真连接边 source/target、区室/图例、确定性输出） |
 | `validate.py` | 生物语义/几何/图例/来源/数字审计（约 25 项检查码） |
 | `export.py` | SVG→PNG/PDF 多级回退链 + 结构校验（magic/pHYs/%%EOF） |
 | `runner.py` | 编排入口（含 `--selfcheck`）、材料索引、契约回填、可复现指纹 |
@@ -125,9 +126,26 @@ GitHub 再检索发现 30+ 同题仓库（详见 `RESEARCH.md`），提炼出图
 
 ---
 
+### 迭代 3 — 四波提升计划全部落地（方向审计 + 图标/跨膜 + draw.io 双源 + 证据分级 + 四语言图例 + 8 类缺陷矩阵）
+
+按 `IMPROVEMENT_PLAN.md` 的四波计划实施（竞品只借鉴 MIT 许可仓库的通用约定，不复制任何实现）：
+
+13. **方向审计器（`extract.audit_relations`）**：每条有向关系重读自身逐字引文，重推方向——覆盖被动语态（"A is activated by B"）、upstream/downstream、required/necessary/essential for、loss-of-function 双重否定（"Loss of A reduces B" ⇒ A 促进 B）、中文句式（被/位于下游/所必需/敲除）、最早动词优先（"inhibited by phosphorylation" 判为抑制而非修饰）、autophosphorylates、自环豁免。判定分五档：`verified`/`corrected`（端点翻转或类型更正，warning 记录原声明）/`unverified`（灰虚线 + "?"，`direction_unverified`）/`no_quote`/`not_in_quote`。标签匹配词边界感知（EGF 不误入 EGFR）、希腊字母转写、`MEK1/2` 类斜杠标签分词。发现并修复：squash 丢空格导致 `\b` 失效（改为空格保留归一化）、被动语态片段窗口、downstream 主宾语、中文字符词边界。
+14. **受体/通道图标与跨膜门禁**：新类别 `receptor`/`ion_channel`/`transporter`（绿色填充 + 图标字形），`icons.py` 12 图标纯标准库；膜区室布局改为两段式（胞内衔接分子在上、跨膜实体骑跨双层带，双层带在节点处留缺口）；`receptor_off_membrane` 门禁（受体不在膜区室即 error）。
+15. **draw.io 双源**：`drawio.py` 以同一 layout 生成 mxGraph XML（真 `edge="1" source/target` 连接、区室/图例同步、确定性输出），`diagram.drawio` 作为第二可编辑格式交付。
+16. **可编辑性往返证明**：`editability_proof.json` 在副本上改名→重导出 PNG→像素校验（proven），永不触碰交付文件。
+17. **证据分级 + PTM 徽标扩充**：`confidence` high/medium/low/putative/unknown → 实线/短划/点线/灰点线（图例四语言说明）；徽标 P→+P/−P，新增 Ub(n)/Ac/Me/SUMO/OH/Cut/Deg/Tx/Tl。
+18. **WCAG 对比度 + 确定性 + 区室规范序**：节点文字色按 4.5:1 自动选黑/白（`wcag_low_contrast` 检查）；`layout_fingerprint` + 二次渲染字节一致断言；区室默认序按细胞生物学规范（extracellular→membrane→cytosol→endosome→er→golgi→mitochondria→nucleus→other）。
+19. **真实通路题集扩充**：新增 self-authored MAPK（EGFR 受体图标跨膜）、NF-κB（TNFR1 + Ub 徽标 + LOF）、PI3K/AKT（INSR + 被动语态 + 双位点磷酸化）三套真实材料（测试材料，非官方答案），连同 JAK-STAT/TGF-β 共 5 套回归；新增负例 `spec_direction_flip.json`（声明 y→x 与引文相反 → 机器自动更正 x→y）。
+20. **增益矩阵升级**：`gain_check.py` 从 1 类缺陷扩到 8 类（unsourced/number/paraphrase/flip/dangling/receptor_off_membrane/contradiction/unknown_category），实测 8/8 拦截，flip 被自动更正；基线 matplotlib 直绘全部静默。
+
+**回归结果**：15 用例全通过（6 正例 + 4 负例 + 5 真实通路）；真实通路全部 `success`、二次渲染字节一致、editability=proven、drawio 存在；打包预检 11 文件/198KB/无符号链接。
+
+---
+
 ## 七、已知边界（诚实声明）
 
 - `edges_cross` 为 info 级提示：跨区室对角边（如胞质→核易位 vs 反馈边）仍可能交叉，未做全局交叉最小化。
-- 图标库（receptor/channel/dna/nucleus 等 10 个）与受体跨膜锚定已拿到精确坐标但**未落地**（当前用 `translocates`+`compartment` 语义表达跨膜，膜带为双层线条原语）。
+- 迭代 3 已落地图标库与受体跨膜锚定；图标为固定 12 个通用字形（cell/nucleus/mitochondrion/receptor/channel/dna/rna/antibody/virus/molecule/protein/peptide），不支持从材料自动生成新字形。
 - `validate.py` 的 `edge_through_entity` 用 offset=0 的中心边采样，±7px 的平行偏移边在临界情况下可能有细微出入。
 - 未使用 PyMuPDF/pdfplumber/networkx/playwright 等重依赖（受限评测环境风险高），PDF/PNG 级字块质检不依赖 pymupdf。
