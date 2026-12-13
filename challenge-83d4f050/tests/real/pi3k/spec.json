@@ -1,0 +1,309 @@
+{
+  "layout_type": "compartments",
+  "compartments": [
+    {
+      "id": "extracellular",
+      "label": "Extracellular"
+    },
+    {
+      "id": "membrane",
+      "label": "Plasma membrane",
+      "style": {
+        "shape": "membrane"
+      }
+    },
+    {
+      "id": "cytosol",
+      "label": "Cytosol"
+    },
+    {
+      "id": "nucleus",
+      "label": "Nucleus",
+      "style": {
+        "shape": "nucleus"
+      }
+    }
+  ],
+  "entities": [
+    {
+      "id": "ins",
+      "label": "INS (insulin)",
+      "category": "molecule",
+      "compartment": "extracellular",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "Insulin activates the insulin receptor INSR"
+        }
+      ]
+    },
+    {
+      "id": "insr",
+      "label": "INSR",
+      "category": "receptor",
+      "compartment": "membrane",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "the insulin receptor INSR"
+        }
+      ]
+    },
+    {
+      "id": "irs1",
+      "label": "IRS1",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "the adaptor IRS1"
+        }
+      ]
+    },
+    {
+      "id": "pi3k",
+      "label": "PI3K",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "PI3K is recruited to the activated receptor"
+        }
+      ]
+    },
+    {
+      "id": "pip3",
+      "label": "PIP3",
+      "category": "molecule",
+      "compartment": "membrane",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "PI3K converts PIP2 to PIP3"
+        }
+      ]
+    },
+    {
+      "id": "pdk1",
+      "label": "PDK1",
+      "category": "protein",
+      "compartment": "membrane",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "PDK1 phosphorylates AKT at Thr308"
+        }
+      ]
+    },
+    {
+      "id": "akt",
+      "label": "AKT",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "mTORC2 phosphorylates AKT at Ser473"
+        }
+      ],
+      "attrs": {
+        "phosphorylation_fold": {
+          "value": 3.2,
+          "unit": "fold",
+          "source": {
+            "locator": "material",
+            "quote": "3.2-fold increase in AKT phosphorylation"
+          }
+        }
+      }
+    },
+    {
+      "id": "mtorc2",
+      "label": "mTORC2",
+      "category": "protein_complex",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "mTORC2 phosphorylates AKT at Ser473"
+        }
+      ]
+    },
+    {
+      "id": "mtorc1",
+      "label": "mTORC1",
+      "category": "protein_complex",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "AKT activates mTORC1"
+        }
+      ]
+    },
+    {
+      "id": "foxo",
+      "label": "FOXO",
+      "category": "protein",
+      "compartment": "nucleus",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "FOXO is inhibited by AKT-mediated phosphorylation"
+        }
+      ]
+    },
+    {
+      "id": "s6k",
+      "label": "S6K",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "mTORC1 activates S6K"
+        }
+      ]
+    },
+    {
+      "id": "pten",
+      "label": "PTEN",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "PTEN dephosphorylates PIP3"
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "id": "r1_ins_insr",
+      "source": "ins",
+      "target": "insr",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "Insulin activates the insulin receptor INSR"
+        }
+      ]
+    },
+    {
+      "id": "r2_insr_pi3k",
+      "source": "insr",
+      "target": "pi3k",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "PI3K is recruited to the activated receptor"
+        }
+      ]
+    },
+    {
+      "id": "r3_pi3k_pip3",
+      "source": "pi3k",
+      "target": "pip3",
+      "type": "converts",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "PI3K converts PIP2 to PIP3"
+        }
+      ]
+    },
+    {
+      "id": "r4_pdk1_akt",
+      "source": "pdk1",
+      "target": "akt",
+      "type": "phosphorylates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "PDK1 phosphorylates AKT at Thr308"
+        }
+      ]
+    },
+    {
+      "id": "r5_mtorc2_akt",
+      "source": "mtorc2",
+      "target": "akt",
+      "type": "phosphorylates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "mTORC2 phosphorylates AKT at Ser473"
+        }
+      ]
+    },
+    {
+      "id": "r6_pten_pip3",
+      "source": "pten",
+      "target": "pip3",
+      "type": "dephosphorylates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "PTEN dephosphorylates PIP3"
+        }
+      ]
+    },
+    {
+      "id": "r7_akt_foxo",
+      "source": "akt",
+      "target": "foxo",
+      "type": "inhibits",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "FOXO is inhibited by AKT-mediated phosphorylation"
+        }
+      ]
+    },
+    {
+      "id": "r8_akt_mtorc1",
+      "source": "akt",
+      "target": "mtorc1",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "AKT activates mTORC1"
+        }
+      ]
+    },
+    {
+      "id": "r9_mtorc1_s6k",
+      "source": "mtorc1",
+      "target": "s6k",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "mTORC1 activates S6K"
+        }
+      ]
+    },
+    {
+      "id": "r10_s6k_irs1",
+      "source": "s6k",
+      "target": "irs1",
+      "type": "phosphorylates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "S6K phosphorylates IRS1 at Ser636/639, which inhibits IRS1 activity"
+        }
+      ],
+      "directed": true,
+      "arrow": "circle",
+      "line": "solid",
+      "mechanism": "negative feedback"
+    }
+  ]
+}
