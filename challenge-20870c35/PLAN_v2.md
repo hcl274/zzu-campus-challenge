@@ -97,3 +97,20 @@
 - 视觉打磨若引入渲染环境差异（字体缺失/母版差异），反而可能降可靠分 → 需保留字体检测与占位符回退。
 - SKILL 瘦身若删掉关键约束，可能丢实际效果 → 规则下沉到代码并用测试兜底，不裸删。
 - 收益预估有不确定性（worker 打分无公开逐维明细）→ 以「低风险先上、每步可回退」为原则。
+
+## 7. 实施状态（2026-12-13 更新：全部 P0/P1/P2 已实现并推送 GitHub，未提交平台）
+
+| 项 | 内容 | 状态 |
+|---|---|---|
+| ① SKILL.md 瘦身 + 产物优先 | 14.4KB → **6.5KB**；主循环含 read_image 逐页检查、≤3 轮修复、300s 首次构建纪律 | ✅ |
+| ② 模板继承 + 视觉升级 | 遍历全部 slide master 选版式（partname 消歧）；7 种版式（标题/议程/证据/KPI 卡片/对比/局限/结论）；字号阶梯 18→13pt 地板 + 溢出上报；zip 归一化保证字节级确定性 | ✅ |
+| ③ key_numbers 三重闸门 + 证据矩阵 | `key_numbers` display 逐字源于材料→上屏校验→成品回读（`key_number_not_visible`/`deck_key_number_missing` 均 error）；证据矩阵双向闭合 + `source_item_unused` | ✅ |
+| ④ 敌意问答 + 三态可答性 | 强制 `adversarial_confounding` + `adversarial_generalization`；`not_answerable` 必须写明缺什么证据；答案数字必须在自身 quote 内 | ✅ |
+| ⑤ 讲稿-页面隔离 | 备注 4-gram 包含率 ≥0.8 报 `notes_duplicate_visible`（warning） | ✅ |
+| ⑥ 截止线 | 900s 阶段时钟 + 渲染截止保护 + 数值有限性拒绝（NaN/Inf） | ✅ |
+| ⑦ 可测增益 A/B | `talkskill/gain_check.py`：同材料注入 5 类缺陷，基线 0/5 vs Skill **5/5**，两次运行决策一致 | ✅ |
+| ⑧ 起始稿 preservative editing | `talkskill/adapt.py`：副本上 keep/modify/append + change_log，原稿永不覆盖 | ✅ |
+| ⑨ 文档与实测记录 | README 更新 v2 能力清单；两份真实论文全链路（Attention + Energies）均 success/0 错误/0 警告 | ✅ |
+
+**测试矩阵**：4 套测试全绿（run_tests 8 组、test_v2 10 组、test_gain_check、test_adapt）。
+**真实材料**：arXiv:1706.03762（9 页 KPI+局限页，Round 1 拦截 2 处真实错误→Round 2 干净）；Energies 10.3390/en16176328（7 页，Round 2 干净）。
