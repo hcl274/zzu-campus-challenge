@@ -244,12 +244,23 @@ def _concept_layout(entities, relations, style):
 
 
 def _compartments_layout(entities, relations, compartments, style):
-    """Vertical stack of compartment panels; members flow left-to-right inside."""
+    """Vertical stack of compartment panels; members flow left-to-right inside.
+
+    Membrane compartments use a two-region layout: adaptors/kinases above the
+    bilayer band, membrane-role entities (receptor/channel/transporter)
+    straddling the band itself, so the figure conveys the transmembrane
+    topology directly.
+    """
+    from model import MEMBRANE_CATEGORIES, compartment_kind, compartment_default_order
     by_id = {e["id"]: e for e in entities}
     comp_by_id = {c["id"]: c for c in compartments}
     for idx, c in enumerate(compartments):
         if c.get("order") is None:
-            c["order"] = idx
+            kind = compartment_kind(c["label"])
+            if kind:
+                c["order"] = compartment_default_order(kind) * 10
+            else:
+                c["order"] = 500 + idx
     comps = sorted(compartments, key=lambda c: (c["order"], c["label"]))
     members = defaultdict(list)
     unassigned = []
@@ -265,6 +276,7 @@ def _compartments_layout(entities, relations, compartments, style):
     header_h = style.get("line_height", 15) + 10
     gx = style.get("grid_x", 170)
     gy = style.get("grid_y", 110)
+    band_th = 14
     positions = {}
     comp_boxes = {}   # comp_id -> (x, y, w, h)
     y_cursor = margin
@@ -272,13 +284,19 @@ def _compartments_layout(entities, relations, compartments, style):
 
     for c in comps:
         mids = members[c["id"]]
+        cshape = (c.get("style") or {}).get("shape", "box")
+        if cshape == "membrane":
+            mem_role = [m for m in mids if by_id[m].get("category") in MEMBRANE_CATEGORIES]
+            others = [m for m in mids if m not in mem_role]
+        else:
+            mem_role, others = [], mids
         sub_entities = [by_id[e] for e in mids]
         subrel = [r for r in relations if r["source"] in mids and r["target"] in mids]
-        # inner layered flow, relative to (0,0)
-        inner_layer, _ = _kahn_layers(mids, _layout_edges(subrel))
-        order = {e: i for i, e in enumerate(mids)}
+        # inner layered flow for the non-membrane members, relative to (0,0)
+        inner_layer, _ = _kahn_layers(others, _layout_edges(subrel))
+        order = {e: i for i, e in enumerate(others)}
         cols = defaultdict(list)
-        for m in mids:
+        for m in others:
             cols[inner_layer.get(m, 0)].append(m)
         inner_pos = {}
         inner_h = 0
@@ -294,14 +312,29 @@ def _compartments_layout(entities, relations, compartments, style):
         inner_w = pad * 2
         for (x, y, w, h) in inner_pos.values():
             inner_w = max(inner_w, x + w + pad)
-        # offset into global canvas
+        # membrane-role entities in one row straddling the band
+        mem_h = 0
+        band_local = header_h + max(inner_h - pad, 0) + 24
+        for i, m in enumerate(mem_role):
+            w, h, _ = _node_size(by_id[m], style)
+            mem_h = max(mem_h, h)
+            inner_pos[m] = (pad + i * gx, band_local + band_th / 2 - h / 2, w, h)
+            inner_w = max(inner_w, pad + i * gx + w + pad)
         comp_x = margin
         comp_y = y_cursor
         for m, (x, y, w, h) in inner_pos.items():
             positions[m] = (comp_x + x, comp_y + y, w, h)
         comp_w = max(inner_w, estimate_text_size(c["label"], style.get("font_size", 12))[0] + pad * 2)
-        comp_h = max(header_h + inner_h - pad, header_h + 40)
+        inner_bottom = 0
+        for m2, (x, y, w, h) in inner_pos.items():
+            if by_id.get(m2):
+                inner_bottom = max(inner_bottom, y + h)
+        comp_h = max(header_h + 40, inner_bottom + pad)
         comp_boxes[c["id"]] = (comp_x, comp_y, comp_w, comp_h)
+        if cshape == "membrane" and mem_role:
+            c["_band_y"] = round(comp_y + band_local + band_th / 2, 1)
+        else:
+            c["_band_y"] = None
         max_width = max(max_width, comp_x + comp_w + margin)
         y_cursor += comp_h + style.get("comp_gap", 26)
 
