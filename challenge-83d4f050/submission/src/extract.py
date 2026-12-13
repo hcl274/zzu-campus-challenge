@@ -174,6 +174,20 @@ RELATION_SYNONYMS = {
     "precedes": "precedes", "follows": "precedes",
     "part of": "part_of", "part_of": "part_of", "contains": "contains",
     "regulates": "regulates", "regulates (unknown sign)": "regulates",
+    "acetylates": "acetylates", "acetylation": "acetylates",
+    "methylates": "methylates", "methylation": "methylates",
+    "sumoylates": "sumoylates", "sumoylation": "sumoylates",
+    "hydroxylates": "hydroxylates", "hydroxylation": "hydroxylates",
+    "polyubiquitinates": "polyubiquitinates", "polyubiquitination": "polyubiquitinates",
+    "transcriptionally regulates": "transcriptionally_regulates",
+    "transcriptional regulation": "transcriptionally_regulates",
+    "transcribes": "transcriptionally_regulates",
+    "transcription": "transcriptionally_regulates",
+    "recruits": "recruits", "recruitment": "recruits",
+    "cleaves": "cleaves", "cleavage": "cleaves",
+    "degrades": "degrades", "degradation": "degrades",
+    "translates": "translates", "translation": "translates",
+    "secretes": "secretes", "secretion": "secretes",
 }
 
 
@@ -316,6 +330,28 @@ def squash(s):
     return "".join(out)
 
 
+# Greek -> Latin transliteration so NF-κB matches NF-kB and IkBa matches IKBα.
+_GREEK_MULTI = [("θ", "th"), ("φ", "ph"), ("χ", "ch"), ("ψ", "ps")]
+_GREEK_SINGLE = str.maketrans({"α": "a", "β": "b", "γ": "g", "δ": "d", "ε": "e",
+                               "ζ": "z", "η": "h", "ι": "i", "κ": "k", "λ": "l",
+                               "μ": "m", "ν": "n", "ξ": "x", "ο": "o", "π": "p",
+                               "ρ": "r", "σ": "s", "ς": "s", "τ": "t", "υ": "u",
+                               "ω": "w"})
+
+
+def squash_loose(s):
+    """Like squash() but maps Greek letters to their Latin transliteration."""
+    t = norm_text(s).lower()
+    for g, l in _GREEK_MULTI:
+        t = t.replace(g, l)
+    t = t.translate(_GREEK_SINGLE)
+    out = []
+    for ch in t:
+        if ch.isalnum() or "\u4e00" <= ch <= "\u9fff":
+            out.append(ch)
+    return "".join(out)
+
+
 def float_key(v):
     """Canonical decimal string so 2.3e19 == 2.3 × 10^19 == 23000000000000000000."""
     try:
@@ -381,16 +417,17 @@ def extract_numbers(text):
 def build_material_index(text):
     """Index one material text for anchoring and number traceability."""
     if not text:
-        return {"squashed": "", "numbers": set(), "n_chars": 0}
-    return {"squashed": squash(text), "numbers": extract_numbers(text),
-            "n_chars": len(text)}
+        return {"squashed": "", "squashed_loose": "", "numbers": set(), "n_chars": 0}
+    return {"squashed": squash(text), "squashed_loose": squash_loose(text),
+            "numbers": extract_numbers(text), "n_chars": len(text)}
 
 
 def merge_material_index(indexes):
     """Merge per-file indexes into one searchable index."""
-    merged = {"squashed": "", "numbers": set(), "n_chars": 0}
+    merged = {"squashed": "", "squashed_loose": "", "numbers": set(), "n_chars": 0}
     for ix in indexes:
         merged["squashed"] += " " + ix.get("squashed", "")
+        merged["squashed_loose"] += " " + ix.get("squashed_loose", "")
         merged["numbers"] |= ix.get("numbers", set())
         merged["n_chars"] += ix.get("n_chars", 0)
     return merged
@@ -419,3 +456,407 @@ def read_material_files(paths, max_bytes=2000000):
                 pass
         texts.append(text)
     return texts
+
+
+# ---------------------------------------------------------------------------
+# Direction audit: re-check every directed relation against its verbatim quote
+# so a wrong arrow cannot slip through unnoticed.  Passive voice, loss-of-
+# function phrasing and upstream/downstream wording are the classic places
+# where a direction is silently inverted.
+# ---------------------------------------------------------------------------
+_POSITIVE_RX = re.compile(
+    r"\b(activat\w+|promot\w+|induc\w+|increas\w+|enhanc\w+|stimulat\w+|driv\w+|drove|"
+    r"trigger\w+|upregulat\w+|facilitat\w+|stabiliz\w+|sustain\w+|maintain\w+|support\w+|"
+    r"caus\w+|lead\w+\s+to|result\w+\s+in|allow\w+|permit\w+|recruit\w+|"
+    r"required\s+for|necessary\s+for|essential\s+for|necess\w+)", re.I)
+_NEGATIVE_RX = re.compile(
+    r"\b(inhibit\w+|repress\w+|suppress\w+|block\w+|reduc\w+|decreas\w+|attenuat\w+|"
+    r"prevent\w+|impair\w+|antagoniz\w+|downregulat\w+|destabiliz\w+|limit\w+|restrain\w+|"
+    r"abolish\w+|diminish\w+|lower\w+|loss\s+of|absence\s+of|lack\s+of|degrad\w+|cleav\w+)", re.I)
+_MOD_RX = re.compile(
+    r"(?<![a-z])((?:auto-?)?phosphorylat\w+|dephosphorylat\w+|ubiquitinat\w+|acetyl\w+|methylat\w+|"
+    r"sumoylat\w+|hydroxylat\w+|glycosylat\w+)", re.I)
+_AMBIGUOUS_RX = re.compile(
+    r"\b(regulat\w+|modulat\w+|affect\w+|control\w+|influenc\w+|"
+    r"associat\w+|correlat\w+|link\w+)", re.I)
+_PASSIVE_RX = re.compile(
+    r"\b(is|are|was|were|be|been|being|has been|have been|gets?|got)\s+"
+    r"(not\s+)?(\w+ed|\w+d)\s+(by|through|via|mediated by)\b", re.I)
+_LOF_PREFIX_RX = re.compile(
+    r"\b(loss|knockdown|knock-?out|knockout|deletion|depletion|silencing|absence|"
+    r"reduction|downregulation)\s+of\b", re.I)
+_DOWN_RX = re.compile(
+    r"(\S+)\s+(?:acts?|is|are|lies?|functions?)\s+(downstream|upstream)\s+of\s+(\S+)", re.I)
+_REQUIRED_RX = re.compile(
+    r"\b(?:is|are|was|were|be|been)\s+(required|necessary|essential)\s+for\b", re.I)
+# Chinese direction vocabulary (materials may be in Chinese)
+_CN_POS_RX = re.compile(r"促进|激活|增强|诱导|上调|刺激|增加|招募|驱动|触发|上调")
+_CN_NEG_RX = re.compile(r"抑制|阻断|下调|减少|削弱|降解|拮抗|失活|敲除|敲低|缺失")
+_CN_MOD_RX = re.compile(r"磷酸化|去磷酸化|泛素化|乙酰化|甲基化|苏木化|羟化")
+_CN_AMB_RX = re.compile(r"调控|调节|影响|控制")
+_CN_PASSIVE_RX = re.compile(r"(\S{1,30})被(\S{1,30})(磷酸化|去磷酸化|泛素化|乙酰化|甲基化|抑制|激活|降解|阻断)")
+_CN_DOWN_RX = re.compile(r"(\S{1,30})(位于|处于)(\S{1,30}?)(?:的)?(下游|上游)")
+_CN_REQUIRED_RX = re.compile(r"(\S{1,30})(为|是)(\S{1,30})(所必需|所必需的条件|必需的)")
+_CN_LOF_RX = re.compile(r"(\S{1,30})(缺失|敲除|敲低|沉默|失活)")
+
+_AUDIT_TYPES = {
+    "activates", "stimulates", "inhibits", "represses", "regulates",
+    "phosphorylates", "dephosphorylates", "ubiquitinates", "polyubiquitinates",
+    "acetylates", "methylates", "sumoylates", "hydroxylates", "cleaves",
+    "degrades", "recruits", "transcriptionally_regulates", "translates",
+}
+_SIGN_MAP = {
+    "activates": "pos", "stimulates": "pos", "produces": "pos",
+    "recruits": "pos", "transcriptionally_regulates": "pos", "translates": "pos",
+    "inhibits": "neg", "represses": "neg", "degrades": "neg",
+    "cleaves": "neg", "dephosphorylates": "neg",
+    "phosphorylates": "mod", "ubiquitinates": "mod", "polyubiquitinates": "mod",
+    "acetylates": "mod", "methylates": "mod", "sumoylates": "mod",
+    "hydroxylates": "mod",
+}
+_MOD_SPECIFIC = {
+    "phosphorylates": re.compile(r"(?<![a-z])(?:auto-?)?phosphorylat\w+", re.I),
+    "dephosphorylates": re.compile(r"(?<![a-z])dephosphorylat\w+", re.I),
+    "ubiquitinates": re.compile(r"(?<![a-z])ubiquitinat\w+", re.I),
+    "polyubiquitinates": re.compile(r"(?<![a-z])poly-?ubiquitinat\w+", re.I),
+    "acetylates": re.compile(r"(?<![a-z])acetyl\w+", re.I),
+    "methylates": re.compile(r"(?<![a-z])methylat\w+", re.I),
+    "sumoylates": re.compile(r"(?<![a-z])sumoylat\w+", re.I),
+    "hydroxylates": re.compile(r"(?<![a-z])hydroxylat\w+", re.I),
+    "cleaves": re.compile(r"(?<![a-z])cleav\w+", re.I),
+    "degrades": re.compile(r"(?<![a-z])degrad\w+", re.I),
+}
+
+
+def _label_tokens(label):
+    """Fuzzy tokens of a label: word pieces (split BEFORE squashing, so
+    'MEK1/2' yields 'mek1') plus the full squash and squash_loose forms."""
+    toks = []
+    n = norm_text(str(label))
+    for piece in re.split(r"[^0-9A-Za-z\u4e00-\u9fff\u0370-\u03ff]+", n):
+        for t in (squash(piece), squash_loose(piece)):
+            if len(t) >= 3 and t not in toks:
+                toks.append(t)
+    for s in (squash(n), squash_loose(n)):
+        if s and s not in toks:
+            toks.append(s)
+    return toks
+
+
+def _names_label(tokens, nrm):
+    """True if a token occurs in nrm (dash/slash-joined copy, spaces kept).
+
+    Short Latin tokens require word boundaries so EGF does not match inside
+    EGFR; long tokens and CJK labels fall back to plain containment.
+    """
+    for t in tokens:
+        if not t:
+            continue
+        if any("\u4e00" <= ch <= "\u9fff" for ch in t):
+            if t in nrm:
+                return True
+            continue
+        if re.search(r"(?<![0-9a-z\u0370-\u03ff])" + re.escape(t) + r"(?![0-9a-z\u0370-\u03ff])", nrm):
+            return True
+        if len(t) >= 4 and t in nrm:
+            return True
+    return False
+
+
+def _span_for(tokens, nrm):
+    for t in tokens:
+        if not t:
+            continue
+        if any("\u4e00" <= ch <= "\u9fff" for ch in t):
+            i = nrm.find(t)
+            if i >= 0:
+                return i
+            continue
+        m = re.search(r"(?<![0-9a-z\u0370-\u03ff])" + re.escape(t) + r"(?![0-9a-z\u0370-\u03ff])", nrm)
+        if m:
+            return m.start()
+        if len(t) >= 4:
+            i = nrm.find(t)
+            if i >= 0:
+                return i
+    return None
+
+
+def _squash_quote(text):
+    """Lowercased text with spaces kept and intra-token dashes/slashes joined,
+    so 'MEK1/2' and 'IFN-γ' match their labels while word boundaries survive."""
+    nrm = norm_text(text).lower()
+    return re.sub(r"[-/–—·•]+", "", nrm)
+
+
+def _audit_one(rel, src_label, dst_label):
+    """Re-read one relation's quote and judge the declared direction.
+
+    Returns {status, note, effective_type, reverse} where status is one of
+    verified / corrected / unverified / no_quote / not_in_quote.  ``reverse``
+    means the endpoints must be swapped to match the quote.
+    """
+    rtype = rel["type"]
+    if rel["source"] == rel["target"]:
+        return {"status": "verified", "note": "self-relation; direction is reflexive",
+                "effective_type": None, "reverse": False}
+    quotes = [str(s["quote"]) for s in rel.get("sources") or []
+              if isinstance(s, dict) and s.get("quote")]
+    if not quotes:
+        return {"status": "no_quote", "note": "no verbatim quote on the relation",
+                "effective_type": None, "reverse": False}
+    if rtype not in _AUDIT_TYPES:
+        return {"status": "verified", "note": "structural relation; anchored by quote",
+                "effective_type": None, "reverse": False}
+
+    src_tok, dst_tok = _label_tokens(src_label), _label_tokens(dst_label)
+
+    def _judge(frag):
+        """Compare the verbs in frag (normalized text, spaces kept) with the
+        declared type. Returns (status, effective_type, note)."""
+        if rtype in _MOD_SPECIFIC:
+            rx = _MOD_SPECIFIC[rtype]
+            if rx.search(frag):
+                return "verified", None, "modification verb matches"
+            for t2, rx2 in _MOD_SPECIFIC.items():
+                if rx2.search(frag):
+                    return "corrected", t2, f"quote names '{t2}'"
+        # earliest verb wins: 'inhibited by phosphorylation' is an inhibition,
+        # 'phosphorylates and inhibits' is a modification
+        sign = None
+        sign_i = None
+        for kind, rx in (("mod", _MOD_RX), ("pos", _POSITIVE_RX), ("neg", _NEGATIVE_RX),
+                         ("mod", _CN_MOD_RX), ("pos", _CN_POS_RX), ("neg", _CN_NEG_RX)):
+            m = rx.search(frag)
+            if m and (sign_i is None or m.start() < sign_i):
+                sign, sign_i = kind, m.start()
+        declared = _SIGN_MAP.get(rtype)
+        if sign is None:
+            if _AMBIGUOUS_RX.search(frag) or _CN_AMB_RX.search(frag):
+                if declared is None:
+                    return "verified", None, "generic regulation verb matches the generic declared type"
+                return "unverified", None, "ambiguous verb (regulates/affects) — sign unknown"
+            return "unverified", None, "no directional verb found in the quote"
+        if declared in ("pos", "neg"):
+            if sign in ("pos", "neg") and sign != declared:
+                return ("corrected",
+                        "activates" if sign == "pos" else "inhibits",
+                        f"quote verb sign is {sign}, declared {declared}")
+            if sign == "mod":
+                eff = "phosphorylates"
+                f = frag.lower()
+                if "dephosphorylat" in f or "去磷酸化" in frag:
+                    eff = "dephosphorylates"
+                elif "ubiquitinat" in f or "泛素化" in frag:
+                    eff = "ubiquitinates"
+                elif "acetyl" in f or "乙酰化" in frag:
+                    eff = "acetylates"
+                elif "methylat" in f or "甲基化" in frag:
+                    eff = "methylates"
+                return "corrected", eff, "quote names a modification, not a sign"
+        if declared == "mod" and sign in ("pos", "neg"):
+            return ("corrected",
+                    "activates" if sign == "pos" else "inhibits",
+                    "quote has no modification verb")
+        if declared is None:
+            return "verified", None, f"declared generic; quote sign is {sign}"
+        return "verified", None, "verb sign consistent"
+
+    # prefer quotes naming both endpoints; try each until one yields a verdict
+    both, one = [], None
+    for q in quotes:
+        nq = _squash_quote(q)
+        s_ok = _names_label(src_tok, nq)
+        d_ok = _names_label(dst_tok, nq)
+        if s_ok and d_ok:
+            both.append(q)
+        elif (s_ok or d_ok) and one is None:
+            one = (q, s_ok, d_ok)
+
+    def _evaluate(q, has_src, has_dst):
+        nrm = _squash_quote(q)
+        # 1. upstream / downstream of: "dst acts downstream of src" -> src -> dst
+        m = _DOWN_RX.search(nrm)
+        cn = False
+        if not m:
+            m = _CN_DOWN_RX.search(nrm)
+            cn = m is not None
+        if m:
+            subj = m.group(1).lower()
+            obj = (m.group(3) or "").lower()
+            relw = (m.group(4).lower() if cn else m.group(2).lower())
+            if obj and _names_label(dst_tok, subj) and _names_label(src_tok, obj):
+                st, eff, note = _judge(nrm)
+                if st == "unverified" and "no directional verb" in note:
+                    st, eff, note = "verified", None, "direction established by upstream/downstream phrasing"
+                if relw in ("upstream", "上游"):
+                    return {"status": "corrected", "note": note, "effective_type": eff, "reverse": True}
+                return {"status": st, "note": note, "effective_type": eff, "reverse": False}
+        # 2. loss-of-function: "Loss of A <neg verb> B" -> A promotes B
+        m = _LOF_PREFIX_RX.search(nrm)
+        if m and has_src:
+            i = _span_for(src_tok, nrm)
+            if i is not None and m.start() < i and _NEGATIVE_RX.search(nrm[m.end():i + 120]):
+                if rtype in ("activates", "stimulates"):
+                    return {"status": "verified", "note": "loss-of-function double negative: A promotes B",
+                            "effective_type": None, "reverse": False}
+                return {"status": "corrected", "effective_type": "activates", "reverse": False,
+                        "note": "loss-of-function phrasing: A promotes B (double negative)"}
+        m2 = _CN_LOF_RX.search(nrm)
+        if m2 and has_src and _names_label(src_tok, m2.group(1)) and \
+                (_CN_NEG_RX.search(nrm[m2.end():m2.end() + 60]) or _CN_AMB_RX.search(nrm[m2.end():m2.end() + 60])):
+            if rtype in ("activates", "stimulates"):
+                return {"status": "verified", "note": "loss-of-function double negative: A promotes B",
+                        "effective_type": None, "reverse": False}
+            return {"status": "corrected", "effective_type": "activates", "reverse": False,
+                    "note": "loss-of-function phrasing: A promotes B (double negative)"}
+        # 3. passive voice: "SUBJ is <verb>ed by AGENT" -> AGENT -> SUBJ
+        m = _PASSIVE_RX.search(nrm)
+        if not m:
+            m = _CN_PASSIVE_RX.search(nrm)
+        if m:
+            if m.re is _CN_PASSIVE_RX:
+                subj_span, agent_span = m.group(1), m.group(2)
+                frag = nrm[m.start():m.end()]
+            else:
+                subj_span = nrm[max(0, m.start() - 70):m.start()]
+                agent_span = nrm[m.end():m.end() + 70]
+                frag = nrm[m.start():m.end()]
+            subj_s = _names_label(src_tok, subj_span)
+            subj_d = _names_label(dst_tok, subj_span)
+            ag_s = _names_label(src_tok, agent_span)
+            ag_d = _names_label(dst_tok, agent_span)
+            if (subj_s or subj_d) and (ag_s or ag_d):
+                st, eff, note = _judge(frag)
+                if subj_s and ag_d:
+                    return {"status": "corrected", "note": note + " (passive voice: the agent is the target; direction reversed)",
+                            "effective_type": eff, "reverse": True}
+                if subj_d and ag_s:
+                    return {"status": st, "note": note + " (passive voice: the agent is the source)",
+                            "effective_type": eff, "reverse": False}
+                return {"status": "unverified", "note": "passive phrasing does not resolve endpoints",
+                        "effective_type": None, "reverse": False}
+        # 4. "A is required for B" -> A -> B
+        m = _REQUIRED_RX.search(nrm)
+        if m:
+            before = nrm[max(0, m.start() - 70):m.start()]
+            after = nrm[m.end():m.end() + 70]
+            subj_s = _names_label(src_tok, before)
+            subj_d = _names_label(dst_tok, before)
+            obj_d = _names_label(dst_tok, after)
+            obj_s = _names_label(src_tok, after)
+            if (subj_s or subj_d) and (obj_s or obj_d):
+                st, eff, note = _judge(nrm)
+                if subj_s and obj_d:
+                    return {"status": st, "note": note + " (required-for phrasing)", "effective_type": eff, "reverse": False}
+                if subj_d and obj_s:
+                    return {"status": "corrected", "note": note + " (required-for phrasing: subject is the target; direction reversed)",
+                            "effective_type": eff, "reverse": True}
+        m = _CN_REQUIRED_RX.search(nrm)
+        if m:
+            if _names_label(src_tok, m.group(1)) and _names_label(dst_tok, m.group(3)):
+                st, eff, note = _judge(nrm)
+                return {"status": st, "note": note + " (Chinese required-for phrasing)", "effective_type": eff, "reverse": False}
+            if _names_label(dst_tok, m.group(1)) and _names_label(src_tok, m.group(3)):
+                st, eff, note = _judge(nrm)
+                return {"status": "corrected", "note": note + " (Chinese required-for phrasing: direction reversed)",
+                        "effective_type": eff, "reverse": True}
+        # 5. plain active voice between the two named endpoints
+        if has_src and has_dst:
+            i_s, i_d = _span_for(src_tok, nrm), _span_for(dst_tok, nrm)
+            if i_s is None or i_d is None:
+                i_s, i_d = -1, -1
+            if i_s == i_d and i_s >= 0:
+                # one label's token is nested inside the other's (EGF in EGFR);
+                # re-locate the longer label's span beyond the shorter one
+                for t in sorted(dst_tok + src_tok, key=len, reverse=True):
+                    j = nrm.find(t, i_s + 1)
+                    if j >= 0 and j != i_s:
+                        if t in dst_tok:
+                            i_d = j
+                        else:
+                            i_s = j
+                        break
+            if i_s < 0 or i_d < 0 or i_s == i_d:
+                return {"status": "unverified", "note": "labels collide in the quote; direction unresolved",
+                        "effective_type": None, "reverse": False}
+            lo, hi = min(i_s, i_d), max(i_s, i_d)
+            frag = nrm[lo:hi + 80]
+            st, eff, note = _judge(frag)
+            if i_s > i_d and st in ("verified", "corrected"):
+                return {"status": "corrected", "note": note + " (sentence names the target before the source; direction reversed)",
+                        "effective_type": eff, "reverse": True}
+            return {"status": st, "note": note, "effective_type": eff, "reverse": False}
+        # 6. one endpoint named: check the sign of the verb on either side
+        if has_src:
+            i = _span_for(src_tok, nrm)
+            if i is not None:
+                st, eff, note = _judge(nrm[max(0, i - 60):i + 80])
+                return {"status": st, "note": note + " (only the source is named)", "effective_type": eff, "reverse": False}
+        if has_dst:
+            i = _span_for(dst_tok, nrm)
+            if i is not None:
+                st, eff, note = _judge(nrm[max(0, i - 60):i + 80])
+                return {"status": st, "note": note + " (only the target is named)", "effective_type": eff, "reverse": False}
+        return {"status": "unverified", "note": "quote names neither endpoint",
+                "effective_type": None, "reverse": False}
+
+    last = None
+    for q in both:
+        res = _evaluate(q, True, True)
+        if res["status"] in ("verified", "corrected"):
+            return res
+        last = res
+    if last is not None:
+        return last
+    if one is not None:
+        q, s_ok, d_ok = one
+        return _evaluate(q, s_ok, d_ok)
+    return {"status": "not_in_quote", "note": "quote names neither endpoint",
+            "effective_type": None, "reverse": False}
+
+
+def audit_relations(relations, entities):
+    """Annotate every relation with an audit dict and return issues.
+
+    verified      declared direction/sign agrees with the quote
+    corrected     quote contradicts the declaration; the relation is rewritten
+                  (endpoints flipped and/or type fixed) and a warning documents
+                  the original claim
+    unverified    quote present but the direction cannot be established; the
+                  edge renders grey dashed with '?' until confirmed
+    no_quote      no verbatim quote at all; rendered grey with '?'
+    not_in_quote  quote exists but names neither endpoint; rendered grey with '?'
+    """
+    by_id = {e["id"]: e for e in entities}
+    issues = []
+    for r in relations:
+        src_lbl = by_id.get(r["source"], {}).get("label", r["source"])
+        dst_lbl = by_id.get(r["target"], {}).get("label", r["target"])
+        r["_orig"] = {"source": r["source"], "target": r["target"], "type": r["type"]}
+        a = _audit_one(r, src_lbl, dst_lbl)
+        r["audit"] = {k: a[k] for k in ("status", "note", "effective_type", "reverse")}
+        st = a["status"]
+        if st == "corrected":
+            old = (r["_orig"]["source"], r["_orig"]["target"], r["_orig"]["type"])
+            if a.get("reverse"):
+                r["source"], r["target"] = r["target"], r["source"]
+            if a.get("effective_type") in RELATION_TYPES:
+                r["type"] = a["effective_type"]
+                r["directed"], r["arrow"], r["line"] = RELATION_TYPES[a["effective_type"]]
+            r["audit"]["applied"] = {"source": r["source"], "target": r["target"], "type": r["type"]}
+            issues.append({"level": "warning", "code": "direction_corrected",
+                           "msg": f"relation {r['id']} was '{old[0]}->{old[1]} ({old[2]})'; "
+                                  f"quote says otherwise -> corrected to '{r['source']}->{r['target']} ({r['type']})': {a['note']}",
+                           "hint": "keep the corrected form or fix the quote"})
+        elif st == "unverified":
+            issues.append({"level": "warning", "code": "direction_unverified",
+                           "msg": f"relation {r['id']} direction unverified from its quote ({a['note']}); rendered grey with '?'",
+                           "hint": "supply a quote naming both endpoints and the regulating verb, or mark the relation explicitly uncertain"})
+        elif st == "no_quote":
+            issues.append({"level": "warning", "code": "direction_unverified",
+                           "msg": f"relation {r['id']} has no verbatim quote; direction unverified"})
+        elif st == "not_in_quote":
+            issues.append({"level": "warning", "code": "direction_unverified",
+                           "msg": f"relation {r['id']} quote names neither endpoint; direction unverified"})
+    return issues
