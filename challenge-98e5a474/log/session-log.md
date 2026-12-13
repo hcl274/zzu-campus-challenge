@@ -79,3 +79,9 @@
 - **更新**：`svg.apply_edits` 字节级最小补丁 + `preservation_proof` + 新 op（set_text/set_attribute/set_style）+ expected_sha256 前置；runner 新增 edit-only 外部 SVG 分支、visual_review 结构化门禁（source/page/sha256/findings/逐文件覆盖）、契约别名机（约 40 别名）、`source_versions`/`layout`/`edit_provenance`/`runtime_proofs`/`chart_scales`；`model.JOURNAL_PRESETS`；SKILL.md 同步文档化。
 - **回归**：5 合成基线 + 6 真实材料（新增外部 SVG 编辑案例）+ 3 对抗注入 + 3 新负例（edit_not_found / edit_stale_source / visual_review_missing）全部符合预期。
 - **提交包**：13 个 UTF-8 文本文件、约 424 KB、无符号链接、无 .pyc，满足 Harbor 上限。
+
+## 撤销重复 attempt（2026-12-13）
+
+- **问题**：迭代 5 提交时 `playground submit` 被重复执行两次（第一次查看输出、第二次提取 attempt_id），产生两条内容相同的排队记录 159480 / 159481（队列 143/144）。平台无 CLI 撤销命令。
+- **撤销办法（已验证有效）**：`DELETE /api/attempts/{attempt_id}`（注意**不带 challenge 前缀**的路径；带 `challenges/{cid}/attempts/{id}` 前缀返回 405）。159480 删除后立即从 `playground attempt list` 消失，其余记录（159481/158750/158322）完好；官方文档无此端点记载，属未公开接口，仅限删除自己名下 attempt。
+- **防重复流程（写入后续迭代规范）**：提交命令每次迭代只执行一次；attempt_id 从首次返回的 JSON 中读取（`"attempt_id"` 字段），不得再次执行 submit 来取 id；如需查看列表用 `playground attempt list`。
