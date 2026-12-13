@@ -115,6 +115,18 @@ def inspect_template(pptx_path):
                 "placeholders": phs,
             })
         catalog["masters"].append(m)
+    # B2: hand-layout (stencil) evidence — designs that live on the template's own
+    # sample slides instead of placeholders. Best effort; failure keeps catalog usable.
+    try:
+        from . import stencil
+        analysis = stencil.analyze_stencil_layouts(str(pptx_path))
+        catalog["hand_layouts"] = list(analysis.get("hand_layouts") or [])
+        catalog["stencil_for"] = dict(analysis.get("stencil_for") or {})
+        catalog["stencils"] = analysis
+    except Exception:
+        catalog["hand_layouts"] = []
+        catalog["stencil_for"] = {}
+        catalog["stencils"] = {"note": "stencil 分析不可用"}
     return catalog
 
 

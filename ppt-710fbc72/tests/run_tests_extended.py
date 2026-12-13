@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from slidefit import run as slidefit_run, consistency, content  # noqa: E402
 from pptx import Presentation  # noqa: E402
 from pptx.util import Inches  # noqa: E402
+from pptx.enum.shapes import MSO_SHAPE_TYPE  # noqa: E402
 from PIL import Image  # noqa: E402
 
 RESULTS = []
@@ -268,6 +269,123 @@ def test_docs_round1(base):
     check("SUBMISSION quantified gains", "贴合率" in sub and "gain.json" in sub and "+60 pp" in sub)
 
 
+def _walk_charts(shapes, out):
+    for sh in shapes:
+        if getattr(sh, "has_chart", False) and sh.has_chart:
+            for ser in sh.chart.plots[0].series:
+                out.append((str(ser.name), [round(float(v), 4) for v in ser.values]))
+        if sh.shape_type == MSO_SHAPE_TYPE.GROUP:
+            _walk_charts(sh.shapes, out)
+    return out
+
+
+def test_object_migration(base):
+    """Round-2 B1: native chart, group, connector, picture migrate with parts intact."""
+    _template(base)
+    im = os.path.join(base, "device.png")
+    _img(im, 640, 400, "#78283C")
+    from pptx.chart.data import CategoryChartData
+    from pptx.enum.chart import XL_CHART_TYPE
+    from pptx.enum.shapes import MSO_SHAPE, MSO_CONNECTOR
+    d = Presentation()
+    s = d.slides.add_slide(d.slide_layouts[0])
+    s.shapes.title.text = "输运测量汇报"
+    s.placeholders[1].text = "张三"
+    s2 = d.slides.add_slide(d.slide_layouts[1])
+    s2.shapes.title.text = "电导率结果"
+    s2.placeholders[1].text = "电导率随栅压变化如图表；矩形块为器件区。"
+    cd = CategoryChartData()
+    cd.categories = ["Vg=-20V", "Vg=0V", "Vg=+20V"]
+    cd.add_series("样品A", (1.2, 3.4, 5.6))
+    s2.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(2), Inches(3), Inches(6), Inches(4), cd)
+    s2.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(8.6), Inches(1.6), Inches(1.2), Inches(1.8))
+    s2.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(10.3), Inches(1.6), Inches(1.2), Inches(1.8))
+    s2.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Inches(9.8), Inches(2.5), Inches(10.3), Inches(2.5))
+    s2.shapes.add_picture(im, Inches(8.6), Inches(4.6), width=Inches(2.9))
+    d.save(os.path.join(base, "start.pptx"))
+    _case(base, "b1-case")
+    r = _run(base)
+    om = r.get("object_migration") or {}
+    check("B1 result success", r.get("status") == "success", str(r.get("render", {}).get("pdf_message")))
+    check("B1 selected page", om.get("migrated_pages") == [2], str(om.get("migrated_pages")))
+    check("B1 cloned objects", (om.get("cloned_total") or 0) == 5, str(om.get("cloned_total")))
+    check("B1 audit ok", (om.get("audit") or {}).get("verdict") == "ok", str(om.get("audit", {}).get("note")))
+    out_prs = Presentation(os.path.join(base, "out", "presentation.pptx"))
+    series = _walk_charts(out_prs.slides[1].shapes, [])
+    check("B1 chart data fidelity",
+          any(n == "样品A" and v == [1.2, 3.4, 5.6] for n, v in series), str(series))
+    check("B1 4:3->16:9 wrapped", om.get("wrapped_in_group_pages") == [2],
+          str(om.get("wrapped_in_group_pages")))
+
+
+def test_stencil_route(base):
+    """Round-2 B2: hand-layout template -> sample-slide clone + text swap, clean deck."""
+    import zipfile
+    from lxml import etree
+    P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
+    _template(base)
+    p = Presentation(os.path.join(base, "template.pptx"))
+    im = os.path.join(base, "deco.png")
+    _img(im, 1600, 900, "#1E3E78")
+    s = p.slides.add_slide(p.slide_layouts[0])
+    tb = s.shapes.add_textbox(Inches(0.6), Inches(1.2), Inches(8), Inches(1.6))
+    tb.text_frame.text = "壹·开篇"
+    tb2 = s.shapes.add_textbox(Inches(0.9), Inches(3.4), Inches(7), Inches(2.4))
+    tb2.text_frame.text = "示例副标题"
+    s.shapes.add_picture(im, Inches(9.4), Inches(0.9), width=Inches(3.3))
+    p.save(os.path.join(base, "template.pptx"))
+    # strip title/body/ctrTitle/subTitle ph declarations from layout 1 XML
+    with zipfile.ZipFile(os.path.join(base, "template.pptx")) as z:
+        names = z.namelist()
+        data = {n: z.read(n) for n in names}
+        infos = {n: z.getinfo(n) for n in names}
+    ln = "ppt/slideLayouts/slideLayout1.xml"
+    root = etree.fromstring(data[ln])
+    tree = root.find(f"{{{P_NS}}}cSld").find(f"{{{P_NS}}}spTree")
+    for sp in list(tree.iter(f"{{{P_NS}}}sp")):
+        ph = sp.find(f"{{{P_NS}}}nvSpPr/{{{P_NS}}}nvPr/{{{P_NS}}}ph")
+        if ph is not None and ph.get("type") in ("title", "body", "ctrTitle", "subTitle"):
+            sp.getparent().remove(sp)
+    data[ln] = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    tmp = os.path.join(base, "template_hand.pptx")
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zo:
+        for n in names:
+            zo.writestr(infos[n], data[n])
+    os.replace(tmp, os.path.join(base, "template.pptx"))
+    # 2-page start deck so page 1 = cover -> hand layout gets chosen
+    d = Presentation()
+    s0 = d.slides.add_slide(d.slide_layouts[0])
+    s0.shapes.title.text = "拓扑绝缘体表面态输运"
+    s0.placeholders[1].text = "李华 · 物理学院"
+    s1 = d.slides.add_slide(d.slide_layouts[1])
+    s1.shapes.title.text = "表面态"
+    s1.placeholders[1].text = "螺旋性表面态受时间反演保护。"
+    d.save(os.path.join(base, "start.pptx"))
+    _case(base, "b2-case")
+    r = _run(base)
+    om = r.get("object_migration") or {}
+    check("B2 result success", r.get("status") == "success", str(r.get("render", {}).get("pdf_message")))
+    check("B2 stencil page", om.get("stencil_pages") == [1], str(om.get("stencil_pages")))
+    check("B2 audit ok", (om.get("audit") or {}).get("verdict") == "ok", str(om.get("audit", {}).get("note")))
+    from pptx.enum.shapes import PP_PLACEHOLDER_TYPE
+    out_prs = Presentation(os.path.join(base, "out", "presentation.pptx"))
+    check("B2 template demo slides dropped", len(out_prs.slides) == 2, str(len(out_prs.slides)))
+    s1out = out_prs.slides[0]
+    ph_types = set()
+    for sh in s1out.shapes:
+        try:
+            ph_types.add(str(sh.placeholder_format.type))
+        except Exception:
+            pass
+    content_ph = {str(PP_PLACEHOLDER_TYPE.TITLE), str(PP_PLACEHOLDER_TYPE.BODY),
+                  str(PP_PLACEHOLDER_TYPE.CENTER_TITLE), str(PP_PLACEHOLDER_TYPE.SUBTITLE)}
+    check("B2 no title/body ph on stencil page", not (ph_types & content_ph), str(ph_types))
+    texts = [sh.text_frame.text for sh in s1out.shapes if sh.has_text_frame and sh.text_frame.text]
+    check("B2 title swapped", any("拓扑绝缘体表面态输运" in t for t in texts), str(texts))
+    pics = [sh for sh in s1out.shapes if sh.shape_type == MSO_SHAPE_TYPE.PICTURE]
+    check("B2 design picture cloned", len(pics) == 1, str(len(pics)))
+
+
 def main():
     base = tempfile.mkdtemp(prefix="slidefit-ext-")
     try:
@@ -275,7 +393,8 @@ def main():
                    test_missing_image, test_overflow_to_notes, test_deterministic,
                    test_ungrounded_number_unit,
                    test_evidence_and_gain, test_number_gate, test_render_audits,
-                   test_budget_guard, test_docs_round1):
+                   test_budget_guard, test_docs_round1,
+                   test_object_migration, test_stencil_route):
             sub = os.path.join(base, fn.__name__)
             os.makedirs(sub, exist_ok=True)
             try:

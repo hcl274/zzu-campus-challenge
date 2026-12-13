@@ -72,19 +72,21 @@ python3 -m slidefit.run --input /input --task /input/task.md \
 5. **字体/溢出适配**：主题 latin/ea/cs 三族 + 回退链；估算行数后**有界缩字号**（正文≥12pt、标题≥20pt），地板仍溢出就**把尾部要点移入备注**并记录，不无限缩小。
 6. **OOXML 级校验** `slidefit/verify.py`：逐页核查 `slide→slideLayout→slideMaster→theme` 关系链、占位符 type/idx 声明、媒体关系、native 页码域、theme 指纹。
 7. **内容一致性 + 数字门禁** `slidefit/consistency.py`：图号/数值+单位迁移核对；**逐字数字门禁**（输出数字必须逐一在来源出现），四态 `pass / warn_not_found / skipped_no_evidence`。
-8. **逐页格式对账** `slidefit/evidence.py`：每页 `format_fit` 表（主题字体/占位符几何/图片宽高比：模板值 → 实际值 → 是否一致）、继承链、`effective_level` 四层、几何审计，产出 `audit_evidence.json` 与 `fit_match_rate`。
+8. **逐页格式对账** `slidefit/evidence.py`：每页 `format_fit` 表（主题字体/占位符几何/图片宽高比：模板值 → 实际值 → 是否一致）、继承链、`effective_level` 四层、几何审计、页内复杂对象计数，产出 `audit_evidence.json` 与 `fit_match_rate`。
 9. **无模板基线对照** `slidefit/baseline.py`：同内容用"没加载 Skill"的默认模板重建一份 `baseline.pptx`，五维对比算量化增益（贴合率基线→成品、改版页数、需人工修正页数、数字溯源率、渲染完整性），产出 `gain.json`。
-10. **渲染复核** `slidefit/render.py`：LibreOffice 导出 PDF + 逐页 PNG；**可见文本审计**（pdftotext 核对标题/正文真的渲染出来）+ **pdffonts 字体替换审计**（声明 vs 实际内嵌，如实记录）。
-11. **result.json**：`case_id` + `output_contract` 全键 + `status/sources/uncertainty/change_log` + 上面的 audit_evidence/fit_match_rate/gain/render_audit/budget。
+10. **object 级迁移** `slidefit/migrate.py`（B1）：起始稿页含原生图表/组合/连接线/OLE/≥3 图时，以 XML 子树 + 完整 part 关系树确定性克隆进真实版式页（media/chart/style/colors/themeOverride/xlsx/OLE 部件逐一克隆并重映射 r:id，cNvPr 两遍重编号 + 连接线端点重写/剔除，SmartArt 跳过并如实披露）；4:3→16:9 整页**等比**缩放 + 居中 letterbox（不非等比拉伸）；成品逐页 object 审计（悬空 r: 引用、cNvPr 重复、chart 内部引用）写入 `object_audit.json`。
+11. **stencil 分流** `slidefit/stencil.py`（B2）：版式有占位符走真实占位符路线；设计全在模板示例页的"手工排版型"模板，走"克隆示例页形状树 + 按字号排序置换标题/正文 + 保留全部装饰"，页面仍真实绑定该版式；模板自带示例页从成品中移除（不把模板占位文案混进交付）。
+12. **渲染复核** `slidefit/render.py`：LibreOffice 导出 PDF + 逐页 PNG；**可见文本审计**（pdftotext 核对标题/正文真的渲染出来）+ **pdffonts 字体替换审计**（声明 vs 实际内嵌，如实记录）。
+13. **result.json**：`case_id` + `output_contract` 全键 + `status/sources/uncertainty/change_log` + audit_evidence/fit_match_rate/gain/render_audit/budget + `object_migration`（迁移页/克隆数/等比缩放页/审计结论）。
 
 ## 输出（都在 `/app/output`）
 
 - `presentation.pptx`（真实继承母版/版式的可编辑文件）、`presentation.pdf`、`slide-*.png`
-- `template_catalog.json`、`content_inventory.json`、`page_plan.json`
+- `template_catalog.json`（含 hand_layouts/stencil_for 分析）、`content_inventory.json`（含每页 complex_objects）、`page_plan.json`
 - `verification.json`（继承关系核查）、`consistency.json`（内容一致性 + 数字门禁）
-- `audit_evidence.json`（逐页对账）、`gain.json`（五维量化增益）、`baseline.pptx` + `baseline_evidence.json`（无模板基线对照）
-- `deviations.json` / `deviations.md`（逐页偏差）、`page_evidence_mapping.json`（页级证据映射）
-- `result.json`（`case_id` + 全部 `output_contract` 字段 + `status`/`sources`/`uncertainty`/`change_log` + `gain`/`render_audit`/`budget`）
+- `audit_evidence.json`（逐页对账）、`object_audit.json`（object 审计）、`gain.json`（五维量化增益）、`baseline.pptx` + `baseline_evidence.json`（无模板基线对照）
+- `deviations.json` / `deviations.md`（逐页偏差 + object_migration/stencil 报告）、`page_evidence_mapping.json`（页级证据映射）
+- `result.json`（`case_id` + 全部 `output_contract` 字段 + `status`/`sources`/`uncertainty`/`change_log` + `gain`/`render_audit`/`object_migration`/`budget`）
 
 ## 真实母版继承的判据（重点）
 
@@ -102,15 +104,17 @@ python3 -m slidefit.run --input /input --task /input/task.md \
 | 情况 | 处理 |
 |---|---|
 | 模板缺失 | 直接失败并写明（模板是继承前提），不生成伪模板 |
-| 版式缺正文占位符 | 降级为文本框，写入 `degradations` |
+| 版式缺正文占位符 | 手工排版型模板走 stencil 分流（克隆示例页形状树换文）；仍不可用则降级文本框并写 `degradations` |
 | 图片文件缺失 | 跳过并写入 `degradations`，不静默丢弃 |
 | 长标题/多行正文 | 有界缩字号；仍溢出则记录待人工复核 |
 | 字体缺失 | EA 字体按回退链替换，写入 `font_changes` |
+| object 级迁移失败/部分跳过 | 单对象失败不影响整页；回退常规搬图或在 `object_migration` 报告中如实记录 |
 | 渲染失败 | `result.json` 标 `partial/failed`，保留已完成的 pptx 与原因 |
 | 图号/数值缺失 | 记入 `consistency.json` 与 `uncertainty` |
 
 ## 已知限制
 
-- 不重算统计与显著性；不重绘原始图表（仅等比缩放迁移）；不生成"伪母版"。
-- 跨文件复制复杂对象（SmartArt、OLE 嵌入、音频）当前未迁移，遇到时明确记录限制，不静默丢失。
+- 不重算统计与显著性；不重绘原始图表（原样迁移，数据逐值保真）；不生成"伪母版"。
+- SmartArt（dgm 部件）当前不迁移，记录"如实披露"并保留文字等价页；OLE 嵌入部件随 object 级迁移克隆。
+- 4:3→16:9 的 object 级迁移为整页等比缩放 + 居中留边（不做非等比拉伸）。
 - 文本溢出是启发式估计，最终以渲染 PDF 目检为准（见 `checklist.md`）。

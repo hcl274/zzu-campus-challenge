@@ -419,6 +419,34 @@ def _page_evidence(idx, slide, pages, dev_by_page, major, minor, cat_fp,
 
     geometry_audit = _geometry_audit_report(title_shape, body_shape, layout_cat, narrowed)
 
+    # B1/B2: 页内复杂对象计数（成品侧事实，与 plan 的 complex_objects 对照）
+    objects = {"charts": 0, "groups": 0, "connectors": 0, "ole": 0,
+               "pictures": 0, "tables": 0}
+    try:
+        from lxml import etree
+        P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
+        C_NS = "http://schemas.openxmlformats.org/drawingml/2006/chart"
+        A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+        for el in slide.shapes._spTree.iter():
+            q = etree.QName(el)
+            if q.namespace == P_NS and q.localname == "cxnSp":
+                objects["connectors"] += 1
+            elif q.namespace == P_NS and q.localname == "grpSp":
+                objects["groups"] += 1
+            elif q.namespace == P_NS and q.localname == "pic":
+                objects["pictures"] += 1
+            elif q.namespace == C_NS and q.localname == "chart":
+                objects["charts"] += 1
+            elif q.localname == "oleObj":
+                objects["ole"] += 1
+            elif q.namespace == A_NS and q.localname == "tbl":
+                objects["tables"] += 1
+        objects["count"] = sum(objects.values())
+    except Exception:
+        objects = {"note": "计数失败"}
+    if page.get("stencil"):
+        objects["stencil_sample"] = page.get("stencil", {}).get("sample")
+
     return {
         "page": idx,
         "role": page.get("role") or "content",
@@ -432,6 +460,7 @@ def _page_evidence(idx, slide, pages, dev_by_page, major, minor, cat_fp,
         "effective_level": _effective_level(slide),
         "format_fit": format_fit,
         "geometry_audit": geometry_audit,
+        "objects": objects,
     }
 
 

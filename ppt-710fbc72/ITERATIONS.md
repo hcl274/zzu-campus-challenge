@@ -103,7 +103,26 @@
 
 **验证**：`tests/run_tests.py` 12/12；`tests/run_tests_extended.py` 34/34（新增 5 组：对账/增益、门禁四态、渲染审计、预算守卫、文档合规）。真实夹具（自定义主题 Cambria/微软雅黑 + 4 页中文稿）实测：贴合率基线 36% → 96%（+60pp）、改版 4/4 页、0 页人工修正、数字 4/4 溯源、渲染 4=4、可见文本 ok、字体替换如实记录。
 
+## 迭代 v6：冲分第 2 轮（object 级迁移 + 手工模板 stencil 分流）
+
+**目标**：按提升规划第 2 轮实施 B1（起始稿 object 级迁移）与 B2（手工排版型模板 stencil 分流），把"实际效果"硬能力补齐（对标 79 分方案的 object 迁移 + 防手工模板整例退化），全部叠加在 v5 核心上，不重写。
+
+**更新内容**：
+
+- **B1 新模块 `slidefit/migrate.py`（710 行）**：`clone_objects_into_target` 把起始稿某页的**非占位符内容对象**以 XML 子树 + 完整 part 关系树确定性克隆进真实版式页——media/chart/style/colors/themeOverride/xlsx 工作簿/OLE 任一部件递归克隆并按 old→new 重写 r: 引用；partname 按族确定性分配、按 partname 去重防环；SmartArt/占位符跳过并披露；两遍法 cNvPr 重编号 + stCxn/endCxn 重写（指向未克隆形状的连接线整体剔除）；4:3→16:9 整页等比缩放 + 居中 letterbox；`audit_cloned_objects` 逐页审计悬空 r: 引用/cNvPr 重复/chart 内部引用；`replace_text_shapes` 字号排序换文（B2 用）。
+- **B2 新模块 `slidefit/stencil.py`（431 行）**：`analyze_stencil_layouts` 探测手工排版版式（版式无 title/body 占位符声明 + 模板示例页 ≥2 个带文本自由形状，常规模板恒返回空集）；`build_stencil_page` 在同一版式新页上克隆模板示例页形状树、删除 add_slide 实例化的 title/body 类占位符（保留 dt/ftr/sldNum）、按字号排序置换标题/正文（新 run 继承设计 rPr、装饰文字原样保留）；失败/骨架不足只记录警告绝不抛异常。
+- **管线接线**：content.py 每页 `complex_objects` 计数（chart/group/connector/OLE/pictures）；template.py 产出 `hand_layouts/stencil_for/stencils`；plan_pages 标记 `migrate_from_deck` 与 `stencil`；build_deck 加 stencil 路由与 object 迁移路由（迁移成功则跳过常规搬图/建表防重复，失败回退）；**模板自带示例页从成品移除**并注销同名 part；run.py 产出 `object_audit.json` + result.json `object_migration` 汇总；evidence.py 每页 `objects` 计数。
+- 测试：扩展套件新增 2 组（B1：原生图表克隆后**数据逐值一致**（1.2/3.4/5.6）、5 对象全克隆、审计 ok、4:3→16:9 等比包裹；B2：stencil 页标题置换、无 title/body 占位符、设计图片保留、模板示例页清空、审计 ok），扩展 34 → 47 项。
+
+**发现的问题 → 修复（本轮踩中最深的两个 OOXML 坑）**：
+
+1. **恢复 dt/ftr/sldNum 时的 cNvPr id 冲突**：`_restore_footer_placeholders` 取 max 时只扫 `p:sp` 直子且漏掉 spTree 根 cNvPr(id=1)；手工版式（title/body 占位符被剥掉后 dt/ftr/sldNum id 为 1/2/3）会把日期占位符编成 id=1 与根冲突 → LibreOffice 拒载。修复：max 取**全部后代** cNvPr（含根），从 max+1 分配。
+2. **模板示例页删除留下孤儿 part → zip 同名成员**：python-pptx 按 `len(sldIdLst)+1` 给新 slide 编 partname，删除示例页 sldId 后新幻灯片又拿 slide1.xml，与孤儿 part 重名 → 成品 zip 出现两个 `ppt/slides/slide1.xml`，LibreOffice 直接拒载。修复：`_drop_template_slides` 同时注销示例页的 slide/notes part（`drop_rel` + 注册表 pop）。
+3. **4:3→16:9 缩放组非等比拉伸**：初版 xfrm ext=目标画布尺寸导致内容被横向拉宽 33%、右侧形状越过页边被裁。修复：min 比率等比缩放 + 居中 letterbox（`_make_scale_group`）。
+
+**验证**：`tests/run_tests.py` 12/12；`tests/run_tests_extended.py` 47/47。真实夹具：B1（原生柱状图+组合+连接线+图，4:3 稿 → 16:9 模板）status=success、object 审计 ok、图表数据逐值一致、渲染 PNG 目检无越界无裁切、页脚/页码正常；B2（手工封面模板+示例页）status=success、stencil 页设计完整保真（背景图+装饰标签+大标题换文）、第 2 页常规占位符路线、可见文本 ok；custom 主题夹具回归不变（贴合率 36%→96%，+60pp）。
+
 ## 当前状态
 
-- 测试：`tests/run_tests.py` 12/12，`tests/run_tests_extended.py` 34/34。
+- 测试：`tests/run_tests.py` 12/12，`tests/run_tests_extended.py` 47/47。
 - 提交配额：已用 1/5。本轮按要求只推 GitHub，**未提交平台**。

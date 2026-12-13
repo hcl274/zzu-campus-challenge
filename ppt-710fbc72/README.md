@@ -6,7 +6,7 @@
 
 把论文/已有演示稿迁移到指定 PPT 模板，真实继承目标母版/版式/主题，保留科学内容与可编辑性，并做 OOXML 校验 + PDF/PNG 渲染复核 + 逐页偏差记录。
 
-**最近一轮重点能力**：逐页对账（`audit_evidence.json`：format_fit 表/继承链/effective_level/几何审计 + `fit_match_rate`）、**无模板基线双份构建 + 五维量化增益**（`gain.json`，实测贴合率 36%→96%）、四态数字门禁、PDF 可见文本与字体替换审计、执行预算协议（`--deadline-seconds` 守卫）；以及此前的页脚/日期/native 页码恢复、theme 指纹、溢出移备注、确定性输出、契约类型保持。
+**最近一轮重点能力**：**object 级迁移**（原生图表/组合/连接线/OLE 以 part 树级别克隆，chart 工作簿数据逐值保真，4:3→16:9 整页等比缩放；SmartArt 如实披露）+ **手工模板 stencil 分流**（设计在示例页的模板克隆形状树换文、装饰全保留、示例页不混入成品）；以及此前的逐页对账、无模板基线量化增益、四态数字门禁、可见文本/字体替换审计、执行预算协议、页脚/native 页码恢复、theme 指纹、确定性输出。
 
 ## 目录
 
@@ -30,10 +30,12 @@ ppt-710fbc72/
 │   ├── consistency.py      # 图号/数值单位一致性 + 四态数字门禁
 │   ├── evidence.py         # 逐页对账：format_fit/继承链/effective_level/几何审计
 │   ├── baseline.py         # 无模板基线双份构建 + 五维量化增益
+│   ├── migrate.py          # B1 object 级迁移（chart/OLE/组合/连接线部件树克隆+审计）
+│   ├── stencil.py          # B2 手工排版模板分流（示例页克隆换文）
 │   ├── render.py           # LibreOffice PDF/PNG + 可见文本/字体替换审计
 │   └── utils.py            # 单位换算/字体/折行估算/确定性 zip
 ├── examples/               # 最小调用示例（文本）
-└── tests/                  # 本地测试与合成夹具（12 基础 + 34 扩展）
+└── tests/                  # 本地测试与合成夹具（12 基础 + 47 扩展）
 ```
 
 ## 快速开始

@@ -9,6 +9,8 @@ from pptx.oxml.ns import qn
 
 from . import template as T
 from . import utils
+from . import migrate as MIGRATE
+from . import stencil as STENCIL
 
 ROLE_KEYWORDS = [
     ("cover", ["封面", "cover", "title page", "标题页", "首页"]),
@@ -95,6 +97,17 @@ def plan_pages(inventory, catalog, task_instruction=""):
                 elif role not in ("conclusion", "discussion", "acknowledgement"):
                     role = "conclusion"
             layout, reason = choose_layout(role, catalog)
+            co = s.get("complex_objects") or {}
+            use_migrate = bool(
+                co.get("charts") or co.get("groups") or co.get("connectors")
+                or co.get("ole") or (co.get("pictures") or 0) >= 3
+            )
+            stencil_spec = None
+            stencil_for = catalog.get("stencil_for") or {}
+            if layout is not None and layout.get("name") in stencil_for:
+                samples = stencil_for[layout["name"]]
+                if samples:
+                    stencil_spec = {"sample": samples[0]}
             pages.append({
                 "role": role,
                 "source": s.get("source"),
@@ -108,6 +121,10 @@ def plan_pages(inventory, catalog, task_instruction=""):
                 "layout_name": layout["name"] if layout else None,
                 "master_index": layout["master_index"] if layout else None,
                 "match_reason": reason,
+                "complex_objects": co,
+                "migrate_from_deck": use_migrate,
+                "deck_path": deck.get("path"),
+                "stencil": stencil_spec,
             })
         return pages
     # No deck: derive a canonical structure from the paper.
@@ -139,6 +156,10 @@ def _mk(role, title, body, text, images, tables, notes, catalog):
         "layout_name": layout["name"] if layout else None,
         "master_index": layout["master_index"] if layout else None,
         "match_reason": reason,
+        "complex_objects": {},
+        "migrate_from_deck": False,
+        "deck_path": None,
+        "stencil": None,
     }
 
 
@@ -221,8 +242,16 @@ def _restore_footer_placeholders(slide, layout, master):
             except Exception:
                 master_tx[t] = None
     spTree = slide._element.spTree
-    cNvPrs = spTree.findall(qn("p:sp") + "/" + qn("p:nvSpPr") + "/" + qn("p:cNvPr"))
-    next_id = max([int(e.get("id")) for e in cNvPrs] + [0], default=0) + 1
+    # 取 max 时必须计入 spTree 根 nvGrpSpPr/cNvPr (id=1) 与**全部**后代 cNvPr：
+    # 手工排版版式的 dt/ftr/sldNum id 可能是 1/2/3，直接深拷贝会与根 cNvPr(id=1)
+    # 冲突 → LibreOffice 拒载；因此统一从 max(所有现有 id)+1 开始分配。
+    used = set()
+    for cNvPr in spTree.iter(qn("p:cNvPr")):
+        try:
+            used.add(int(cNvPr.get("id")))
+        except (TypeError, ValueError):
+            pass
+    next_id = (max(used) + 1) if used else 2
     for ph in layout.placeholders:
         t = ph.placeholder_format.type
         if t not in wanted:
@@ -251,9 +280,54 @@ def _content_rect(layout_ph, slide_w, slide_h):
     return margin, utils.in_to_emu(1.4), slide_w - 2 * margin, slide_h - utils.in_to_emu(1.4) - margin
 
 
+def _drop_template_slides(prs):
+    """Remove the template's own demo/sample slides AND unregister their slide/notes
+    parts from the package. Merely deleting sldIdLst entries leaves orphan parts whose
+    partnames (slide1.xml, notesSlide2.xml ...) collide with the parts python-pptx
+    allocates for our new slides (it numbers from len(sldIdLst)+1), producing zip
+    members with duplicate names that LibreOffice refuses to load."""
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+    removed = 0
+    try:
+        sldlst = prs.slides._sldIdLst
+        pkg = prs.part.package
+        parts_registry = getattr(pkg, "_parts", None) or {}
+    except Exception:
+        return 0
+    for sldId in list(sldlst):
+        try:
+            r_id = sldId.get(qn("r:id"))
+            slide_part = prs.part.rels[r_id].target_part if r_id else None
+            if slide_part is not None:
+                # unregister notes part first (its name derives from the slide's)
+                for rel in list(slide_part.rels.values()):
+                    if rel.reltype == RT.NOTES_SLIDE and rel.target_part is not None:
+                        try:
+                            parts_registry.pop(rel.target_part.partname, None)
+                        except Exception:
+                            pass
+                try:
+                    parts_registry.pop(slide_part.partname, None)
+                except Exception:
+                    pass
+            if r_id:
+                try:
+                    prs.part.drop_rel(r_id)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        sldlst.remove(sldId)
+        removed += 1
+    return removed
+
+
 def build_deck(template_path, catalog, pages, out_pptx, work_dir=""):
     """Build a deck on the template's real layouts; return (pptx, deviations)."""
     prs = Presentation(template_path)
+    # 模板自带的示例/演示页不是交付内容：仅克隆其"形状设计"(stencil 按需引用模板文件
+    # 本身)，成品不保留模板示例页，避免交付里混入模板占位文案。
+    _drop_template_slides(prs)
     page_size = catalog["page_size"]
     slide_w, slide_h = page_size["width_emu"], page_size["height_emu"]
     theme = catalog.get("theme", {}).get("fonts", {})
@@ -294,6 +368,41 @@ def build_deck(template_path, catalog, pages, out_pptx, work_dir=""):
         slide = prs.slides.add_slide(layout_obj)
         master_obj = masters[page.get("master_index", 0)] if page.get("master_index") is not None else masters[0]
         _restore_footer_placeholders(slide, layout_obj, master_obj)
+
+        # B2: stencil 分流（手工排版型模板：示例页形状树克隆 + 换文）
+        stencil_ok = False
+        stencil_spec = page.get("stencil")
+        if stencil_spec:
+            try:
+                rep = STENCIL.build_stencil_page(
+                    template_path, page.get("layout_name") or "",
+                    int(stencil_spec.get("sample", 0)), slide,
+                    page.get("title") or "",
+                    [b for b in page.get("body", []) if b],
+                    notes_text=page.get("notes") or None)
+                if rep.get("error"):
+                    dev["degradations"].append(
+                        f"stencil 构建失败，回退常规路线: {rep.get('error')}")
+                else:
+                    stencil_ok = True
+                    dev["stencil"] = rep
+                    dev["content_changes"].append(
+                        f"stencil 路由: 克隆模板示例页(第 {int(stencil_spec.get('sample', 0)) + 1} 页)"
+                        f"形状树，按字号排序置换标题/正文")
+                    txt = rep.get("text") or {}
+                    dev["placeholder_map"].append(
+                        f"text → 标题={txt.get('title_shape')} / 正文={txt.get('body_shape')}")
+                    if txt.get("shortfall"):
+                        dev["degradations"].append("stencil 文本骨架不足一项，正文可能未完整呈现")
+                    for w in (rep.get("warnings") or []):
+                        dev["review"].append(w)
+            except Exception as e:  # noqa: BLE001
+                dev["degradations"].append(f"stencil 构建异常，回退常规路线: {e}")
+        if stencil_ok:
+            if not (page.get("title") or page.get("body")):
+                dev["review"].append("本页内容为空，建议人工核对是否遗漏来源内容")
+            deviations.append(dev)
+            continue
 
         # title
         if page.get("title"):
@@ -380,8 +489,39 @@ def build_deck(template_path, catalog, pages, out_pptx, work_dir=""):
                 if moved_to_notes:
                     dev["font_changes"].append(f"正文溢出，{len(moved_to_notes)} 条要点移入备注")
 
+        # B1: object 级迁移（原生图表/组合/连接线/OLE/≥3 图页：克隆形状树+部件，不搬散了）
+        migrate_ok = False
+        if page.get("migrate_from_deck") and page.get("deck_path") and page.get("source_index"):
+            try:
+                rep = MIGRATE.clone_objects_into_target(
+                    str(page["deck_path"]), int(page["source_index"]) - 1, slide,
+                    skip_placeholder=True, scale_to_target=True)
+                migrate_ok = bool(rep.get("cloned"))
+                dev["object_migration"] = rep
+                kinds = {}
+                for c in rep.get("cloned", []):
+                    kinds[str(c.get("kind"))] = kinds.get(str(c.get("kind")), 0) + 1
+                dev["content_changes"].append(
+                    f"object 级迁移: 克隆 {len(rep.get('cloned', []))} 个对象({kinds})，"
+                    f"跳过 {len(rep.get('skipped', []))} 个")
+                scale = rep.get("scale") or {}
+                if scale.get("wrapped_in_group"):
+                    dev["position_adjustments"].append(
+                        f"整页等比缩放 {scale.get('scale_factor')}×（源 "
+                        f"{scale.get('src_size')} → 目标 {scale.get('dst_size')}）")
+                for w in (rep.get("warnings") or []):
+                    dev["review"].append(w)
+                for sk in rep.get("skipped", []):
+                    reason = str(sk.get("reason") or "")
+                    if "smartart" in reason:
+                        dev["unresolved"].append(f"SmartArt 未迁移(如实披露): {sk.get('name')}")
+                    elif reason != "placeholder":
+                        dev["degradations"].append(f"对象未迁移 ({reason}): {sk.get('name')}")
+            except Exception as e:  # noqa: BLE001
+                dev["degradations"].append(f"object 级迁移失败，回退常规搬图: {e}")
+
         # images -> media region (single fit; multiple side-by-side grid)
-        if images:
+        if images and not migrate_ok:
             mx, my, mw, mh = media_rect
             n = len(images)
             cell_w = mw // n
@@ -402,6 +542,8 @@ def build_deck(template_path, catalog, pages, out_pptx, work_dir=""):
 
         # tables -> media region (or content region when no body)
         for t in tables:
+            if migrate_ok:
+                continue  # 表格已被 object 级迁移克隆，不必重建
             data = t["data"]
             x, y, w, h = media_rect
             try:

@@ -4,7 +4,7 @@ import os
 import sys
 import time
 
-from . import apply, baseline, consistency, content, evidence, render, template, utils, verify
+from . import apply, baseline, consistency, content, evidence, migrate, render, template, utils, verify
 
 # Budget guard: the Harness gives 900 s / 64 requests per case. Keep a reserve
 # for the final export + result.json so the run never dies mid-write.
@@ -195,6 +195,29 @@ def run(input_dir, task_path, work_dir, out_dir,
     except Exception as e:  # noqa: BLE001
         font_audit = {"available": False, "note": str(e)}
 
+    # B1/B2: 成品 object 审计（r: 引用悬空 / cNvPr 唯一性 / chart 内部引用）+ 汇总
+    obj_audit = {"available": False, "note": "未执行"}
+    try:
+        obj_audit = migrate.audit_cloned_objects(out_pptx)
+        obj_audit["available"] = True
+        utils.write_json(os.path.join(out_dir, "object_audit.json"), obj_audit)
+    except Exception as e:  # noqa: BLE001
+        obj_audit = {"available": False, "note": str(e)}
+    migrated_pages = [d for d in deviations if d.get("object_migration")]
+    stencil_pages = [d for d in deviations if isinstance(d, dict) and d.get("stencil")]
+    object_summary = {
+        "migrated_pages": [d.get("page") for d in migrated_pages],
+        "stencil_pages": [d.get("page") for d in stencil_pages],
+        "cloned_total": sum(
+            len(d.get("object_migration", {}).get("cloned", [])) for d in migrated_pages),
+        "skipped_total": sum(
+            len(d.get("object_migration", {}).get("skipped", [])) for d in migrated_pages),
+        "wrapped_in_group_pages": [
+            d.get("page") for d in migrated_pages
+            if (d.get("object_migration") or {}).get("scale", {}).get("wrapped_in_group")],
+        "audit": obj_audit,
+    }
+
     evidence_path = os.path.join(out_dir, "page_evidence_mapping.json")
     utils.write_json(evidence_path, _evidence_mapping(pages, inventory))
 
@@ -211,6 +234,7 @@ def run(input_dir, task_path, work_dir, out_dir,
         "baseline_evidence": "baseline_evidence.json" if base_evidence else None,
         "baseline_pptx": os.path.basename(baseline_pptx) if baseline_pptx else None,
         "gain": "gain.json",
+        "object_audit": "object_audit.json",
         "deviations": "deviations.json",
         "evidence": "page_evidence_mapping.json",
         "deviation_report": "deviations.md",
@@ -236,6 +260,14 @@ def run(input_dir, task_path, work_dir, out_dir,
                             "reason": f"PDF 实际内嵌与声明不一致（{font_audit.get('likely_substituted', [])[:8]}）；换机渲染常见，如实记录"})
     if png_skipped:
         uncertainty.append({"item": "PNG 预览", "reason": png_skipped})
+    if obj_audit.get("verdict") == "review":
+        uncertainty.append({"item": "object 审计",
+                            "reason": f"成品存在悬空关系引用或重复 cNvPr id: {obj_audit.get('note')}"})
+    smartart_skips = [d.get("page") for d in migrated_pages
+                      if any("SmartArt" in u for u in d.get("unresolved", []))]
+    if smartart_skips:
+        uncertainty.append({"item": "SmartArt（如实披露）",
+                            "reason": f"第 {smartart_skips} 页 SmartArt 未迁移，保留文字等价页并已披露"})
 
     result = {
         "case_id": case_id,
@@ -259,6 +291,7 @@ def run(input_dir, task_path, work_dir, out_dir,
         "audit_evidence": audit_evidence,
         "fit_match_rate": rates,
         "gain": gain,
+        "object_migration": object_summary,
         "render_audit": {"visible_text": visible_audit, "font_substitution": font_audit},
         "budget": {"deadline_seconds": deadline_seconds,
                    "elapsed_seconds": elapsed(),

@@ -12,6 +12,8 @@
 
 - **怎么用**：`python3 -m slidefit.run --input /input --task /input/task.md --work /app/work --out /app/output --deadline-seconds 800`。自动发现模板/论文/起始稿，也可显式传 `--template/--paper/--deck`。
 - **真实继承**：用 `slides.add_slide(layout)` 在目标模板真实版式上建页，填真实占位符（标题/副标题/正文），图片/表格作为原生对象等比放置；恢复页脚/日期与 **native 页码**（`a:fld type="slidenum"`，随页序自动更新）；正文+图表并存时正文收窄、图表置右，避免重叠。
+- **object 级迁移**：起始稿页含原生图表/组合/连接线/OLE/≥3 图时，以 XML 子树 + 完整 part 树（含 chart 工作簿）确定性克隆进真实版式页，r: 关系逐一重映射、cNvPr 两遍重编号、连接线重绑定；4:3→16:9 整页等比缩放 + 居中；SmartArt 跳过并如实披露；成品经 object 审计（悬空引用/重复 id/chart 内部引用）。
+- **手工模板 stencil 分流**：设计藏在模板示例页的手工排版型模板，走"克隆示例页形状树 + 字号排序置换标题/正文 + 装饰全保留"；模板自带示例页不混入成品；检测不到才降级文本框——防整例退化。
 - **OOXML 级验证**：逐页核查 `slide→slideLayout→slideMaster→theme` 关系链、占位符 type/idx 声明、媒体关系、theme SHA-256 指纹，写入 `verification.json`——不以截图冒充继承。
 - **内容保真 + 数字门禁**：图号/数值+单位迁移核对；输出中每个数字必须**逐字**出现在来源文本，四态门禁（pass / warn_not_found / skipped_no_evidence），防"顺手四舍五入"。
 - **逐页对账 + 量化增益**：`audit_evidence.json` 逐页列 format_fit 表（主题字体/占位符几何/图片宽高比：模板值→实际值→是否一致）、继承链、effective_level；`baseline.pptx` 是**同内容无模板基线重建**，`gain.json` 给出五维增益（贴合率基线→成品、改版页数、需人工修正页数、数字溯源率、渲染完整性）。
@@ -30,10 +32,14 @@
 | 需人工修正页数 | — | 0 | 全自动 |
 | 数字逐字溯源 | — | 4/4（100%） | 门禁通过 |
 | 渲染完整性 | — | PDF 4 页 = 幻灯片 4 页 | 逐页可达 |
+| 原生图表数据保真 | — | 柱状图序列 1.2/3.4/5.6 逐值一致 | part 树级克隆 |
+| 4:3→16:9 | — | 整页等比缩放 + 居中，无越界裁切 | 等比不拉伸 |
+| 手工模板设计保真 | — | 示例页装饰/背景/字体全保留，仅换文 | 设计不丢 |
 
 - **继承可证明**：`verification.json.ok=true`，slide→layout→master→theme 关系与占位符逐页通过；theme 指纹模板=成品；native 页码/页脚/日期真实恢复（渲染 PDF 第 2/3 页可见「December 2026 / ZHENGZHOU UNIVERSITY · SCHOOL OF PHYSICS / 页码 2、3」）。
 - **内容一致**：图号、`4.2 K`/`21.2 eV`/`5 meV`/`35 meV` 等数值单位迁移前后零缺失、逐字可溯源；演讲备注逐条保留。
 - **渲染一致**：LibreOffice 逐页 PNG 目检确认 CJK 无方块、图文分区无重叠、页脚/日期/页码位置正确；4:3 起始稿→16:9 模板后页面尺寸来自目标模板。
+- **对象与设计保真**（合成夹具实测）：原生柱状图克隆后序列数据 1.2/3.4/5.6 逐值一致、组合/连接线完整、4:3→16:9 等比缩放无越界裁切；手工排版模板的 stencil 页背景图/装饰标签/字体全保留，仅标题与正文换文。
 - **字体诚实**：字体替换审计如实报告声明（Cambria/微软雅黑）与 PDF 实际内嵌（Noto 等）的差异，不冒充"渲染与声明一致"。
 - **可复跑**：同一输入重复运行产出字节一致的交付物（确定性 zip）；失败时保留已完成 pptx 与原因，`result.json` 如实标 `failed/partial` 并列出骨架。
 - **对照方式**：平台以「基础 Agent vs 加载本 Skill 的 Agent」同输入对照评分；本 Skill 把对照做成产物的一部分（`baseline.pptx` + `gain.json`），增益可被第三方复核。
