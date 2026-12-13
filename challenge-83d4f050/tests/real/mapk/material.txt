@@ -1,0 +1,11 @@
+MAPK/ERK signaling (canonical pathway description, test material).
+
+EGF binds EGFR, and this binding activates EGFR. EGFR autophosphorylates its
+cytoplasmic tail. GRB2 is recruited to the phosphorylated receptor by its SH2
+domain. SOS is required for RAS activation. RAS activates RAF, and RAF
+phosphorylates MEK1/2. MEK1/2 phosphorylates ERK1/2. ERK acts downstream of MEK,
+and RAS acts upstream of RAF. ERK1/2 activity increased 3.1-fold upon EGF
+stimulation. ERK1/2 translocates to the nucleus and phosphorylates ELK1.
+Phosphorylated ELK1 induces transcription of FOS. ERK1/2 activity induces DUSP6
+expression, and DUSP6 dephosphorylates ERK, providing negative feedback that
+attenuates ERK1/2 activity.
