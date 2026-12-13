@@ -14,12 +14,14 @@
 
 **技术流程**：
 
-1. `scripts/pdf_extract.py` — PyMuPDF（缺则退 pdftotext）抽取逐页文本、章节、图/表/公式编号与图注、参考文献，并把图注所在页的位图裁成 `assets/Fig_*.png`；图/表编号忠于原文，加密 PDF 如实报错。
+1. `scripts/pdf_extract.py` — PyMuPDF（缺则退 pdftotext）抽取逐页文本、章节、图/表/公式编号与图注、参考文献，并把图注所在页的位图裁成 `assets/Fig_*.png`；每页给**块锚点** `pNN-bMMM`（双栏阅读序），图/表编号忠于原文，加密 PDF 如实报错。
 2. 主线提取 — 从「背景/问题/不足/方法/结果/贡献/限制/结论」八要素组织叙事，区分本文结果、引用他人、示意说明；关键数字记录数值/单位/条件/样本量。
-3. `work/deck_spec.json` — 页级规划：每页一个 `claim`、结论式 `title`、`bullets`、`assets`/`table`、`evidence[]`（page/section/figure/table/quote）、`notes`（spoken/transition/qna/backup）、`duration_sec`、`uncertainty`；含主张强度校准（stated/correlational/causal/review/hypothetical）。
-4. `scripts/build_pptx.py` — 复用模板母版/版式/占位符/配色/页脚生成**原生可编辑** PPTX（文本 run、图片、原生表格），写讲稿备注，禁止整页截图冒充；中文/英文分别设 `a:latin`/`a:ea` 字体。
-5. `scripts/render_qa.py` — LibreOffice 渲染 PDF → 逐页 PNG，重开 PPTX 检查结构（页数/标题/备注/媒体），并检测渲染 PDF 中文本越界与近空白页；QA 失败回改 deck_spec 迭代。
-6. `scripts/assemble_result.py` — 产出 `result.json`（保留 `case_id` 与全部 `output_contract` 字段）与 `evidence_map.json`（每页 claim → 原文页码/章节/图/表/引文的双向映射，含未用图/未映射页覆盖率）。
+3. `work/deck_spec.json` — 页级规划：每页一个 `claim`、结论式 `title`、`bullets`、`assets`/`table`、`evidence[]`（page/section/figure/table/quote/anchor）、`notes`（spoken/transition/qna/backup）、`duration_sec`、`uncertainty`；含主张强度校准（stated/correlational/causal/review/hypothetical）。支持 `mode=edit` 起始 deck 原位编辑（`existing`/`preserved`/`target`/`text_edits`/`table_edits`）。
+4. `scripts/build_pptx.py` — 复用模板母版/版式/占位符/配色/页脚生成**原生可编辑** PPTX（文本 run、图片、原生表格），写讲稿备注；`mode=edit` 只改指定形状、保留模板格式（逐页标 origin=starting_deck）；python-pptx 缺失时自动回退标准库 OOXML 兜底，并做 shadow-safe 导入守卫。
+5. `scripts/verify_evidence.py` — 七道确定性硬门：引文逐字 / 数字有据 / 悬空引用 / 无证据页 / 密度 / 示意图冒充数据 / 讲稿复制正文（标签与块锚点先归一化）。
+6. `scripts/render_qa.py` — LibreOffice 渲染 PDF → 逐页 PNG；除越界/页数/标题/备注外，加**模板 fit_audit**（尺寸身份/主题字体/版式复用/无 body 版式）、**丢字检测**（PDF 文本层 vs 源文本）、**字体替换**（fc-list）、**空白页**、**gate K 交付复检**（bullet_missing）。
+7. `scripts/gain_check.py` — 增益自证 A/B：种植 8 类缺陷（合成夹具），基线 0 拦截 vs Skill 8/8，干净夹具 0 误报，不编造平台分数。
+8. `scripts/assemble_result.py` — 产出 `result.json`（保留 `case_id` 与全部 `output_contract` 字段，未映射字段显式列 `output_contract_unmapped`）与 `evidence_map.json`（每页 claim → 原文页码/章节/图/表/引文双向映射 + 覆盖率）。
 
 **输入输出**：输入 = 论文 PDF + 模板 PPTX + case 约束；输出 = 可编辑 `deck.pptx` + `deck.pdf` + `preview_p*.png` + `evidence_map.json` + `qa_report.json` + `result.json`。
 
@@ -29,9 +31,13 @@
 
 ## 好效果
 
-**已完成**：在合成示例论文（含 2 图、1 表、7 节、参考文献）上跑通端到端链路——解析（图/表/章节/引用定位正确）→ 7 页 deck 生成 → LibreOffice 渲染 7 页 PNG、0 项越界/结构问题 → result.json 与 evidence_map.json 正确保留 case_id 与 output_contract 字段；无模板时也能用 16:9 回退主题生成。
+**已完成的本地自证**：
+- 端到端链路（合成论文 + 真实 arXiv 双栏论文）跑通：解析（图/表/章节/引用/块锚点定位正确）→ deck 生成 → LibreOffice 渲染 0 项越界/结构问题 → `result.json` 与 `evidence_map.json` 正确保留 `case_id` 与 `output_contract` 字段；无模板时用 16:9 回退主题生成。
+- `mode=edit` 起始 deck 原位编辑实测：保留页 + 原位改写页，标题/正文/备注正确、0 警告，逐页 origin=starting_deck。
+- 增益自证 `gain_check.py`：8/8 缺陷拦截、干净夹具 0 误报（确定性 A/B，非平台成绩）。
+- python-pptx 缺失回退：隐藏 pptx 后自动走标准库 OOXML 兜底，产出合法 PPTX（zip 结构校验通过）。
 
-**未完成（诚实声明）**：本题的 3 个正式固定案例、基础 Agent 对照与白板由平台提供，本作品**没有**做正式案例对比，也没有平台评分数据，不伪造任何 benchmark 分数。相对基础 Agent 的「质量增益/效率增益」需在平台固定案例上实测；当前仅以本地端到端可运行、可渲染、可复核作为自证。
+**未完成（诚实声明）**：本题的 3 个正式固定案例、基础 Agent 对照与白板由平台提供，本作品**没有**做正式案例对比，也没有平台评分数据，不伪造任何 benchmark 分数。相对基础 Agent 的「质量增益/效率增益」需在平台固定案例上实测；当前以本地端到端可运行、可渲染、可复核 + 确定性缺陷拦截自测作为自证。
 
 **可预期的相对增益**（方法层面的判断，非实测成绩）：
 - 相对「按段落贴文本」的基础做法，本 Skill 强制「一页一主张 + 结论式标题 + 页级证据映射」，减少主线丢失与图表张冠李戴。

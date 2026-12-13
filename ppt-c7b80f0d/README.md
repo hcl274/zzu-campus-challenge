@@ -11,13 +11,15 @@
 ```
 SKILL.md              Skill 本体（agent 遵循的流程与质量规则）
 SUBMISSION.md         好任务 / 好作品 / 好效果
-RESEARCH.md           开源调研：可借鉴实现、许可证、优势局限与改进方向
 GITHUB_URL.txt        GitHub 公开作品链接（评审 +5 分用）
 scripts/
-  pdf_extract.py      论文 PDF -> 结构化 paper.json + 图件裁切
-  build_pptx.py       deck_spec.json + 模板 -> 可编辑 deck.pptx（含备注）
-  render_qa.py        LibreOffice 渲染 PDF/PNG + 结构/越界 QA
+  pdf_extract.py      论文 PDF -> 结构化 paper.json + 图件裁切 + 块锚点
+  build_pptx.py       deck_spec.json + 模板 -> 可编辑 deck.pptx（含备注、mode=edit）
+  render_qa.py        LibreOffice 渲染 PDF/PNG + 越界/丢字/字体/模板 fit_audit/gate K
+  verify_evidence.py  七道证据硬门（引文/数字/悬空引用/无证据/密度/示意/讲稿复制）
   assemble_result.py  产出 result.json + evidence_map.json
+  gain_check.py       增益自证 A/B（8 类缺陷基线 0 vs Skill 8/8）
+  pptx_minimal.py     无 python-pptx 时的标准库 OOXML 兜底
   common.py           公共工具（CJK 字体、文本估算、JSON、路径）
 schema/
   deck_spec.schema.json
