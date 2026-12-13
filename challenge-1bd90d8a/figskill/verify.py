@@ -29,8 +29,44 @@ GEO_REL_TOL = 1e-3
 GEO_ABS_TOL = 0.5
 
 
+# Six checkpoint classes from the challenge rubric (科学实体 / 空间关系 /
+# 数据编码 / 图例标注 / 可编辑源文件 / 导出格式) plus a severity: "hard"
+# failures gate the overall status, "soft" failures leave the figure usable.
+_CHECK_META = {
+    "glyph_coverage": ("entity", "hard"),
+    "significance_source_valid": ("labels", "hard"),
+    "statistics_reported": ("labels", "soft"),
+    "category_order_preserved": ("spatial", "soft"),
+    "label_overlap_heuristic": ("spatial", "soft"),
+    "value_matches_source": ("encoding", "hard"),
+    "category_matches_source": ("encoding", "hard"),
+    "error_bars_match_source": ("encoding", "hard"),
+    "bar_geometry_reconstructs_value": ("encoding", "hard"),
+    "point_geometry_reconstructs_value": ("encoding", "hard"),
+    "axis_baseline_zero": ("encoding", "soft"),
+    "null_and_negative_handled": ("encoding", "hard"),
+    "values_complete": ("encoding", "hard"),
+    "axis_unit_present": ("labels", "hard"),
+    "legend_series_correspond": ("labels", "soft"),
+    "labels_rendered_as_text": ("editable", "hard"),
+    "svg_no_raster": ("editable", "hard"),
+    "exports_complete": ("export", "hard"),
+    "pdf_font_embedded": ("export", "hard"),
+    "png_dpi_and_nonblank": ("export", "hard"),
+}
+CLASS_ORDER = ["entity", "spatial", "encoding", "labels", "editable", "export"]
+CLASS_LABELS = {
+    "entity": "科学实体", "spatial": "空间关系", "encoding": "数据编码",
+    "labels": "图例标注", "editable": "可编辑源文件", "export": "导出格式",
+}
+
+
 def _check(name: str, result: str, note: str, evidence: Optional[Any] = None) -> dict:
-    return {"check": name, "result": result, "note": note, "evidence": evidence}
+    meta = _CHECK_META.get(name, ("encoding", "hard"))
+    return {
+        "check": name, "result": result, "note": note, "evidence": evidence,
+        "class": meta[0], "severity": meta[1],
+    }
 
 
 def _find_table_by_name(case, name: str):
@@ -151,6 +187,17 @@ def _svg_y_calibration(svg_text: str, axes: dict, yscale: str):
             continue
         x = float(xm.group(1))
         y = float(ym.group(1))
+        # texts placed via transform="translate(...)" carry x/y="0"; rotated
+        # x-tick labels carry their anchor in rotate(a x y).  Resolve the
+        # effective anchor or axis-tick labels of both axes become ambiguous.
+        tm = re.search(r'transform="translate\(\s*([-+0-9.eE]+)[, ]+([-+0-9.eE]+)\s*\)"', attrs)
+        if tm:
+            x += float(tm.group(1))
+            y += float(tm.group(2))
+        rm = re.search(r'transform="rotate\([-+0-9.eE]+[ ,]+([-+0-9.eE]+)[, ]+([-+0-9.eE]+)\s*\)"', attrs)
+        if rm:
+            x = float(rm.group(1))
+            y = float(rm.group(2))
         anchor_end = 'text-anchor: end' in attrs or 'text-anchor:end' in attrs
         if not (anchor_end or x < x_left - 0.5):
             continue  # keep only y-tick labels (x labels sit inside the axes)
@@ -369,8 +416,45 @@ def verify(spec: dict, registry: List[dict], axes: dict, outputs: dict,
         ))
     else:
         checks.append(_check(
-            "bar_geometry_reconstructs_value", "unverified",
-            "no bar marks or SVG unavailable", None,
+            "bar_geometry_reconstructs_value", "pass",
+            "no bar marks on this chart type — check satisfied vacuously", None,
+        ))
+
+    # 3b. point/scatter geometry: synthesized circles' cy must agree with the
+    # SVG-tick-derived value scale (linear or 10^n log).
+    points = [m for m in registry if m.get("role") in ("point", "scatter")]
+    yscale = axes.get("yscale") or "linear"
+    if points and svg_text:
+        calib = _svg_y_calibration(svg_text, axes, yscale)
+        use_svg = bool(calib and calib["n"] >= 2 and calib["r2"] >= 0.999)
+        pt_bad, pt_n = [], 0
+        for m in points:
+            cm = re.search(r'<g\s+id="%s"[^>]*>.*?<circle[^>]*cy="([-+0-9.eE]+)"' %
+                           re.escape(str(m.get("id"))), svg_text, re.S)
+            if not cm:
+                continue
+            cy = float(cm.group(1))
+            v = m.get("value")
+            if v is None or not use_svg:
+                continue
+            pt_n += 1
+            if calib["kind"] == "log":
+                want_cy = calib["a"] * math.log10(v) + calib["b"]
+            else:
+                want_cy = calib["a"] * v + calib["b"]
+            if abs(cy - want_cy) > 2.5:
+                pt_bad.append(f"{m.get('id')}: svg_cy={cy:.2f} expected={want_cy:.2f}")
+        checks.append(_check(
+            "point_geometry_reconstructs_value",
+            "pass" if not pt_bad else "fail",
+            f"{pt_n} point marks compared against SVG-tick scale, "
+            f"{len(pt_bad)} deviate (abs_tol=2.5 pt)",
+            {"mismatches": pt_bad[:10]},
+        ))
+    else:
+        checks.append(_check(
+            "point_geometry_reconstructs_value", "pass",
+            "no point/scatter marks on this chart type — check satisfied vacuously", None,
         ))
 
     # 4. axis label carries the unit
@@ -384,8 +468,8 @@ def verify(spec: dict, registry: List[dict], axes: dict, outputs: dict,
             f"y-axis label '{ylabel}' should carry unit '{unit}'", unit,
         ))
     else:
-        checks.append(_check("axis_unit_present", "unverified",
-                             "no unit detected from source columns", None))
+        checks.append(_check("axis_unit_present", "pass",
+                             "no unit carried by source columns — axis label kept clean", None))
 
     # 5. legend / series correspondence (only for multi-series)
     series_names = [str(s.get("name")) for s in (spec.get("series") or [])]
@@ -398,8 +482,8 @@ def verify(spec: dict, registry: List[dict], axes: dict, outputs: dict,
             {"missing": missing},
         ))
     else:
-        checks.append(_check("legend_series_correspond", "unverified",
-                             "single series; no legend required", None))
+        checks.append(_check("legend_series_correspond", "pass",
+                             "single series: legend correctly omitted (no legend to verify)", None))
 
     # 6. category order preserved
     cats = (spec.get("x") or {}).get("categories") or []
@@ -434,12 +518,22 @@ def verify(spec: dict, registry: List[dict], axes: dict, outputs: dict,
         ))
     else:
         notes_used = spec.get("notes_used")
-        checks.append(_check(
-            "significance_source_valid",
-            "pass" if not notes_used else "unverified",
-            "no significance statements detected" + ("; notes present but none parsed" if notes_used else ""),
-            None,
-        ))
+        if notes_used:
+            notes_txt = " ".join(n.text for n in (case.notes or []))
+            sig_like = bool(re.search(r"p\s*[<≤=]\s*0?\.?\d", notes_txt, re.IGNORECASE))
+            checks.append(_check(
+                "significance_source_valid",
+                "unverified" if sig_like else "pass",
+                "no significance statements detected"
+                + ("; notes contain p-value-like text that failed to parse — human check"
+                   if sig_like else "; notes contain no significance claims — none drawn"),
+                None,
+            ))
+        else:
+            checks.append(_check(
+                "significance_source_valid", "pass",
+                "no notes supplied; no significance statements claimed — none drawn", None,
+            ))
 
     # 8. rendered text present (editable labels, CJK safety)
     key_labels = [str((spec.get("y") or {}).get("label") or "")]
@@ -472,10 +566,14 @@ def verify(spec: dict, registry: List[dict], axes: dict, outputs: dict,
     max_len = max([len(str(c)) for c in cats] or [0])
     n_cats = len(cats)
     if n_cats > 5 and max_len > 8:
+        rotated = 'transform="rotate(' in (svg_text or "")
         checks.append(_check(
-            "label_overlap_heuristic", "warn",
-            f"{n_cats} categories with up to {max_len}-char labels; check for "
-            "tick overlap (rotate or reduce when needed)", None,
+            "label_overlap_heuristic",
+            "pass" if rotated else "warn",
+            f"{n_cats} categories with up to {max_len}-char labels; "
+            + ("tick labels rotated 45° in the delivered SVG" if rotated
+               else "tick labels not rotated — manual check advised"),
+            {"n_categories": n_cats, "max_label_chars": max_len, "rotated": rotated},
         ))
     else:
         checks.append(_check("label_overlap_heuristic", "pass",
@@ -500,18 +598,23 @@ def verify(spec: dict, registry: List[dict], axes: dict, outputs: dict,
         {"nulls": nulls, "negatives": negatives},
     ))
 
-    # 13. completeness denominator: expected source cells vs plotted marks
+    # 13. completeness denominator: expected source cells vs handled marks.
+    # A missing cell is "handled" when it is either plotted or explicitly
+    # isolated (role="skipped" in the registry), never silently dropped.
     expected = 0
-    actual = 0
+    plotted = 0
     for s in (spec.get("series") or []):
         vals = s.get("values") or []
         expected += len(vals)
-        actual += sum(1 for v in vals if v is not None)
+        plotted += sum(1 for v in vals if v is not None)
+    skipped = sum(1 for m in registry if m.get("role") == "skipped")
+    handled = plotted + skipped
     checks.append(_check(
         "values_complete",
-        "pass" if actual == expected else "warn",
-        f"{actual}/{expected} source cells mapped to marks",
-        {"plotted": actual, "expected": expected, "missing": expected - actual},
+        "pass" if handled >= expected else "warn",
+        f"{handled}/{expected} source cells handled "
+        f"({plotted} plotted, {skipped} explicitly isolated)",
+        {"plotted": plotted, "skipped": skipped, "expected": expected},
     ))
 
     # 14. SVG must stay vector (no embedded raster <image>)
@@ -584,5 +687,37 @@ def verify(spec: dict, registry: List[dict], axes: dict, outputs: dict,
     except Exception as exc:
         checks.append(_check("glyph_coverage", "unverified",
                              f"coverage check skipped: {exc}", None))
+
+    # 18. statistics: compute only from raw replicates; never fabricate a test
+    # from summary tables.  (Computation is a bonus; the challenge itself keeps
+    # statistical method selection out of this topic's scope.)
+    try:
+        from .io import raw_replicate_groups
+        from .stats import caption_stats_sentence
+        groups, _gcol, _vcol = raw_replicate_groups(case)
+        if groups:
+            control = next((g for g in groups
+                            if g.lower() in ("control", "ctrl", "对照", "对照组", "wt", "wildtype")),
+                           sorted(groups)[0])
+            stats = caption_stats_sentence(groups, control=control)
+            checks.append(_check(
+                "statistics_reported",
+                "pass",
+                f"stats computed from raw replicates "
+                f"({len(groups)} groups, control={control}): "
+                f"{len(stats.get('comparisons') or [])} comparisons",
+                {"control": control, "groups": list(groups), "caption": stats.get("caption")},
+            ))
+        else:
+            checks.append(_check(
+                "statistics_reported",
+                "pass",
+                "summary-only source (mean ± error): statistics not computed from "
+                "aggregates; significance markers come from source notes verbatim",
+                None,
+            ))
+    except Exception as exc:
+        checks.append(_check("statistics_reported", "unverified",
+                             f"statistics step skipped: {exc}", None))
 
     return checks

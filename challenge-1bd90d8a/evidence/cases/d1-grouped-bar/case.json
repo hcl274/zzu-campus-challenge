@@ -1,0 +1,3 @@
+{"case_id": "EVID-1", "synthetic_data": true, "task_instruction": "Grouped bar chart with SD and sample size.",
+ "materials": ["data.csv", "note.md"], "chart_type": "bar",
+ "output_contract": {"editable_source":"","exports":"","provenance_and_changes":"","case_id":"","compliance_checks":"","content_map":"","exceptions":"","export_artifact":"","status":""}}

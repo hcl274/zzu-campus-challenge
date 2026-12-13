@@ -1,0 +1,492 @@
+{
+  "editable_source": "figure.svg — editable <text>, layered <g>, data-* source binding",
+  "exports": "figure.png (300 dpi) + figure.pdf (font-embedded vector)",
+  "provenance_and_changes": "mapping.csv (element -> row/column) + checks.json",
+  "case_id": "EVID-3",
+  "compliance_checks": "checks.json",
+  "content_map": "mapping.csv",
+  "exceptions": "",
+  "export_artifact": "figure.svg",
+  "status": "complete",
+  "schema": "figskill/result/v1",
+  "parse": {
+    "status": "ok",
+    "notes": [
+      "parsed 1 table(s), 0 note(s)"
+    ]
+  },
+  "case_status": "complete",
+  "artifact": {
+    "editable_source": "figure.svg",
+    "exports": [
+      "figure.png",
+      "figure.pdf"
+    ],
+    "preview": "figure.png"
+  },
+  "outputs": {
+    "svg": "figure.svg",
+    "png": "figure.png",
+    "pdf": "figure.pdf"
+  },
+  "summary": {
+    "chart_type": "bar",
+    "series": 1,
+    "elements": 4,
+    "checks": 20,
+    "checks_pass": 20,
+    "checks_fail": 0,
+    "checks_warn": 0,
+    "checks_unverified": 0,
+    "hard_fail": 0,
+    "all_pass": true
+  },
+  "checkpoint_audit": {
+    "file": "checks.json",
+    "hard_fail": 0,
+    "checkpoint_classes": [
+      {
+        "class": "entity",
+        "label": "科学实体",
+        "pass": 1,
+        "fail": 0,
+        "warn": 0,
+        "unverified": 0,
+        "items": [
+          "glyph_coverage"
+        ]
+      },
+      {
+        "class": "spatial",
+        "label": "空间关系",
+        "pass": 2,
+        "fail": 0,
+        "warn": 0,
+        "unverified": 0,
+        "items": [
+          "category_order_preserved",
+          "label_overlap_heuristic"
+        ]
+      },
+      {
+        "class": "encoding",
+        "label": "数据编码",
+        "pass": 8,
+        "fail": 0,
+        "warn": 0,
+        "unverified": 0,
+        "items": [
+          "value_matches_source",
+          "category_matches_source",
+          "error_bars_match_source",
+          "bar_geometry_reconstructs_value",
+          "point_geometry_reconstructs_value",
+          "axis_baseline_zero",
+          "null_and_negative_handled",
+          "values_complete"
+        ]
+      },
+      {
+        "class": "labels",
+        "label": "图例标注",
+        "pass": 4,
+        "fail": 0,
+        "warn": 0,
+        "unverified": 0,
+        "items": [
+          "axis_unit_present",
+          "legend_series_correspond",
+          "significance_source_valid",
+          "statistics_reported"
+        ]
+      },
+      {
+        "class": "editable",
+        "label": "可编辑源文件",
+        "pass": 2,
+        "fail": 0,
+        "warn": 0,
+        "unverified": 0,
+        "items": [
+          "labels_rendered_as_text",
+          "svg_no_raster"
+        ]
+      },
+      {
+        "class": "export",
+        "label": "导出格式",
+        "pass": 3,
+        "fail": 0,
+        "warn": 0,
+        "unverified": 0,
+        "items": [
+          "exports_complete",
+          "pdf_font_embedded",
+          "png_dpi_and_nonblank"
+        ]
+      }
+    ]
+  },
+  "sources": [
+    {
+      "path": "evidence/cases/d3-censored/data.csv",
+      "name": "data.csv",
+      "format": "csv",
+      "sheet": null,
+      "sha256": "1829a2193e28386f2e7604b505eb4b31b838df8c38f91b1a5cee14486749a21c",
+      "role": "data",
+      "rows": 4,
+      "columns": [
+        "Group",
+        "Conc (ng/mL)",
+        "SD",
+        "n"
+      ]
+    }
+  ],
+  "mapping": {
+    "file": "mapping.csv",
+    "records": 4
+  },
+  "verification": [
+    {
+      "check": "value_matches_source",
+      "result": "pass",
+      "note": "3 marks compared (1 censored), 0 mismatches (rel_tol=1e-09, abs_tol=1e-12)",
+      "evidence": {
+        "mismatches": [],
+        "total": 3,
+        "censored": 1
+      },
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
+      "check": "category_matches_source",
+      "result": "pass",
+      "note": "3 category labels compared, 0 mismatches",
+      "evidence": {
+        "mismatches": []
+      },
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
+      "check": "error_bars_match_source",
+      "result": "pass",
+      "note": "3 error values compared, 0 mismatches",
+      "evidence": {
+        "mismatches": []
+      },
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
+      "check": "bar_geometry_reconstructs_value",
+      "result": "pass",
+      "note": "3 bars measured from delivered SVG (svg_ticks scale), 0 deviate (rel_tol=0.001, abs_tol=0.5 pt)",
+      "evidence": {
+        "deviations": [],
+        "calibration_method": "svg_ticks",
+        "calib": {
+          "kind": "log",
+          "a": -45.67662539999998,
+          "b": 78.5435143,
+          "r2": 1.0,
+          "n": 4
+        }
+      },
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
+      "check": "point_geometry_reconstructs_value",
+      "result": "pass",
+      "note": "no point/scatter marks on this chart type — check satisfied vacuously",
+      "evidence": null,
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
+      "check": "axis_unit_present",
+      "result": "pass",
+      "note": "y-axis label 'Conc (ng/mL)' should carry unit 'ng/mL'",
+      "evidence": "ng/mL",
+      "class": "labels",
+      "severity": "hard"
+    },
+    {
+      "check": "legend_series_correspond",
+      "result": "pass",
+      "note": "single series: legend correctly omitted (no legend to verify)",
+      "evidence": null,
+      "class": "labels",
+      "severity": "soft"
+    },
+    {
+      "check": "category_order_preserved",
+      "result": "pass",
+      "note": "4 categories, order matches source = True",
+      "evidence": {
+        "figure": [
+          "Ctrl",
+          "A",
+          "B",
+          "C"
+        ],
+        "source": [
+          "Ctrl",
+          "A",
+          "B",
+          "C"
+        ]
+      },
+      "class": "spatial",
+      "severity": "soft"
+    },
+    {
+      "check": "significance_source_valid",
+      "result": "pass",
+      "note": "no notes supplied; no significance statements claimed — none drawn",
+      "evidence": null,
+      "class": "labels",
+      "severity": "hard"
+    },
+    {
+      "check": "labels_rendered_as_text",
+      "result": "pass",
+      "note": "5 key labels; 0 not found in SVG text",
+      "evidence": {
+        "missing": []
+      },
+      "class": "editable",
+      "severity": "hard"
+    },
+    {
+      "check": "axis_baseline_zero",
+      "result": "pass",
+      "note": "baseline appropriate for chart type/scale",
+      "evidence": {
+        "ylim": [
+          0.006724222854801053,
+          41.64049973449077
+        ]
+      },
+      "class": "encoding",
+      "severity": "soft"
+    },
+    {
+      "check": "label_overlap_heuristic",
+      "result": "pass",
+      "note": "category count/length within heuristic threshold",
+      "evidence": null,
+      "class": "spatial",
+      "severity": "soft"
+    },
+    {
+      "check": "exports_complete",
+      "result": "pass",
+      "note": "formats svg/png/pdf present = True",
+      "evidence": {
+        "missing": []
+      },
+      "class": "export",
+      "severity": "hard"
+    },
+    {
+      "check": "null_and_negative_handled",
+      "result": "pass",
+      "note": "1 null marks skipped explicitly, 0 negative values retained",
+      "evidence": {
+        "nulls": 1,
+        "negatives": 0
+      },
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
+      "check": "values_complete",
+      "result": "pass",
+      "note": "4/4 source cells handled (3 plotted, 1 explicitly isolated)",
+      "evidence": {
+        "plotted": 3,
+        "skipped": 1,
+        "expected": 4
+      },
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
+      "check": "svg_no_raster",
+      "result": "pass",
+      "note": "delivered SVG contains no embedded raster <image>",
+      "evidence": {
+        "has_image": false
+      },
+      "class": "editable",
+      "severity": "hard"
+    },
+    {
+      "check": "pdf_font_embedded",
+      "result": "pass",
+      "note": "PDF font embedding: embedded=yes, Type3=no",
+      "evidence": {
+        "embedded": true,
+        "type3": false
+      },
+      "class": "export",
+      "severity": "hard"
+    },
+    {
+      "check": "png_dpi_and_nonblank",
+      "result": "pass",
+      "note": "PNG dpi=299.9994 (target 300.0), pixel_std=70.87",
+      "evidence": {
+        "dpi": 299.9994,
+        "dpi_ok": true,
+        "pixel_std": 70.874,
+        "nonblank": true
+      },
+      "class": "export",
+      "severity": "hard"
+    },
+    {
+      "check": "glyph_coverage",
+      "result": "pass",
+      "note": "0 characters not covered by the resolved font",
+      "evidence": {
+        "missing": []
+      },
+      "class": "entity",
+      "severity": "hard"
+    },
+    {
+      "check": "statistics_reported",
+      "result": "pass",
+      "note": "summary-only source (mean ± error): statistics not computed from aggregates; significance markers come from source notes verbatim",
+      "evidence": null,
+      "class": "labels",
+      "severity": "soft"
+    }
+  ],
+  "evidence": [
+    {
+      "mark_id": "bar-0-0",
+      "role": "bar",
+      "series": "Conc",
+      "category": "Ctrl",
+      "value": 0.01,
+      "error": 0.0,
+      "error_type": "SD",
+      "source_file": "data.csv",
+      "source_sha256": "1829a2193e28386f2e7604b505eb4b31b838df8c38f91b1a5cee14486749a21c",
+      "source_sheet": null,
+      "source_row": 0,
+      "source_column": "Conc (ng/mL)",
+      "source_column_letter": "B",
+      "source_quote": ""
+    },
+    {
+      "mark_id": "bar-0-1",
+      "role": "bar",
+      "series": "Conc",
+      "category": "A",
+      "value": 12.4,
+      "error": 1.1,
+      "error_type": "SD",
+      "source_file": "data.csv",
+      "source_sha256": "1829a2193e28386f2e7604b505eb4b31b838df8c38f91b1a5cee14486749a21c",
+      "source_sheet": null,
+      "source_row": 1,
+      "source_column": "Conc (ng/mL)",
+      "source_column_letter": "B",
+      "source_quote": ""
+    },
+    {
+      "mark_id": "bar-0-2",
+      "role": "skipped",
+      "series": "Conc",
+      "category": "B",
+      "value": null,
+      "error": null,
+      "error_type": "SD",
+      "source_file": "data.csv",
+      "source_sha256": "1829a2193e28386f2e7604b505eb4b31b838df8c38f91b1a5cee14486749a21c",
+      "source_sheet": null,
+      "source_row": 2,
+      "source_column": "Conc (ng/mL)",
+      "source_column_letter": "B",
+      "source_quote": ""
+    },
+    {
+      "mark_id": "bar-0-3",
+      "role": "bar",
+      "series": "Conc",
+      "category": "C",
+      "value": 25.7,
+      "error": 2.3,
+      "error_type": "SD",
+      "source_file": "data.csv",
+      "source_sha256": "1829a2193e28386f2e7604b505eb4b31b838df8c38f91b1a5cee14486749a21c",
+      "source_sheet": null,
+      "source_row": 3,
+      "source_column": "Conc (ng/mL)",
+      "source_column_letter": "B",
+      "source_quote": ""
+    }
+  ],
+  "change_log": [
+    "style preset 'nature' applied"
+  ],
+  "missing_information": [],
+  "uncertainty": [
+    "1 source cell(s) isolated (not drawn) with explicit reason recorded in mapping.csv role=skipped: bar-0-2(value missing or non-numeric (isolated, not drawn))"
+  ],
+  "statistics": null,
+  "caption": "bar of Conc in ng/mL. Conc (n=3; error bars show SD). Verification: 20 pass, 0 warn, 0 fail.\nStatistics: source is summary format (mean ± error); significance statements are quoted from the source text, no statistical test is invented from aggregates.",
+  "axes": {
+    "xlim": [
+      -0.5548000000000001,
+      3.5547999999999997
+    ],
+    "ylim": [
+      0.006724222854801053,
+      41.64049973449077
+    ],
+    "axes_rect": [
+      35.194988281250005,
+      26.299999999999994,
+      257.0999999999999,
+      199.49999999999997
+    ],
+    "xlabel": "Group",
+    "ylabel": "Conc (ng/mL)",
+    "yscale": "log",
+    "categories": [
+      "Ctrl",
+      "A",
+      "B",
+      "C"
+    ],
+    "figure_size_pt": [
+      259.2,
+      201.6
+    ],
+    "dpi": 300.0
+  },
+  "environment": {
+    "generator": "figskill 1.0.0",
+    "fontset": {
+      "families": [
+        "DejaVu Sans",
+        "Noto Sans CJK JP"
+      ],
+      "latin": "DejaVu Sans",
+      "cjk": "Noto Sans CJK JP",
+      "cjk_file": "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+      "serif": "DejaVu Serif",
+      "mono": "DejaVu Sans Mono",
+      "warnings": []
+    }
+  }
+}

@@ -70,6 +70,36 @@ def _disp(ax, x: float, y: float) -> List[float]:
     return list(ax.transData.transform((x, y)))
 
 
+def _refresh_mark_geometry(ax, registry: List[dict], categories: List[str]) -> None:
+    """Recompute display px geometry for synthesized primitives after draw."""
+    for m in registry:
+        role = m.get("role")
+        if role not in ("point", "scatter", "heatcell"):
+            continue
+        if role == "heatcell":
+            parts = str(m.get("id", "")).split("-")
+            try:
+                si, pi = int(parts[1]), int(parts[2])
+            except (IndexError, ValueError):
+                continue
+            c00 = _disp(ax, pi, si)
+            c11 = _disp(ax, pi + 1, si + 1)
+            m["geometry"] = {"x0": c00[0], "y0": c00[1], "x1": c11[0], "y1": c11[1]}
+            continue
+        x, v = m.get("category"), m.get("value")
+        if x is None or v is None:
+            continue
+        try:
+            xdata = float(x)
+        except (TypeError, ValueError):
+            try:
+                xdata = float(categories.index(x))
+            except (ValueError, TypeError):
+                continue
+        c = _disp(ax, xdata, v)
+        m["geometry"] = {"x0": c[0], "y0": c[1]}
+
+
 def _series_color(series: List[dict], idx: int, style: dict) -> str:
     colors = style.get("colors") or DEFAULT_COLORS
     return colors[idx % len(colors)]
@@ -183,6 +213,10 @@ def render(spec: dict, out_dir: Path, style_dir: Optional[Path] = None,
     else:
         _render_bars(ax, spec, series, categories, style, registry)
 
+    # x log scale (line/scatter charts of decades-spanning concentrations)
+    if xspec.get("scale") == "log" and chart_type in ("line", "scatter"):
+        ax.set_xscale("log")
+
     # axis labels
     if xspec.get("label"):
         ax.set_xlabel(str(xspec["label"]))
@@ -219,6 +253,11 @@ def render(spec: dict, out_dir: Path, style_dir: Optional[Path] = None,
     ax.set_axisbelow(True)
     fig.tight_layout(pad=0.3)
     fig.canvas.draw()  # finalise axes bbox so the calibration is exact
+
+    # transData is only valid after draw: recompute per-mark display geometry
+    # (point/scatter/heatcell primitives are synthesized into the SVG from
+    # these values; stale pre-layout transforms produced garbage positions).
+    _refresh_mark_geometry(ax, registry, categories)
 
     # record the data limits and axes rect used, for the verifier
     xlim = list(ax.get_xlim())
@@ -266,6 +305,7 @@ def render(spec: dict, out_dir: Path, style_dir: Optional[Path] = None,
             "yscale": yspec.get("scale", "linear"),
             "categories": categories,
             "figure_size_pt": [fig_width_pt, fig_height_pt],
+            "dpi": float(fig.dpi),
         },
         "fontset": fontset.to_dict(),
         "series_names": [s.get("name") for s in series],
@@ -298,6 +338,15 @@ def _render_bars(ax, spec, series, categories, style, registry) -> None:
         color = _series_color(series, si, style)
         for ci, (v, e) in enumerate(zip(vals, errs)):
             if v is None:
+                # failure isolation: the drop is explicit and auditable, never silent
+                registry.append({
+                    "id": f"bar-{si}-{ci}", "role": "skipped", "series": s.get("name"),
+                    "category": categories[ci] if ci < n_cat else str(ci), "value": None, "error": None,
+                    "error_type": s.get("error_type"),
+                    "reason": "value missing or non-numeric (isolated, not drawn)",
+                    "source": {"file": s.get("source_file"), "row": (s.get("source_rows") or [ci])[ci] if (s.get("source_rows") or [ci]) and ci < len(s.get("source_rows") or [ci]) else ci,
+                               "column": s.get("source_column")},
+                })
                 continue
             xpos = ci - total_w / 2 + w / 2 + si * w if n_series > 1 else ci
             b = ax.bar([xpos], [v - base], width=w * 0.92, bottom=base,
@@ -334,7 +383,18 @@ def _render_lines(ax, spec, series, categories, style, registry) -> None:
         errs = s.get("errors") or [None] * len(vals)
         xs = s.get("x_values") if s.get("x_values") else list(range(len(vals)))
         color = _series_color(series, si, style)
-        valid = [(x, v, e) for x, v, e in zip(xs, vals, errs) if v is not None]
+        valid = []
+        for pi, (x, v, e) in enumerate(zip(xs, vals, errs)):
+            if v is None:
+                registry.append({
+                    "id": f"point-{si}-{pi}", "role": "skipped", "series": s.get("name"),
+                    "category": x, "value": None, "error": e, "error_type": s.get("error_type"),
+                    "reason": "value missing or non-numeric (isolated, not drawn)",
+                    "source": {"file": s.get("source_file"), "row": (s.get("source_rows") or [pi])[pi] if s.get("source_rows") and pi < len(s.get("source_rows")) else pi,
+                               "column": s.get("source_column")},
+                })
+                continue
+            valid.append((x, v, e))
         if not valid:
             continue
         xx = [x for x, _, _ in valid]
@@ -348,6 +408,7 @@ def _render_lines(ax, spec, series, categories, style, registry) -> None:
             registry.append({
                 "id": gid, "role": "point", "series": s.get("name"),
                 "category": x, "value": v, "error": e, "error_type": s.get("error_type"),
+                "color": color,
                 "source": {"file": s.get("source_file"), "row": (s.get("source_rows") or [pi])[pi] if s.get("source_rows") and pi < len(s.get("source_rows")) else pi,
                            "column": s.get("source_column")},
                 "geometry": {"x0": _disp(ax, x, v)[0], "y0": _disp(ax, x, v)[1]},
@@ -366,7 +427,18 @@ def _render_scatter(ax, spec, series, categories, style, registry) -> None:
         xs = s.get("x_values") if s.get("x_values") else list(range(len(vals)))
         errs = s.get("errors") or [None] * len(vals)
         color = _series_color(series, si, style)
-        valid = [(x, v, e) for x, v, e in zip(xs, vals, errs) if v is not None]
+        valid = []
+        for pi, (x, v, e) in enumerate(zip(xs, vals, errs)):
+            if v is None:
+                registry.append({
+                    "id": f"scatter-{si}-{pi}", "role": "skipped", "series": s.get("name"),
+                    "category": x, "value": None, "error": e, "error_type": s.get("error_type"),
+                    "reason": "value missing or non-numeric (isolated, not drawn)",
+                    "source": {"file": s.get("source_file"), "row": (s.get("source_rows") or [pi])[pi] if s.get("source_rows") and pi < len(s.get("source_rows")) else pi,
+                               "column": s.get("source_column")},
+                })
+                continue
+            valid.append((x, v, e))
         if not valid:
             continue
         xx = [x for x, _, _ in valid]
@@ -377,6 +449,7 @@ def _render_scatter(ax, spec, series, categories, style, registry) -> None:
             registry.append({
                 "id": gid, "role": "scatter", "series": s.get("name"), "category": x,
                 "value": v, "error": e, "error_type": s.get("error_type"),
+                "color": color,
                 "source": {"file": s.get("source_file"), "row": (s.get("source_rows") or [pi])[pi] if s.get("source_rows") and pi < len(s.get("source_rows")) else pi,
                            "column": s.get("source_column")},
                 "geometry": {"x0": _disp(ax, x, v)[0], "y0": _disp(ax, x, v)[1]},
@@ -440,12 +513,19 @@ def _render_heatmap(ax, spec, series, categories, style, registry) -> None:
     for si, s in enumerate(series):
         for pi, v in enumerate(s.get("values") or []):
             if v is not None:
+                c00 = _disp(ax, pi, si)
+                c11 = _disp(ax, pi + 1, si + 1)
+                try:
+                    _cell_color = mcolors.to_hex(cmap(norm(v)))
+                except Exception:
+                    _cell_color = "#440154"
                 registry.append({
                     "id": f"heat-{si}-{pi}", "role": "heatcell", "series": s.get("name"),
                     "category": categories[pi] if pi < len(categories) else str(pi),
-                    "value": v,
+                    "value": v, "color": _cell_color,
                     "source": {"file": s.get("source_file"), "row": (s.get("source_rows") or [pi])[pi] if s.get("source_rows") and pi < len(s.get("source_rows")) else pi,
                                "column": s.get("source_column")},
+                    "geometry": {"x0": c00[0], "y0": c00[1], "x1": c11[0], "y1": c11[1]},
                 })
 
 

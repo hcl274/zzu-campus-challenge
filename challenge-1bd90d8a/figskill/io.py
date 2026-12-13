@@ -347,8 +347,16 @@ def _material_to_tables_and_notes(mat: Any, base_dir: Path) -> tuple[List[Table]
                                   path=str(path), sha256=_sha256(data)))
         elif suffix == ".pdf":
             data = path.read_bytes()
+            sha = _sha256(data)
             notes.append(TextNote(name=name, text=_pdf_text(path, data),
-                                  path=str(path), sha256=_sha256(data)))
+                                  path=str(path), sha256=sha))
+            n_before = len(tables)
+            for t in _pdf_tables(path, data):
+                tables.append(t)
+            if len(tables) == n_before:
+                warnings.append(
+                    f"{name}: no table block recovered from PDF; text-only note kept"
+                )
         elif suffix in {".png", ".jpg", ".jpeg", ".svg"}:
             warnings.append(
                 f"{name} is an image/vector ({suffix}); no numeric table was extracted — "
@@ -412,6 +420,165 @@ def _pdf_text(path: Path, data: bytes) -> str:
         return "\n".join(parts)
     except Exception:
         return ""
+
+
+# ---------------------------------------------------------------------------
+# PDF table reconstruction
+# ---------------------------------------------------------------------------
+#
+# The Harbor runtime contract says PDF materials are handed over as-is ("PDF
+# parsing receives the actual PDF").  A PDF that carries the source numbers as
+# a table must therefore be turned into a real Table (with row/column
+# anchors), not just a text note.  Two independent strategies, in order:
+#   1. pdfplumber (grid/line-aware) when the library is importable;
+#   2. pypdf layout-mode text + whitespace-gap column clustering (pure-pypdf).
+# Every recovered table still goes through _audit(), so bad blocks degrade to
+# parse warnings instead of silently wrong numbers.
+
+_MAX_PDF_TABLES = 12
+
+
+def _grid_to_table(path: Path, data: bytes, page_no: int, grid: list) -> Optional[Table]:
+    if not grid or len(grid) < 2:
+        return None
+    header = [str(c).strip() if c is not None else "" for c in grid[0]]
+    if not any(header):
+        return None
+    rows = []
+    for r in grid[1:]:
+        if r is None or not any(str(c).strip() for c in r if c is not None):
+            continue
+        rows.append(["" if c is None else str(c).strip() for c in r])
+    if not rows:
+        return None
+    t = _pdf_table_obj(path, data, page_no)
+    t.header = header
+    t.rows = rows
+    _audit(t)
+    return t
+
+
+def _pdf_table_obj(path: Path, data: bytes, page_no: int, idx: int = 0) -> Table:
+    return Table(
+        name=f"{path.name}#p{page_no}t{idx + 1}",
+        path=str(path), format="pdf", sheet=f"page {page_no}",
+        sha256=_sha256(data), source_bytes=len(data),
+        parse_warnings=[f"reconstructed from PDF page {page_no}"],
+    )
+
+
+def _split_layout_line(line: str) -> list:
+    """Split one layout-mode line on >=2-space runs; cells are stripped."""
+    return [c.strip() for c in re.split(r"\s{2,}", line.strip())]
+
+
+def _pdf_tables_pypdf(path: Path, data: bytes) -> list:
+    out = []
+    try:
+        from pypdf import PdfReader  # type: ignore
+        from io import BytesIO
+
+        reader = PdfReader(BytesIO(data))
+        for pi, page in enumerate(reader.pages, start=1):
+            try:
+                text = page.extract_text(extraction_mode="layout") or ""
+            except Exception:
+                text = page.extract_text() or ""
+            lines = [ln.rstrip() for ln in text.splitlines() if ln.strip()]
+            # find consecutive runs whose layout-mode cell counts agree
+            cells = [_split_layout_line(ln) for ln in lines]
+            blocks = []  # list of (lines)
+            cur = []
+            cur_cnt = None
+            for ln, cl in zip(lines, cells):
+                if len(cl) >= 2 and (cur_cnt is None or len(cl) == cur_cnt):
+                    if cur_cnt is None:
+                        cur_cnt = len(cl)
+                    if any(cl):  # skip blank rows but keep column alignment
+                        cur.append((cl, ln))
+                else:
+                    if cur_cnt == len(cur[0][0]) and len(cur) >= 2 and cur_cnt >= 2:
+                        blocks.append(cur)
+                    cur, cur_cnt = [], None
+                    if len(cl) >= 2:
+                        cur_cnt = len(cl)
+                        cur.append((cl, ln))
+            if cur_cnt and len(cur) >= 2:
+                blocks.append(cur)
+            full = []
+            for bl in blocks:
+                lines_blk = [[c for c in cl] for cl, ln in bl]
+                if all(len(r) == len(lines_blk[0]) for r in lines_blk):
+                    full.append(lines_blk)
+            for idx, blk in enumerate(full):
+                if len(out) >= _MAX_PDF_TABLES:
+                    return out
+                header = [c for c in blk[0]]
+                # header needs a non-numeric label OR body fully numeric (matrix of numbers)
+                body_numeric = all(_is_number(c) for r in blk[1:] for c in r)
+                header_labelled = any(not _is_number(c) for c in header)
+                if not (header_labelled or body_numeric):
+                    continue
+                t = _pdf_table_obj(path, data, pi, len(out))
+                t.header = header
+                t.rows = [[c for c in r] for r in blk[1:]]
+                _audit(t)
+                out.append(t)
+    except Exception:
+        pass
+    return out
+
+
+def _pdf_tables(path: Path, data: bytes) -> list:
+    """Recover embedded tables from a PDF (pdfplumber first, pypdf fallback)."""
+    tables = []
+    try:
+        import pdfplumber  # type: ignore
+
+        with pdfplumber.open(path) as pdf:
+            for pi, page in enumerate(pdf.pages, start=1):
+                for grid in page.extract_tables() or []:
+                    t = _grid_to_table(path, data, pi, grid)
+                    if t is not None and len(tables) < _MAX_PDF_TABLES:
+                        tables.append(t)
+        if tables:
+            return tables
+    except Exception:
+        tables = []
+    return _pdf_tables_pypdf(path, data)
+
+
+def raw_replicate_groups(case) -> tuple:
+    """Locate a long-format raw-replicate table, if any.
+
+    Returns ``(groups, group_column, value_column)`` where *groups* maps each
+    group label to its list of raw measurement values, or ``(None, None,
+    None)``.  A table qualifies when it has a text column, a numeric column,
+    and at least 2 groups with >=2 rows each (>=3 somewhere) — i.e. actual
+    replicates that statistics can be computed from.  Summary-only sources
+    (mean±SD rows) deliberately do NOT qualify: fabricating a test from
+    aggregates would be dishonest.
+    """
+    for t in (case.tables or []):
+        kinds = getattr(t, "column_kind", {}) or {}
+        cats = [h for h in t.header if kinds.get(h) == "text"]
+        nums = [h for h in t.header if kinds.get(h) == "numeric"]
+        if not cats or not nums or t.n_rows() < 5:
+            continue
+        gcol, vcol = cats[0], nums[-1]
+        vals = t.numeric_column(vcol)
+        groups: Dict[str, List[float]] = {}
+        gidx = t.header.index(gcol)
+        for i, row in enumerate(t.rows):
+            v = vals[i]
+            if v is None:
+                continue
+            g = str(row[gidx]).strip()
+            groups.setdefault(g, []).append(v)
+        counts = [len(v) for v in groups.values()]
+        if len(groups) >= 2 and all(c >= 2 for c in counts) and max(counts) >= 3:
+            return groups, gcol, vcol
+    return None, None, None
 
 
 def read_case(case_path: str) -> Case:

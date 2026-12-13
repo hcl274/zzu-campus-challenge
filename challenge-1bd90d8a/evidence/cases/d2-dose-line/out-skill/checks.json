@@ -1,0 +1,226 @@
+{
+  "all_pass": true,
+  "counts": {
+    "pass": 20,
+    "fail": 0,
+    "warn": 0,
+    "unverified": 0
+  },
+  "checks": [
+    {
+      "check": "value_matches_source",
+      "result": "pass",
+      "note": "6 marks compared (0 censored), 0 mismatches (rel_tol=1e-09, abs_tol=1e-12)",
+      "evidence": {
+        "mismatches": [],
+        "total": 6,
+        "censored": 0
+      },
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
+      "check": "category_matches_source",
+      "result": "pass",
+      "note": "6 category labels compared, 0 mismatches",
+      "evidence": {
+        "mismatches": []
+      },
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
+      "check": "error_bars_match_source",
+      "result": "pass",
+      "note": "0 error values compared, 0 mismatches",
+      "evidence": {
+        "mismatches": []
+      },
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
+      "check": "bar_geometry_reconstructs_value",
+      "result": "pass",
+      "note": "no bar marks on this chart type — check satisfied vacuously",
+      "evidence": null,
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
+      "check": "point_geometry_reconstructs_value",
+      "result": "pass",
+      "note": "6 point marks compared against SVG-tick scale, 0 deviate (abs_tol=2.5 pt)",
+      "evidence": {
+        "mismatches": []
+      },
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
+      "check": "axis_unit_present",
+      "result": "pass",
+      "note": "no unit carried by source columns — axis label kept clean",
+      "evidence": null,
+      "class": "labels",
+      "severity": "hard"
+    },
+    {
+      "check": "legend_series_correspond",
+      "result": "pass",
+      "note": "single series: legend correctly omitted (no legend to verify)",
+      "evidence": null,
+      "class": "labels",
+      "severity": "soft"
+    },
+    {
+      "check": "category_order_preserved",
+      "result": "pass",
+      "note": "6 categories, order matches source = True",
+      "evidence": {
+        "figure": [
+          "0.1",
+          "0.3",
+          "1",
+          "3",
+          "10",
+          "30"
+        ],
+        "source": [
+          "0.1",
+          "0.3",
+          "1",
+          "3",
+          "10",
+          "30"
+        ]
+      },
+      "class": "spatial",
+      "severity": "soft"
+    },
+    {
+      "check": "significance_source_valid",
+      "result": "pass",
+      "note": "no notes supplied; no significance statements claimed — none drawn",
+      "evidence": null,
+      "class": "labels",
+      "severity": "hard"
+    },
+    {
+      "check": "labels_rendered_as_text",
+      "result": "pass",
+      "note": "7 key labels; 0 not found in SVG text",
+      "evidence": {
+        "missing": []
+      },
+      "class": "editable",
+      "severity": "hard"
+    },
+    {
+      "check": "axis_baseline_zero",
+      "result": "pass",
+      "note": "baseline appropriate for chart type/scale",
+      "evidence": {
+        "ylim": [
+          2.6149999999999993,
+          101.285
+        ]
+      },
+      "class": "encoding",
+      "severity": "soft"
+    },
+    {
+      "check": "label_overlap_heuristic",
+      "result": "pass",
+      "note": "category count/length within heuristic threshold",
+      "evidence": null,
+      "class": "spatial",
+      "severity": "soft"
+    },
+    {
+      "check": "exports_complete",
+      "result": "pass",
+      "note": "formats svg/png/pdf present = True",
+      "evidence": {
+        "missing": []
+      },
+      "class": "export",
+      "severity": "hard"
+    },
+    {
+      "check": "null_and_negative_handled",
+      "result": "pass",
+      "note": "0 null marks skipped explicitly, 0 negative values retained",
+      "evidence": {
+        "nulls": 0,
+        "negatives": 0
+      },
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
+      "check": "values_complete",
+      "result": "pass",
+      "note": "6/6 source cells handled (6 plotted, 0 explicitly isolated)",
+      "evidence": {
+        "plotted": 6,
+        "skipped": 0,
+        "expected": 6
+      },
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
+      "check": "svg_no_raster",
+      "result": "pass",
+      "note": "delivered SVG contains no embedded raster <image>",
+      "evidence": {
+        "has_image": false
+      },
+      "class": "editable",
+      "severity": "hard"
+    },
+    {
+      "check": "pdf_font_embedded",
+      "result": "pass",
+      "note": "PDF font embedding: embedded=yes, Type3=no",
+      "evidence": {
+        "embedded": true,
+        "type3": false
+      },
+      "class": "export",
+      "severity": "hard"
+    },
+    {
+      "check": "png_dpi_and_nonblank",
+      "result": "pass",
+      "note": "PNG dpi=299.9994 (target 300.0), pixel_std=35.34",
+      "evidence": {
+        "dpi": 299.9994,
+        "dpi_ok": true,
+        "pixel_std": 35.338,
+        "nonblank": true
+      },
+      "class": "export",
+      "severity": "hard"
+    },
+    {
+      "check": "glyph_coverage",
+      "result": "pass",
+      "note": "0 characters not covered by the resolved font",
+      "evidence": {
+        "missing": []
+      },
+      "class": "entity",
+      "severity": "hard"
+    },
+    {
+      "check": "statistics_reported",
+      "result": "pass",
+      "note": "summary-only source (mean ± error): statistics not computed from aggregates; significance markers come from source notes verbatim",
+      "evidence": null,
+      "class": "labels",
+      "severity": "soft"
+    }
+  ]
+}

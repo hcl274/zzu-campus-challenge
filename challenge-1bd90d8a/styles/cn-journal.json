@@ -1,0 +1,20 @@
+{
+  "name": "cn-journal",
+  "journal": "中文期刊（GB/T 7713 版式示意）",
+  "width_mm": 160,
+  "description": "GB/T-style Chinese journal figure: 黑体轴标签/宋体数值（Noto CJK 自动匹配），方正但保守的配色，双栏宽。",
+  "colors": ["#2F5B8F", "#C0392B", "#2E8B57", "#8E44AD", "#D68910", "#1F618D", "#7B7D7D", "#935116"],
+  "font_size": 7.5,
+  "label_size": 7.5,
+  "tick_size": 7.0,
+  "legend_size": 7.0,
+  "line_width": 0.9,
+  "bar_edge": "white",
+  "bar_edge_width": 0.4,
+  "capsize": 2.2,
+  "grid": false,
+  "transparent": false,
+  "dpi": 300,
+  "save_pad_inches": 0.02,
+  "size_in": [4.6, 3.0]
+}

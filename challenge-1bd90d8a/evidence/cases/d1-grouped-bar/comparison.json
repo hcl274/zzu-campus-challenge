@@ -1,0 +1,37 @@
+{
+  "case": "d1-grouped-bar",
+  "input": "data.csv",
+  "metrics": {
+    "editable_after_one_shot": {
+      "baseline": false,
+      "skill": true
+    },
+    "source_bindings": {
+      "baseline": 0,
+      "skill": 33
+    },
+    "semantic_ids": {
+      "baseline": 0,
+      "skill": 19
+    },
+    "layers": {
+      "baseline": 0,
+      "skill": 7
+    },
+    "auto_consistency_checks": {
+      "baseline": 0,
+      "skill": 20
+    },
+    "manual_fixes_to_parity": {
+      "baseline_towards_skill": 0,
+      "skill": 1
+    },
+    "runtime_seconds": {
+      "baseline": 1.16,
+      "skill": 3.67
+    }
+  },
+  "same_input_same_export_set": true,
+  "skill_artifacts_dir": "evidence/cases/d1-grouped-bar/out-skill",
+  "baseline_artifacts_dir": "evidence/cases/d1-grouped-bar/baseline"
+}

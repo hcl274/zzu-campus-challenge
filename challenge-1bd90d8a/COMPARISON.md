@@ -95,3 +95,31 @@
 
 以上按优先级、预期收益与成本排序，详见提交记录日志 `logs/IMPROVEMENT-PLAN.md`；
 实施后本文件将同步更新实测对比数字。
+
+## 第四轮：借鉴项的落实情况（v1.1.0）
+
+计划中 6 项（P0）已全部落地为可执行代码并纳入回归测试；每项均为「借设计思路、独立重写」：
+
+| 借鉴思路（来源） | 本仓库实现 | 验证 |
+|---|---|---|
+| 失败隔离 + 硬门禁（EXIST-D sci-chart-ledger） | `verify.py` 六考点归类 + hard/soft 分级；缺失/截尾单元格 `role=skipped` 显式隔离；`status` 仅 hard fail 时降级 | `test_checkpoint_classes_and_hard_gate`、`test_censored_and_missing` |
+| 机测增益对照（hhb2326 BASELINE_COMPARISON） | `tools/baseline_naive.py` + `tools/compare_gain.py`，同输入同导出集实测，产物与对比 JSON 存档 `evidence/` | 3 个证据案例：可编辑 0→1、绑定 0→15-33、检查 0→20、补差距手工改动 0→1 |
+| PDF 表格重建（EXIST-D parse_pdf 思路） | `io._pdf_tables`：布局模式 + ≥2 空格间隙聚类建块，pypdf→`pdftotext -layout` 回退 | `test_pdf_table_material`（真实 matplotlib 表格 PDF，恢复 3×2 表并绘图 0 fail） |
+| 统计自算图注（mekiann） | `figskill/stats.py` 纯标准库 Welch/MWU/Cohen's d；仅有汇总时**不虚构检验**；`statistics_reported` 检查 | `test_stats_raw_replicates`；与 scipy 交叉验证 |
+| 期刊预设表（wpz0） | `styles/` 六套预设 + `detect_style_from_task` 文本匹配 | R2 jstyle 案例：中文任务自动命中 cn-journal 模板 |
+| 保源编辑 + 未触碰证明（kilo/hhb） | `figskill/edit.py` 精确匹配替换、系列/类别换色、调色板循环；`untouched_verified` 字节级证明；六层预览级联 | `test_edit_mode_roundtrip`、R3 editcli（2/2 应用 + 未触碰证明） |
+
+### 三轮回真材料迭代记录（互不重复，共 13 案例）
+
+- **R1**（clin 双指标显著性 / heat 热图 / water 负值 / logline 对数横轴）：全 complete、
+  logline 触发 x 对数刻度支持（本轮新增）；clin 故意保留 1 项 `unverified`——
+  中文注记 + 英文类别标签的显著性短语不猜括号。
+- **R2**（jstyle 期刊模板 / box 箱线 / long 12 类长标签 / pdft PDF 表格 / stats2 原始
+  数据统计）：暴露「空值检查显示为 unverified 削弱审计可信度」问题 → 六考点审计把
+  「不适用型」检查改为 pass（真空成立），长标签旋转改为从 SVG 事实取证。
+- **R3**（scat 散点 / cilohi CI 上下限 / dup 同名类别 / editcli 中文编辑指令）：暴露两个
+  真实缺陷——长表无分组分支对重复类别 `dict.fromkeys` 去重造成「值-类别错位」、
+  编辑解析不识别「字样/位置前缀/蓝橙配色」→ 均修复（类别 1:1 保留 + `_strip_location`
+  迭代剥前缀 + `set_palette` 调色板操作）。
+- 三轮回均以 `checks=20p/0f` 收尾（clin 除 1 项诚实 unverified），回归测试 17/17，
+  `tools/compare_gain.py` 证据随代码同版本再生。

@@ -1,0 +1,20 @@
+{
+  "name": "cell-press",
+  "journal": "Cell Press (e.g. Cell, Molecular Cell)",
+  "width_mm": 85,
+  "description": "Cell Press single column: 5-7 pt, blue/red/black core palette, open circles preferred for scatter.",
+  "colors": ["#2B83BA", "#D7191C", "#4C4C4C", "#ABDDA4", "#FDAE61", "#5A5A5A", "#3288BD", "#B2182B"],
+  "font_size": 6.5,
+  "label_size": 6.5,
+  "tick_size": 6.0,
+  "legend_size": 6.0,
+  "line_width": 0.9,
+  "bar_edge": "white",
+  "bar_edge_width": 0.4,
+  "capsize": 2.0,
+  "grid": false,
+  "transparent": false,
+  "dpi": 300,
+  "save_pad_inches": 0.02,
+  "size_in": [3.3, 2.5]
+}

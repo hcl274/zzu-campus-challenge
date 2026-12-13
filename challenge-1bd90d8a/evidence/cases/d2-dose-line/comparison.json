@@ -1,0 +1,37 @@
+{
+  "case": "d2-dose-line",
+  "input": "data.csv",
+  "metrics": {
+    "editable_after_one_shot": {
+      "baseline": false,
+      "skill": true
+    },
+    "source_bindings": {
+      "baseline": 0,
+      "skill": 30
+    },
+    "semantic_ids": {
+      "baseline": 0,
+      "skill": 7
+    },
+    "layers": {
+      "baseline": 0,
+      "skill": 6
+    },
+    "auto_consistency_checks": {
+      "baseline": 0,
+      "skill": 20
+    },
+    "manual_fixes_to_parity": {
+      "baseline_towards_skill": 0,
+      "skill": 1
+    },
+    "runtime_seconds": {
+      "baseline": 1.27,
+      "skill": 3.74
+    }
+  },
+  "same_input_same_export_set": true,
+  "skill_artifacts_dir": "evidence/cases/d2-dose-line/out-skill",
+  "baseline_artifacts_dir": "evidence/cases/d2-dose-line/baseline"
+}

@@ -66,6 +66,12 @@ def run_pipeline(case_path: str, work_dir: str, out_dir: str,
     out.mkdir(parents=True, exist_ok=True)
 
     case = read_case(str(case_path))
+
+    # edit mode: an existing figure must be changed, not a chart drawn
+    from .run_edit import should_edit_mode, run_edit_case
+    if should_edit_mode(case, case_path.parent):
+        return run_edit_case(str(case_path), str(work), str(out))
+
     spec = build_spec(case)
 
     if spec_override:

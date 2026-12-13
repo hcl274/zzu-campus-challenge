@@ -1,0 +1,550 @@
+{
+  "editable_source": "figure.svg — editable <text>, layered <g>, data-* source binding",
+  "exports": "figure.png (300 dpi) + figure.pdf (font-embedded vector)",
+  "provenance_and_changes": "mapping.csv (element -> row/column) + checks.json",
+  "case_id": "EVID-1",
+  "compliance_checks": "checks.json",
+  "content_map": "mapping.csv",
+  "exceptions": "",
+  "export_artifact": "figure.svg",
+  "status": "complete",
+  "schema": "figskill/result/v1",
+  "parse": {
+    "status": "ok",
+    "notes": [
+      "parsed 1 table(s), 1 note(s)"
+    ]
+  },
+  "case_status": "complete",
+  "artifact": {
+    "editable_source": "figure.svg",
+    "exports": [
+      "figure.png",
+      "figure.pdf"
+    ],
+    "preview": "figure.png"
+  },
+  "outputs": {
+    "svg": "figure.svg",
+    "png": "figure.png",
+    "pdf": "figure.pdf"
+  },
+  "summary": {
+    "chart_type": "bar",
+    "series": 1,
+    "elements": 7,
+    "checks": 20,
+    "checks_pass": 20,
+    "checks_fail": 0,
+    "checks_warn": 0,
+    "checks_unverified": 0,
+    "hard_fail": 0,
+    "all_pass": true
+  },
+  "checkpoint_audit": {
+    "file": "checks.json",
+    "hard_fail": 0,
+    "checkpoint_classes": [
+      {
+        "class": "entity",
+        "label": "科学实体",
+        "pass": 1,
+        "fail": 0,
+        "warn": 0,
+        "unverified": 0,
+        "items": [
+          "glyph_coverage"
+        ]
+      },
+      {
+        "class": "spatial",
+        "label": "空间关系",
+        "pass": 2,
+        "fail": 0,
+        "warn": 0,
+        "unverified": 0,
+        "items": [
+          "category_order_preserved",
+          "label_overlap_heuristic"
+        ]
+      },
+      {
+        "class": "encoding",
+        "label": "数据编码",
+        "pass": 8,
+        "fail": 0,
+        "warn": 0,
+        "unverified": 0,
+        "items": [
+          "value_matches_source",
+          "category_matches_source",
+          "error_bars_match_source",
+          "bar_geometry_reconstructs_value",
+          "point_geometry_reconstructs_value",
+          "axis_baseline_zero",
+          "null_and_negative_handled",
+          "values_complete"
+        ]
+      },
+      {
+        "class": "labels",
+        "label": "图例标注",
+        "pass": 4,
+        "fail": 0,
+        "warn": 0,
+        "unverified": 0,
+        "items": [
+          "axis_unit_present",
+          "legend_series_correspond",
+          "significance_source_valid",
+          "statistics_reported"
+        ]
+      },
+      {
+        "class": "editable",
+        "label": "可编辑源文件",
+        "pass": 2,
+        "fail": 0,
+        "warn": 0,
+        "unverified": 0,
+        "items": [
+          "labels_rendered_as_text",
+          "svg_no_raster"
+        ]
+      },
+      {
+        "class": "export",
+        "label": "导出格式",
+        "pass": 3,
+        "fail": 0,
+        "warn": 0,
+        "unverified": 0,
+        "items": [
+          "exports_complete",
+          "pdf_font_embedded",
+          "png_dpi_and_nonblank"
+        ]
+      }
+    ]
+  },
+  "sources": [
+    {
+      "path": "evidence/cases/d1-grouped-bar/data.csv",
+      "name": "data.csv",
+      "format": "csv",
+      "sheet": null,
+      "sha256": "89909abba77f037f8992426441e4eb5909e41d8c419787bcbc03228cb03436db",
+      "role": "data",
+      "rows": 5,
+      "columns": [
+        "Group",
+        "Expression (a.u.)",
+        "SD",
+        "n"
+      ]
+    },
+    {
+      "path": "evidence/cases/d1-grouped-bar/note.md",
+      "name": "note.md",
+      "sha256": "4ac3fbc50a9183bcbdfb518771eac87bb0617be10d6c9b64a44de492e9032edd",
+      "role": "note",
+      "text_length": 87
+    }
+  ],
+  "mapping": {
+    "file": "mapping.csv",
+    "records": 7
+  },
+  "verification": [
+    {
+      "check": "value_matches_source",
+      "result": "pass",
+      "note": "5 marks compared (0 censored), 0 mismatches (rel_tol=1e-09, abs_tol=1e-12)",
+      "evidence": {
+        "mismatches": [],
+        "total": 5,
+        "censored": 0
+      },
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
+      "check": "category_matches_source",
+      "result": "pass",
+      "note": "5 category labels compared, 0 mismatches",
+      "evidence": {
+        "mismatches": []
+      },
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
+      "check": "error_bars_match_source",
+      "result": "pass",
+      "note": "5 error values compared, 0 mismatches",
+      "evidence": {
+        "mismatches": []
+      },
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
+      "check": "bar_geometry_reconstructs_value",
+      "result": "pass",
+      "note": "5 bars measured from delivered SVG (svg_ticks scale), 0 deviate (rel_tol=0.001, abs_tol=0.5 pt)",
+      "evidence": {
+        "deviations": [],
+        "calibration_method": "svg_ticks",
+        "calib": {
+          "kind": "linear",
+          "a": -7.3454554,
+          "b": 177.76949199999999,
+          "r2": 1.0,
+          "n": 5
+        }
+      },
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
+      "check": "point_geometry_reconstructs_value",
+      "result": "pass",
+      "note": "no point/scatter marks on this chart type — check satisfied vacuously",
+      "evidence": null,
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
+      "check": "axis_unit_present",
+      "result": "pass",
+      "note": "y-axis label 'Expression (a.u.)' should carry unit 'a.u.'",
+      "evidence": "a.u.",
+      "class": "labels",
+      "severity": "hard"
+    },
+    {
+      "check": "legend_series_correspond",
+      "result": "pass",
+      "note": "single series: legend correctly omitted (no legend to verify)",
+      "evidence": null,
+      "class": "labels",
+      "severity": "soft"
+    },
+    {
+      "check": "category_order_preserved",
+      "result": "pass",
+      "note": "5 categories, order matches source = True",
+      "evidence": {
+        "figure": [
+          "WT",
+          "KO",
+          "OE",
+          "KD",
+          "R"
+        ],
+        "source": [
+          "WT",
+          "KO",
+          "OE",
+          "KD",
+          "R"
+        ]
+      },
+      "class": "spatial",
+      "severity": "soft"
+    },
+    {
+      "check": "significance_source_valid",
+      "result": "pass",
+      "note": "2 significance markers; groups resolve = True",
+      "evidence": {
+        "unresolved": []
+      },
+      "class": "labels",
+      "severity": "hard"
+    },
+    {
+      "check": "labels_rendered_as_text",
+      "result": "pass",
+      "note": "6 key labels; 0 not found in SVG text",
+      "evidence": {
+        "missing": []
+      },
+      "class": "editable",
+      "severity": "hard"
+    },
+    {
+      "check": "axis_baseline_zero",
+      "result": "pass",
+      "note": "baseline appropriate for chart type/scale",
+      "evidence": {
+        "ylim": [
+          0.0,
+          23.570819999999998
+        ]
+      },
+      "class": "encoding",
+      "severity": "soft"
+    },
+    {
+      "check": "label_overlap_heuristic",
+      "result": "pass",
+      "note": "category count/length within heuristic threshold",
+      "evidence": null,
+      "class": "spatial",
+      "severity": "soft"
+    },
+    {
+      "check": "exports_complete",
+      "result": "pass",
+      "note": "formats svg/png/pdf present = True",
+      "evidence": {
+        "missing": []
+      },
+      "class": "export",
+      "severity": "hard"
+    },
+    {
+      "check": "null_and_negative_handled",
+      "result": "pass",
+      "note": "2 null marks skipped explicitly, 0 negative values retained",
+      "evidence": {
+        "nulls": 2,
+        "negatives": 0
+      },
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
+      "check": "values_complete",
+      "result": "pass",
+      "note": "5/5 source cells handled (5 plotted, 0 explicitly isolated)",
+      "evidence": {
+        "plotted": 5,
+        "skipped": 0,
+        "expected": 5
+      },
+      "class": "encoding",
+      "severity": "hard"
+    },
+    {
+      "check": "svg_no_raster",
+      "result": "pass",
+      "note": "delivered SVG contains no embedded raster <image>",
+      "evidence": {
+        "has_image": false
+      },
+      "class": "editable",
+      "severity": "hard"
+    },
+    {
+      "check": "pdf_font_embedded",
+      "result": "pass",
+      "note": "PDF font embedding: embedded=yes, Type3=no",
+      "evidence": {
+        "embedded": true,
+        "type3": false
+      },
+      "class": "export",
+      "severity": "hard"
+    },
+    {
+      "check": "png_dpi_and_nonblank",
+      "result": "pass",
+      "note": "PNG dpi=299.9994 (target 300.0), pixel_std=72.29",
+      "evidence": {
+        "dpi": 299.9994,
+        "dpi_ok": true,
+        "pixel_std": 72.287,
+        "nonblank": true
+      },
+      "class": "export",
+      "severity": "hard"
+    },
+    {
+      "check": "glyph_coverage",
+      "result": "pass",
+      "note": "0 characters not covered by the resolved font",
+      "evidence": {
+        "missing": []
+      },
+      "class": "entity",
+      "severity": "hard"
+    },
+    {
+      "check": "statistics_reported",
+      "result": "pass",
+      "note": "summary-only source (mean ± error): statistics not computed from aggregates; significance markers come from source notes verbatim",
+      "evidence": null,
+      "class": "labels",
+      "severity": "soft"
+    }
+  ],
+  "evidence": [
+    {
+      "mark_id": "bar-0-0",
+      "role": "bar",
+      "series": "Expression",
+      "category": "WT",
+      "value": 12.4,
+      "error": 1.1,
+      "error_type": "SD",
+      "source_file": "data.csv",
+      "source_sha256": "89909abba77f037f8992426441e4eb5909e41d8c419787bcbc03228cb03436db",
+      "source_sheet": null,
+      "source_row": 0,
+      "source_column": "Expression (a.u.)",
+      "source_column_letter": "B",
+      "source_quote": ""
+    },
+    {
+      "mark_id": "bar-0-1",
+      "role": "bar",
+      "series": "Expression",
+      "category": "KO",
+      "value": 7.8,
+      "error": 0.9,
+      "error_type": "SD",
+      "source_file": "data.csv",
+      "source_sha256": "89909abba77f037f8992426441e4eb5909e41d8c419787bcbc03228cb03436db",
+      "source_sheet": null,
+      "source_row": 1,
+      "source_column": "Expression (a.u.)",
+      "source_column_letter": "B",
+      "source_quote": ""
+    },
+    {
+      "mark_id": "bar-0-2",
+      "role": "bar",
+      "series": "Expression",
+      "category": "OE",
+      "value": 18.1,
+      "error": 1.4,
+      "error_type": "SD",
+      "source_file": "data.csv",
+      "source_sha256": "89909abba77f037f8992426441e4eb5909e41d8c419787bcbc03228cb03436db",
+      "source_sheet": null,
+      "source_row": 2,
+      "source_column": "Expression (a.u.)",
+      "source_column_letter": "B",
+      "source_quote": ""
+    },
+    {
+      "mark_id": "bar-0-3",
+      "role": "bar",
+      "series": "Expression",
+      "category": "KD",
+      "value": 6.5,
+      "error": 0.8,
+      "error_type": "SD",
+      "source_file": "data.csv",
+      "source_sha256": "89909abba77f037f8992426441e4eb5909e41d8c419787bcbc03228cb03436db",
+      "source_sheet": null,
+      "source_row": 3,
+      "source_column": "Expression (a.u.)",
+      "source_column_letter": "B",
+      "source_quote": ""
+    },
+    {
+      "mark_id": "bar-0-4",
+      "role": "bar",
+      "series": "Expression",
+      "category": "R",
+      "value": 11.9,
+      "error": 1.0,
+      "error_type": "SD",
+      "source_file": "data.csv",
+      "source_sha256": "89909abba77f037f8992426441e4eb5909e41d8c419787bcbc03228cb03436db",
+      "source_sheet": null,
+      "source_row": 4,
+      "source_column": "Expression (a.u.)",
+      "source_column_letter": "B",
+      "source_quote": ""
+    },
+    {
+      "mark_id": "sig-0",
+      "role": "significance",
+      "series": null,
+      "category": null,
+      "value": null,
+      "error": null,
+      "error_type": null,
+      "source_file": "notes",
+      "source_sha256": null,
+      "source_sheet": null,
+      "source_row": null,
+      "source_column": null,
+      "source_column_letter": null,
+      "source_quote": "KO significantly lower than WT ("
+    },
+    {
+      "mark_id": "sig-1",
+      "role": "significance",
+      "series": null,
+      "category": null,
+      "value": null,
+      "error": null,
+      "error_type": null,
+      "source_file": "notes",
+      "source_sha256": null,
+      "source_sheet": null,
+      "source_row": null,
+      "source_column": null,
+      "source_column_letter": null,
+      "source_quote": "KO significantly lower than WT (p < 0.01). OE significantly higher than WT ("
+    }
+  ],
+  "change_log": [
+    "style preset 'nature' applied"
+  ],
+  "missing_information": [],
+  "uncertainty": [],
+  "statistics": null,
+  "caption": "bar of Expression in a.u.. Expression (n=5; error bars show SD). Verification: 20 pass, 0 warn, 0 fail.\nStatistics: source is summary format (mean ± error); significance statements are quoted from the source text, no statistical test is invented from aggregates.",
+  "axes": {
+    "xlim": [
+      -0.6048000000000001,
+      4.6048
+    ],
+    "ylim": [
+      0.0,
+      23.570819999999998
+    ],
+    "axes_rect": [
+      28.31,
+      26.299999999999994,
+      257.0999999999999,
+      199.43840722724107
+    ],
+    "xlabel": "Group",
+    "ylabel": "Expression (a.u.)",
+    "yscale": "linear",
+    "categories": [
+      "WT",
+      "KO",
+      "OE",
+      "KD",
+      "R"
+    ],
+    "figure_size_pt": [
+      259.2,
+      201.6
+    ],
+    "dpi": 300.0
+  },
+  "environment": {
+    "generator": "figskill 1.0.0",
+    "fontset": {
+      "families": [
+        "DejaVu Sans",
+        "Noto Sans CJK JP"
+      ],
+      "latin": "DejaVu Sans",
+      "cjk": "Noto Sans CJK JP",
+      "cjk_file": "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+      "serif": "DejaVu Serif",
+      "mono": "DejaVu Sans Mono",
+      "warnings": []
+    }
+  }
+}

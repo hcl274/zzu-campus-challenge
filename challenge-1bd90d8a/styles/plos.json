@@ -1,0 +1,20 @@
+{
+  "name": "plos",
+  "journal": "PLOS (PLOS ONE / PLOS Biology)",
+  "width_mm": 87,
+  "description": "PLOS single column: 6.5-8 pt, indigo/red/teal accessible palette, thin grid off.",
+  "colors": ["#004D99", "#D7263D", "#0A8754", "#F2B134", "#722F9C", "#4F7CAC", "#C96480", "#3E3E3E"],
+  "font_size": 6.5,
+  "label_size": 6.5,
+  "tick_size": 6.0,
+  "legend_size": 6.0,
+  "line_width": 0.8,
+  "bar_edge": "white",
+  "bar_edge_width": 0.4,
+  "capsize": 2.0,
+  "grid": false,
+  "transparent": false,
+  "dpi": 300,
+  "save_pad_inches": 0.02,
+  "size_in": [3.4, 2.6]
+}

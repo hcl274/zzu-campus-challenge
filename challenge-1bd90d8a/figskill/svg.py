@@ -16,12 +16,15 @@ from __future__ import annotations
 from pathlib import Path
 from typing import List, Optional
 
+try:
+    from lxml import etree
+except ImportError:  # enrichment degrades gracefully without lxml
+    etree = None
+
 
 def enrich_svg(svg_path: Path, registry: List[dict], spec: dict, axes: dict) -> dict:
     """Annotate an SVG in place; return a summary dict."""
-    try:
-        from lxml import etree
-    except ImportError:
+    if etree is None:
         return {"enriched": False, "reason": "lxml unavailable", "marks_annotated": 0}
 
     text = Path(svg_path).read_text(encoding="utf-8")
@@ -68,6 +71,13 @@ def enrich_svg(svg_path: Path, registry: List[dict], spec: dict, axes: dict) -> 
         )
         annotated += 1
 
+    # Matplotlib collapses whole Line2D / scatter / QuadMesh path groups: per
+    # data-element primitives never exist in the emitted SVG.  Synthesize a
+    # tagged primitive for each such mark so every value stays bound to a
+    # real vector element (circle for points, rect for heatmap cells).
+    synthesized = _synthesize_mark_primitives(root, registry, axes)
+    annotated += synthesized
+
     # root metadata
     svg = root if etree.QName(root).localname == "svg" else root.find(".//{*}svg")
     if svg is not None:
@@ -77,7 +87,73 @@ def enrich_svg(svg_path: Path, registry: List[dict], spec: dict, axes: dict) -> 
         md.text = _metadata_text(spec, axes, len(registry), annotated)
 
     Path(svg_path).write_bytes(etree.tostring(root, encoding="utf-8"))
-    return {"enriched": True, "marks_annotated": annotated, "marks_total": len(registry)}
+    return {
+        "enriched": True,
+        "marks_annotated": annotated - synthesized,
+        "primitives_synthesized": synthesized,
+        "marks_total": len(registry),
+    }
+
+
+def _synthesize_mark_primitives(root, registry: List[dict], axes: dict) -> int:
+    """Add a tagged vector primitive for marks matplotlib did not emit
+    (line/scatter points, heatmap cells).  Returns the number created."""
+    SVG = "{http://www.w3.org/2000/svg}"
+    existing_ids = set()
+    for el in root.iter():
+        if el.get("id"):
+            existing_ids.add(el.get("id"))
+    fig_h_pt = float((axes.get("figure_size_pt") or [0, 0])[1] or 0)
+    # registry geometry is already converted to SVG points by render()
+    created = 0
+    for m in registry:
+        if m.get("id") in existing_ids:
+            continue
+        role = m.get("role")
+        geo = m.get("geometry") or {}
+        x0, y0 = geo.get("x0"), geo.get("y0")
+        if x0 is None or y0 is None:
+            continue
+        g = etree.SubElement(root, f"{SVG}g")
+        g.set("id", str(m.get("id")))
+        if role in ("point", "scatter"):
+            cx = float(x0)
+            cy = fig_h_pt - float(y0)
+            prim = etree.SubElement(g, f"{SVG}circle")
+            prim.set("cx", f"{cx:.3f}")
+            prim.set("cy", f"{cy:.3f}")
+            prim.set("r", "2.4")
+            prim.set("fill", str(m.get("color") or "#333333"))
+            prim.set("fill-opacity", "0.9")
+        elif role == "heatcell":
+            x1, y1 = geo.get("x1"), geo.get("y1")
+            if x1 is None or y1 is None:
+                root.remove(g)
+                continue
+            rx = min(float(x0), float(x1))
+            ry = fig_h_pt - max(float(y0), float(y1))
+            w = abs(float(x1) - float(x0))
+            h = abs(float(y1) - float(y0))
+            prim = etree.SubElement(g, f"{SVG}rect")
+            prim.set("x", f"{rx:.3f}")
+            prim.set("y", f"{ry:.3f}")
+            prim.set("width", f"{w:.3f}")
+            prim.set("height", f"{h:.3f}")
+            prim.set("fill", str(m.get("color") or "#440154"))
+        else:
+            root.remove(g)
+            continue
+        g.set("data-role", str(role))
+        g.set("data-series", str(m.get("series", "")))
+        g.set("data-category", str(m.get("category", "")))
+        if m.get("value") is not None:
+            g.set("data-value", _fmt(m.get("value")))
+        if m.get("error") is not None:
+            g.set("data-error", _fmt(m.get("error")))
+        src = m.get("source") or {}
+        g.set("data-source", f"{src.get('file','')}:{src.get('row','')}:{src.get('column','')}")
+        created += 1
+    return created
 
 
 def _fmt(v) -> str:

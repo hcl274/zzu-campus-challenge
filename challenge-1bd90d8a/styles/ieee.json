@@ -1,0 +1,20 @@
+{
+  "name": "ieee",
+  "journal": "IEEE journals (two-column)",
+  "width_mm": 88,
+  "description": "IEEE double-column: 6-8 pt, classic blue/red/violet sequence, compressed single-column export.",
+  "colors": ["#0F4C81", "#C8102E", "#5A4FCF", "#00843D", "#F2A900", "#00A3E0", "#767676", "#3B1400"],
+  "font_size": 6.0,
+  "label_size": 6.0,
+  "tick_size": 5.5,
+  "legend_size": 5.5,
+  "line_width": 0.7,
+  "bar_edge": "white",
+  "bar_edge_width": 0.3,
+  "capsize": 1.8,
+  "grid": false,
+  "transparent": false,
+  "dpi": 300,
+  "save_pad_inches": 0.02,
+  "size_in": [3.4, 2.3]
+}

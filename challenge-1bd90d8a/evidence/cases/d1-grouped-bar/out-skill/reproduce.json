@@ -1,0 +1,36 @@
+{
+  "generator": "figskill 1.0.0",
+  "case_id": "EVID-1",
+  "chart_type": "bar",
+  "style": "nature",
+  "environment": {
+    "numpy": "2.3.2",
+    "pandas": "2.3.1",
+    "matplotlib": "3.10.9",
+    "scipy": "1.16.1",
+    "fonttools": "4.62.1",
+    "pypdf": "6.10.2",
+    "Pillow": "12.2.0",
+    "lxml": "6.1.0",
+    "openpyxl": "3.1.5",
+    "python": "3.12.4"
+  },
+  "svg_hashsalt": "figskill-v1",
+  "artifacts": {
+    "svg": {
+      "path": "figure.svg",
+      "sha256": "657c02d012118dc44494e3480ea98a1c58e663d6138fa53d3c3bb44c971f88fd",
+      "bytes": 15020
+    },
+    "png": {
+      "path": "figure.png",
+      "sha256": "1311a38fea82bee8cabf8a98d2d7edbd00c5262765cc54a1f11b0f46fd7b98aa",
+      "bytes": 27489
+    },
+    "pdf": {
+      "path": "figure.pdf",
+      "sha256": "1f0d189a7be7c0aeaad225da45f241e96df611712b5bfb79ba0a7691d2df9f3e",
+      "bytes": 11414
+    }
+  }
+}

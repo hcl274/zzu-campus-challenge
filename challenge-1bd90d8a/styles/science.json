@@ -1,0 +1,20 @@
+{
+  "name": "science",
+  "journal": "Science (AAAS)",
+  "width_mm": 89,
+  "description": "Science single-column: 7 pt Helvetica-family, high-contrast pairs, boxless upper/right spines.",
+  "colors": ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#F0E442", "#56B4E9", "#000000", "#999999"],
+  "font_size": 7.0,
+  "label_size": 7.0,
+  "tick_size": 6.5,
+  "legend_size": 6.5,
+  "line_width": 0.8,
+  "bar_edge": "white",
+  "bar_edge_width": 0.4,
+  "capsize": 2.0,
+  "grid": false,
+  "transparent": false,
+  "dpi": 300,
+  "save_pad_inches": 0.02,
+  "size_in": [3.5, 2.6]
+}

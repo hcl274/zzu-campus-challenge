@@ -1,0 +1,7 @@
+mark_id,role,series,category,value,error,error_type,source_file,source_sha256,source_sheet,source_row,source_column,source_column_letter,source_quote
+point-0-0,point,Inhibition (),0.1,8.2,1.1,SEM,data.csv,fae9ce27f2b3b7785b99415b1eddd0cddeb06b31237a5117deb1dd18268334e2,,0,Inhibition (),B,
+point-0-1,point,Inhibition (),0.3,15.6,1.4,SEM,data.csv,fae9ce27f2b3b7785b99415b1eddd0cddeb06b31237a5117deb1dd18268334e2,,1,Inhibition (),B,
+point-0-2,point,Inhibition (),1.0,32.1,2.0,SEM,data.csv,fae9ce27f2b3b7785b99415b1eddd0cddeb06b31237a5117deb1dd18268334e2,,2,Inhibition (),B,
+point-0-3,point,Inhibition (),3.0,58.7,2.8,SEM,data.csv,fae9ce27f2b3b7785b99415b1eddd0cddeb06b31237a5117deb1dd18268334e2,,3,Inhibition (),B,
+point-0-4,point,Inhibition (),10.0,81.4,3.1,SEM,data.csv,fae9ce27f2b3b7785b99415b1eddd0cddeb06b31237a5117deb1dd18268334e2,,4,Inhibition (),B,
+point-0-5,point,Inhibition (),30.0,94.2,2.6,SEM,data.csv,fae9ce27f2b3b7785b99415b1eddd0cddeb06b31237a5117deb1dd18268334e2,,5,Inhibition (),B,

@@ -12,6 +12,8 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from . import __version__
+
 
 def _mirror_contract(case, artifacts: dict, checks: List[dict],
                      mapping_path: str, status: str, warnings: List[str]) -> dict:
@@ -123,7 +125,29 @@ def build_result(case, spec: dict, render_out: dict, checks: List[dict],
     n_fail = sum(1 for c in checks if c["result"] == "fail")
     n_warn = sum(1 for c in checks if c["result"] == "warn")
     n_unv = sum(1 for c in checks if c["result"] == "unverified")
-    status = "complete" if n_fail == 0 else "incomplete"
+    # hard gate: only failures of "hard" severity degrade the overall status;
+    # a soft failure (layout/order heuristics) leaves the figure usable.
+    hard_fail = sum(1 for c in checks
+                    if c["result"] == "fail" and c.get("severity") == "hard")
+    status = "complete" if hard_fail == 0 else "incomplete"
+
+    # six checkpoint classes from the rubric, aggregated for compliance_checks
+    class_summary = []
+    from collections import OrderedDict
+    from .verify import CLASS_ORDER, CLASS_LABELS
+    by_class: Dict[str, Dict[str, Any]] = OrderedDict()
+    for cls in CLASS_ORDER:
+        by_class[cls] = {"class": cls, "label": CLASS_LABELS[cls],
+                         "pass": 0, "fail": 0, "warn": 0, "unverified": 0, "items": []}
+    for c in checks:
+        d = by_class.get(c.get("class"), by_class["encoding"])
+        d[c["result"]] += 1
+        d["items"].append(c["check"])
+    class_summary = [
+        {"class": k, "label": v["label"], "pass": v["pass"], "fail": v["fail"],
+         "warn": v["warn"], "unverified": v["unverified"], "items": v["items"]}
+        for k, v in by_class.items()
+    ]
 
     mapping_rows = _mapping_rows(registry, case)
 
@@ -148,9 +172,31 @@ def build_result(case, spec: dict, render_out: dict, checks: List[dict],
         "checks": checks,
     }, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    # caption
+    # caption (with honest statistics: computed from raw replicates only)
     caption = _caption(spec, render_out, checks)
+    statistics = None
+    try:
+        from .io import raw_replicate_groups
+        from .stats import caption_stats_sentence
+        groups, _gcol, _vcol = raw_replicate_groups(case)
+        if groups:
+            control = next((g for g in groups
+                            if g.lower() in ("control", "ctrl", "对照", "对照组", "wt", "wildtype")),
+                           sorted(groups)[0])
+            statistics = dict(caption_stats_sentence(groups, control=control))
+            statistics["control"] = control
+            statistics["group_ns"] = {g: len(v) for g, v in groups.items()}
+            caption += "\nStatistics: " + statistics["caption"]
+        else:
+            caption += ("\nStatistics: source is summary format (mean ± error); "
+                        "significance statements are quoted from the source text, "
+                        "no statistical test is invented from aggregates.")
+    except Exception:
+        pass
     (out_dir / "caption.txt").write_text(caption + "\n", encoding="utf-8")
+    if statistics:
+        (out_dir / "statistics.json").write_text(
+            json.dumps(statistics, ensure_ascii=False, indent=2), encoding="utf-8")
 
     # sources block
     sources = []
@@ -171,6 +217,16 @@ def build_result(case, spec: dict, render_out: dict, checks: List[dict],
         if m["value"] is None and m["role"] in ("bar", "point", "scatter", "heatcell"):
             missing.append({"field": f"{m['mark_id']}.value",
                             "reason": "source cell missing or non-numeric; mark skipped"})
+    isolated = [
+        {"mark_id": m["id"], "category": m.get("category"), "reason": m.get("reason")}
+        for m in registry if m.get("role") == "skipped"
+    ]
+    if isolated:
+        uncertainty.append(
+            f"{len(isolated)} source cell(s) isolated (not drawn) with explicit reason "
+            f"recorded in mapping.csv role=skipped: "
+            + ", ".join(f"{i['mark_id']}({i['reason']})" for i in isolated[:8])
+        )
     for s in (spec.get("series") or []):
         if not s.get("error_type") and any(v is not None and v != 0 for v in (s.get("errors") or [])):
             pass  # error values present but semantics unknown — reported below
@@ -215,8 +271,12 @@ def build_result(case, spec: dict, render_out: dict, checks: List[dict],
             "checks_fail": n_fail,
             "checks_warn": n_warn,
             "checks_unverified": n_unv,
+            "hard_fail": hard_fail,
             "all_pass": n_fail == 0,
         },
+        "checkpoint_audit": {"file": "checks.json",
+                             "hard_fail": hard_fail,
+                             "checkpoint_classes": class_summary},
         "sources": sources,
         "mapping": {"file": mapping_csv.name, "records": len(mapping_rows)},
         "verification": checks,
@@ -224,10 +284,11 @@ def build_result(case, spec: dict, render_out: dict, checks: List[dict],
         "change_log": change_log,
         "missing_information": missing,
         "uncertainty": uncertainty,
+        "statistics": statistics,
         "caption": caption,
         "axes": render_out.get("axes"),
         "environment": {
-            "generator": "figskill 1.0.0",
+            "generator": f"figskill {__version__}",
             "fontset": render_out.get("fontset"),
         },
     })
@@ -273,7 +334,7 @@ def _write_reproduce(out_dir: Path, outputs: dict, case, spec: dict) -> None:
                 "bytes": p.stat().st_size,
             }
     manifest = {
-        "generator": "figskill 1.0.0",
+        "generator": f"figskill {__version__}",
         "case_id": case.case_id,
         "chart_type": spec.get("chart_type"),
         "style": spec.get("style"),

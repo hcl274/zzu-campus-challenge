@@ -183,6 +183,30 @@ def parse_significance(notes_text: str, categories: List[str]) -> List[dict]:
 # ---------------------------------------------------------------------------
 
 
+def detect_style_from_task(task: str) -> Optional[str]:
+    """Pick a journal style preset from the task text; None when unspecified.
+
+    Conservative: targets named journals (word-boundary match) and Chinese
+    journal conventions (GB/T).  Never fires on generic words like
+    "scientific" (English match uses ``\b`` word boundaries).
+    """
+    t = task or ""
+    tl = t.lower()
+    if "gb/t" in tl or "国标" in t or "中文期刊" in t or "cn-journal" in tl:
+        return "cn-journal"
+    if "plos" in tl:
+        return "plos"
+    if "ieee" in tl:
+        return "ieee"
+    if re.search(r"\bcell\b", tl) and ("press" in tl or "期刊" in t):
+        return "cell-press"
+    if re.search(r"\bnature\b", tl):
+        return "nature"
+    if re.search(r"\bscience\b", tl) and ("advanc" in tl or "期刊" in t or "格式" in t or "style" in tl):
+        return "science"
+    return None
+
+
 def _chart_type_from_task(task: str, hint: Optional[str]) -> str:
     t = (task or "").lower()
     if hint:
@@ -260,6 +284,7 @@ def build_spec(case: Case, table: Optional[Table] = None) -> dict:
     table = table or (case.tables[0] if case.tables else None)
     notes_text = "\n".join(n.text for n in case.notes)
     chart_type = _chart_type_from_task(case.task, case.chart_type)
+    style = detect_style_from_task(case.task) or "nature"
 
     spec: Dict[str, Any] = {
         "chart_type": chart_type,
@@ -269,7 +294,7 @@ def build_spec(case: Case, table: Optional[Table] = None) -> dict:
         "series": [],
         "significance": [],
         "n": None,
-        "style": "nature",
+        "style": style,
         "export": {
             "formats": ["svg", "png", "pdf"],
             "dpi": 300,
@@ -350,10 +375,13 @@ def build_spec(case: Case, table: Optional[Table] = None) -> dict:
                     seen.add(v)
                     groups.append(str(v))
             spec["group"] = group_col
+            if len(set(xvals)) < len(xvals):
+                spec.setdefault("parse_warnings", []).append(
+                    "duplicate x labels kept 1:1 with source rows inside each group")
             spec["x"] = {
                 "column": x_col,
                 "label": x_col,
-                "categories": list(dict.fromkeys(xvals)),
+                "categories": xvals,
                 "kind": "categorical",
             }
             for g in groups:
@@ -376,10 +404,16 @@ def build_spec(case: Case, table: Optional[Table] = None) -> dict:
         else:
             x_is_numeric = _is_numeric(table, x_col) and not _is_categorical(table, x_col)
             num_xvals = table.numeric_column(x_col) if x_is_numeric else None
+            # duplicate category labels are kept 1:1 with source rows (each bar
+            # stays bound to its own cell); no silent aggregation.
+            if not x_is_numeric and len(set(xvals)) < len(xvals):
+                spec.setdefault("parse_warnings", []).append(
+                    "duplicate category labels kept as separate bars (1:1 with "
+                    "source rows); no aggregation performed without instruction")
             spec["x"] = {
                 "column": x_col,
                 "label": x_col,
-                "categories": list(dict.fromkeys(xvals)),
+                "categories": xvals,
                 "kind": "numeric" if x_is_numeric else "categorical",
                 "values": num_xvals,
             }
@@ -423,5 +457,16 @@ def build_spec(case: Case, table: Optional[Table] = None) -> dict:
     all_vals = [v for s in spec["series"] for v in (s.get("values") or []) if v is not None]
     if all_vals and min(all_vals) > 0 and max(all_vals) / min(all_vals) > 1000:
         spec["y"]["scale"] = "log"
+
+    # x log scale: explicit request in the task + numeric decades-spanning x
+    xspec = spec["x"] or {}
+    if xspec.get("column") and table:
+        xvals = [v for v in table.numeric_column(xspec["column"]) if v is not None]
+        if xvals and min(xvals) > 0 and max(xvals) / min(xvals) > 100:
+            task_t = (case.task or "").lower()
+            if "log" in task_t or "对数" in task_t:
+                xspec = dict(xspec)
+                xspec["scale"] = "log"
+                spec["x"] = xspec
 
     return spec

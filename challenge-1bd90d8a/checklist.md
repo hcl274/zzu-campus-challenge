@@ -3,23 +3,29 @@
 This checklist is the reusable review standard the Skill applies after every
 render. Each item maps to an automated check in `figskill/verify.py`; items the
 code cannot decide on its own are marked **(human)** and must be confirmed
-before delivery.
+before delivery. `checks.json` labels every check with its checkpoint class
+(`entity|spatial|encoding|labels|editable|export`) and severity (`hard|soft`);
+a hard fail gates `status` to `incomplete`, a soft finding never blocks a
+correct figure.
 
 ## 1. Source data integrity
 
 - [ ] Source file is read, never overwritten; original filename/sheet/sha256 recorded.
 - [ ] Every numeric mark maps to a source row and column (no orphan marks).
-- [ ] Empty cells and non-numeric values are reported, not silently coerced.
-- [ ] Censored cells (`<0.01`) keep their bound; missing cells (`N.D.`) are skipped, never zero.
+- [ ] Empty cells, non-numeric values and censored cells are isolated with an explicit reason — never silently coerced, never treated as zero.
+- [ ] Censored cells (`<0.01`) keep their bound; missing cells (`N.D.`) appear as `role=skipped` in `mapping.csv`.
 - [ ] Category label of each mark equals the source row's x-column cell (row-shift check).
+- [ ] Duplicate category labels stay 1:1 with their rows (no silent aggregation).
+- [ ] PDF-embedded tables are recovered (`#p<t>t<k>` naming) and listed in sources.
 - [ ] Reported outliers (>5 SD) are flagged as advisory, never removed.
 
 ## 2. Value-to-mark correctness
 
 - [ ] Bar heights, point positions, line vertices and error bars match source values.
 - [ ] Geometry is re-derived from the delivered SVG's own tick labels, not from renderer records.
-- [ ] Numeric x-axes (dose / time) plot points at their true values, not category indices.
-- [ ] Error bars state their semantics: SD, SEM or CI; if the source does not say, say so.
+- [ ] Line/scatter points and heatmap cells exist as bound vector primitives in the SVG (not collapsed into one path).
+- [ ] Numeric x-axes (dose / time) plot points at their true values, not category indices; x log scale only when asked and positive.
+- [ ] Error bars state their semantics: SD, SEM or CI (CI low/high pairs drawn one-sided per bound).
 - [ ] Units and magnitudes are carried from the source column to the axis label.
 - [ ] Category order in the figure equals the source order.
 
@@ -30,6 +36,8 @@ before delivery.
 - [ ] Sample size n is shown when the source provides it.
 - [ ] Gene/protein/species/compound names are spelled exactly as in the source.
 - [ ] Legend entries correspond one-to-one with plotted series.
+- [ ] Statistics are computed only from raw replicates; summary-only sources never spawn an invented test.
+- [ ] If notes contain p-value text that failed to parse, the check stays `unverified` for a human glance instead of guessing. **(human)**
 
 ## 4. Axis and scale hygiene
 
@@ -42,6 +50,7 @@ before delivery.
 - [ ] SVG labels are real `<text>`, not outlined paths.
 - [ ] SVG contains no embedded raster `<image>` (heatmaps draw vector cells).
 - [ ] Every mark group carries `data-role/series/category/value/source`.
+- [ ] Image edits (rename/recolor/palette) only touch listed targets: `edit_record.json` proves non-target elements are byte-identical.
 - [ ] PNG is rendered at target dpi (default 300) and is measurably non-blank.
 - [ ] PDF embeds fonts (`/FontFile*` present, no `/Type3`).
 - [ ] Every rendered character is covered by the resolved font (fontTools cmap).
@@ -50,12 +59,38 @@ before delivery.
 
 ## 6. Layout and readability
 
-- [ ] Long tick labels are rotated or abbreviated when they would overlap.
+- [ ] Long tick labels are rotated (evidenced by actual `rotate(` transforms in the SVG).
 - [ ] Legend does not overlap data; panels align.
 - [ ] CJK and special glyphs (µ, ±, ×, °) render without missing-glyph boxes.
+
+## The 20 automated checks
+
+| check | class | severity | what it verifies |
+|---|---|---|---|
+| glyph_coverage | entity | hard | every rendered character in the resolved font's cmap |
+| category_order_preserved | spatial | soft | figure order equals source row order |
+| label_overlap_heuristic | spatial | soft | long labels rotated in the delivered SVG |
+| value_matches_source | encoding | hard | mark value equals its source cell |
+| category_matches_source | encoding | hard | mark label equals its source row's x cell |
+| error_bars_match_source | encoding | hard | error magnitude equals its source cell |
+| bar_geometry_reconstructs_value | encoding | hard | bar height re-derived from the SVG's own y-scale |
+| point_geometry_reconstructs_value | encoding | hard | point/line circle cy re-derived from the SVG's own y-scale |
+| axis_baseline_zero | encoding | soft | zero baseline unless log/line/scatter |
+| null_and_negative_handled | encoding | hard | nulls isolated explicitly, negatives retained |
+| values_complete | encoding | hard | plotted + isolated == every source cell |
+| axis_unit_present | labels | hard | unit carried into the axis label |
+| legend_series_correspond | labels | soft | legend entries match plotted series |
+| significance_source_valid | labels | hard | brackets grounded in real category labels |
+| statistics_reported | labels | soft | computed only from raw replicates, never from aggregates |
+| labels_rendered_as_text | editable | hard | SVG label text, none outlined |
+| svg_no_raster | editable | hard | no embedded raster images |
+| exports_complete | export | hard | svg/png/pdf all present and non-empty |
+| pdf_font_embedded | export | hard | `/FontFile*` present, no Type3 |
+| png_dpi_and_nonblank | export | hard | PNG dpi ≥ target, measurable ink |
 
 ## Float tolerance basis
 
 - Data-layer comparison: `rel_tol=1e-9, abs_tol=1e-12` (far above IEEE-754 double round-off).
-- SVG geometry reconstruction: `rel_tol=1e-3, abs_tol=0.5` pt (matplotlib path rounding is ~1e-6 pt).
-- Completeness denominator: plotted non-null marks must equal source cells (categories × series).
+- Bar geometry reconstruction: `rel_tol=1e-3, abs_tol=0.5` pt (matplotlib path rounding is ~1e-6 pt).
+- Point geometry reconstruction: `abs_tol=2.5` pt at the rendered circle size (r=2.4).
+- Completeness denominator: plotted + explicitly isolated marks must equal source cells (categories × series).

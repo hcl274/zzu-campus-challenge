@@ -274,6 +274,163 @@ def test_chinese_significance():
     return s
 
 
+def test_checkpoint_classes_and_hard_gate():
+    case = {
+        "case_id": "SYN-classes-013", "synthetic_data": True,
+        "task_instruction": "柱状图，SD 误差线，显著性。",
+        "materials": [
+            {"filename": "d.csv",
+             "text": "分组,指标 (AU),SD,n\nA,10,1.2,5\nB,6,0.9,5\nC,14,1.5,5\n"},
+            {"name": "notes", "text": "与A相比，C 显著升高（p < 0.05）。"},
+        ],
+        "chart_type": "bar", "output_contract": _contract(),
+    }
+    s = _run("checkpoint_classes", case)
+    assert s["checks_fail"] == 0, s["checks"]
+
+    # every check is classified and has a severity
+    checks_doc = json.loads((OUT / "checkpoint_classes" / "out" / "checks.json").read_text())
+    for c in checks_doc["checks"]:
+        assert c.get("class") in ("entity", "spatial", "encoding", "labels",
+                                  "editable", "export"), c["check"]
+        assert c.get("severity") in ("hard", "soft"), c["check"]
+    assert any(c["check"] == "statistics_reported" for c in checks_doc["checks"])
+
+    # result.json aggregates the six rubric classes and gates the status
+    result = json.loads((OUT / "checkpoint_classes" / "out" / "result.json").read_text())
+    audit = result["checkpoint_audit"]
+    assert [k["class"] for k in audit["checkpoint_classes"]] == \
+        ["entity", "spatial", "encoding", "labels", "editable", "export"]
+    total = sum(k["pass"] + k["fail"] + k["warn"] + k["unverified"]
+                for k in audit["checkpoint_classes"])
+    assert total == len(checks_doc["checks"])
+    assert audit["hard_fail"] == 0
+    assert result["status"] == "complete"
+    return s
+
+
+def test_line_point_binding():
+    case = {
+        "case_id": "SYN-linebind-014", "synthetic_data": True,
+        "task_instruction": "Dose-response line, numeric x, SEM.",
+        "materials": [
+            {"filename": "d.csv",
+             "text": "Concentration (uM),Inhibition (%),SEM\n"
+                     "0.1,8.2,1.1\n0.3,15.6,1.4\n1.0,32.1,2.0\n3.0,58.7,2.8\n10,81.4,3.1\n30,94.2,2.6\n"},
+        ],
+        "chart_type": "line", "output_contract": _contract(),
+    }
+    s = _run("line_point_binding", case)
+    assert s["checks_fail"] == 0, s["checks"]
+    assert s["checks"]["point_geometry_reconstructs_value"] == "pass"
+    # every data point must exist as a bound vector primitive in the SVG
+    synth = s["svg_enriched"].get("primitives_synthesized", 0)
+    assert synth >= 6, synth
+    svg = (OUT / "line_point_binding" / "out" / "figure.svg").read_text()
+    assert 'id="point-0-0"' in svg and 'data-category="0.1"' in svg
+    assert 'data-source=' in svg and 'data-value=' in svg
+    return s
+
+
+def test_edit_mode_roundtrip():
+    # 1: draw a figure with the chart pipeline
+    src_case = {
+        "case_id": "SYN-editsrc-014", "synthetic_data": True,
+        "task_instruction": "Bar chart.",
+        "materials": [{"filename": "d.csv",
+                       "text": "Group,Expr (a.u.),SD,n\nWT,12.4,1.1,6\nKO,7.8,0.9,6\n"}],
+        "chart_type": "bar", "output_contract": _contract(),
+    }
+    _run("edit_source", src_case)
+    svg_text = (OUT / "edit_source" / "out" / "figure.svg").read_text(encoding="utf-8")
+
+    # 2: feed that SVG back as the material of an edit case
+    edit_case = {
+        "case_id": "SYN-edit-014", "synthetic_data": True,
+        "task_instruction": "把图例中的 WT 改为 野生型；把 KO 的颜色改为 红色。",
+        "materials": [{"filename": "figure.svg", "text": svg_text}],
+        "chart_type": "edit", "output_contract": _contract(),
+    }
+    s = _run("edit_case", edit_case)
+    assert s["status"] == "complete", s
+    out_dir = OUT / "edit_case" / "out"
+    edited = (out_dir / "edited.svg").read_text(encoding="utf-8")
+    assert "野生型" in edited
+    rec = json.loads((out_dir / "edit_record.json").read_text(encoding="utf-8"))
+    assert rec["untouched_verified"] is True
+    applied = json.loads((out_dir / "result.json").read_text(encoding="utf-8"))[
+        "edits_applied"]
+    assert len([e for e in applied if e["status"] == "applied"]) >= 2, applied
+    return s
+
+
+def test_pdf_table_material():
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    base = _write_case(OUT, "pdf_table")
+    case = {
+        "case_id": "SYN-pdf-015", "synthetic_data": True,
+        "task_instruction": "从 PDF 表格提取数据并绘制柱状图。",
+        "materials": ["data.pdf"],
+        "chart_type": "bar", "output_contract": _contract(),
+    }
+    (base / "case.json").write_text(json.dumps(case, ensure_ascii=False), encoding="utf-8")
+    # generate a real vector PDF that contains a data table (matplotlib table)
+    fig, ax = plt.subplots(figsize=(4, 2))
+    ax.axis("off")
+    ax.table(cellText=[["A", "10.0"], ["B", "15.0"], ["C", "7.5"]],
+             colLabels=["Group", "Value"], loc="center")
+    fig.savefig(base / "data.pdf", format="pdf")
+    plt.close(fig)
+
+    s = run_pipeline(str(base / "case.json"), str(base / "work"), str(base / "out"))
+    if s.get("checks"):
+        assert s["checks_fail"] == 0, s["checks"]
+    result = json.loads((base / "out" / "result.json").read_text(encoding="utf-8"))
+    pdf_rows = [src for src in result["sources"]
+                if str(src.get("name", "")).startswith("data.pdf#")]
+    assert pdf_rows, "PDF data table recovery must be listed in sources"
+    assert any(src["role"] == "data" for src in pdf_rows)
+    assert pdf_rows[0]["columns"] == ["Group", "Value"]
+    return s
+
+
+def test_stats_raw_replicates():
+    case = {
+        "case_id": "SYN-stats-016", "synthetic_data": True,
+        "task_instruction": "柱状图。附带原始重复数据。",
+        "materials": [
+            {"filename": "d.csv",
+             "text": "Group,Value,SD,n\nControl,10.0,1.5,5\nTreat,14.2,2.0,5\n"},
+            {"filename": "raw.csv",
+             "text": "Group,Value\n"
+                     "Control,9.1\nControl,9.8\nControl,10.4\nControl,12.1\nControl,10.6\n"
+                     "Treat,12.9\nTreat,14.1\nTreat,15.0\nTreat,11.8\nTreat,13.7\n"},
+        ],
+        "chart_type": "bar", "output_contract": _contract(),
+    }
+    s = _run("stats_raw", case)
+    assert s["checks_fail"] == 0, s["checks"]
+    assert s["checks"]["statistics_reported"] == "pass"
+    stats = json.loads((OUT / "stats_raw" / "out" / "statistics.json").read_text())
+    assert stats["control"] == "Control"
+    assert stats["group_ns"] == {"Control": 5, "Treat": 5}
+    cmp0 = stats["comparisons"][0]
+    # auto test selection: Welch t for overlapping samples, MWU for separation
+    assert cmp0["test"] in ("welch", "mwu"), cmp0
+    if cmp0["test"] == "welch":
+        assert {"t", "df", "p", "n1", "n2", "mean1", "mean2"} <= set(cmp0), cmp0
+    else:
+        assert {"u", "p"} <= set(cmp0), cmp0
+    caption = (OUT / "stats_raw" / "out" / "caption.txt").read_text(encoding="utf-8")
+    assert "Statistics:" in caption
+    # the caption must quote a real computed result, never an invented p
+    assert ("t(" in caption or "Mann" in caption) and "p =" in caption
+    return s
+
+
 def main() -> int:
     shutil.rmtree(OUT, ignore_errors=True)
     tests = [
@@ -281,6 +438,9 @@ def main() -> int:
         test_multi_series, test_long_labels_cjk, test_ci_error_and_missing_significance,
         test_restyle_preserves_data, test_vector_heatmap, test_numeric_x_line,
         test_censored_and_missing, test_chinese_significance,
+        test_checkpoint_classes_and_hard_gate, test_line_point_binding,
+        test_edit_mode_roundtrip, test_pdf_table_material,
+        test_stats_raw_replicates,
     ]
     results = []
     for t in tests:

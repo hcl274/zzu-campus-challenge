@@ -1,0 +1,2 @@
+bar of Expression in a.u.. Expression (n=5; error bars show SD). Verification: 20 pass, 0 warn, 0 fail.
+Statistics: source is summary format (mean ± error); significance statements are quoted from the source text, no statistical test is invented from aggregates.
