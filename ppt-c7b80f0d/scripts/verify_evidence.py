@@ -36,20 +36,37 @@ _SCHEMATIC_WORDS = {"schematic", "overview", "workflow", "pipeline", "示意图"
                     "流程图", "技术路线", "总览", "示意"}
 # prior-work / baseline attribution markers (T1: 前人工作归属门)
 _PRIOR_WORK_MARKERS = ("et al", "baseline", "state-of-the-art", "sota", "prior work",
-                       "先前", "已有", "前人", "现有方法", "已有研究", "研究表明", "基线",
-                       "文献", "报道", "reported", "proposed by", "compared with")
+                       "previously", "先前", "已有", "前人", "现有方法", "已有研究",
+                       "研究表明", "基线", "文献", "报道", "reported by", "previous work")
+# self-reference cues: a numbered sentence about OUR result is not "unattributed
+# prior work" even when it mentions SOTA/baseline ("our model achieves a new SOTA").
+_SELF_REF = ("our ", "we ", "this paper", "this work", "this study",
+             "本文", "我们", "本工作", "本研究", "本方法", "our model", "our method",
+             "our approach", "our framework", "our system", "authors'", "author's",
+             "the authors", "the proposed", "our proposed")
 # strong causal verbs that a "correlational" claim must not use
 _CAUSAL_VERBS = ("导致", "引起", "使得", "造成", "improve", "improves", "increase",
                  "increases", "cause", "causes", "induce", "enhance", "enhances")
 
 DENSITY_MAX_BULLETS = 7
 DENSITY_MAX_CHARS = 720  # total visible text per slide (title+claim+bullets)
-# number + unit/stat token: 40%, p=0.003, n=12, 12±3, 420 nm, 2-fold, 0.5 ms
+
+# number + REQUIRED unit/stat/magnitude token: 40%, p=0.003, n=12, 420 nm,
+# 3.5 days, 12±3, 2×, 2x, 2-fold, 16K, 340M. The unit is mandatory (bare numbers
+# are NOT matched), whitespace is a single space/NBSP (never a line break), and a
+# trailing word-boundary keeps "m" from matching "million", "W" from "We",
+# "s" from "samples", "min" from "minimum", etc.
+_UNIT = (r"%|‰|ppm|ppb|×|x|fold|times|"
+         r"nm|μm|µm|mm|cm|km|kg|mg|μg|µg|mol|mM|μM|µM|nM|kHz|MHz|GHz|eV|ms|μs|µs|ns|min|day|hr|hrs|"
+         r"K|M|B|k|b|s|m|g|V|W|J|Hz|h|N|°C")
 _NUM_UNIT_RE = re.compile(
     r"(?<![A-Za-z0-9])"
-    r"(?:p\s*[<>=≤≥]\s*)?\d+(?:[.,]\d+)?(?:±\d+(?:[.,]\d+)?)?"
-    r"(?:\s*(?:%|‰|ppm|ppb|s|ms|us|μs|ns|h|min|day|nm|μm|mm|cm|m|km|kg|g|mg|"
-    r"μg|mol|mM|μM|nM|°C|K|Hz|kHz|MHz|GHz|V|mV|W|J|eV|fold|x|times|×|±))?"
+    r"(?:(?:p|P|n|N)\s*[<>=≤≥]\s*)?"
+    r"\d+(?:[.,]\d+)?"
+    r"(?:"
+    r"[ \u00A0]?(?:" + _UNIT + r")(?![A-Za-z])"
+    r"|±\s*\d+(?:[.,]\d+)?"
+    r")"
     r"(?!\d)")
 
 
@@ -177,16 +194,19 @@ def _slide_full_blob(slide):
 
 def _num_unit_tokens(slide):
     """Number+unit/stat tokens (e.g. 40%, p=0.003, n=12, 420 nm) from the slide."""
-    blob = _slide_full_blob(slide)
+    blob = _slide_full_blob(slide).lower()  # units/magnitudes are case-insensitive
     toks = []
     for m in _NUM_UNIT_RE.finditer(blob):
         tok = m.group(0).strip()
-        # drop bare years
+        # bare year with a trailing spurious unit letter (e.g. "2009 m" from a
+        # line-wrapped "2009\nmillion") — drop; real measurements are never a 4-digit
+        # year followed by a single-letter SI unit.
         core = re.search(r"\d+(?:[.,]\d+)?", tok)
-        if core and re.fullmatch(r"(19|20)\d{2}", core.group(0)) and not re.search(
-                r"[%‰±×x°CKSsHhVWJnmμ]", tok):
+        if core and re.fullmatch(r"(19|20)\d{2}", core.group(0)) and re.search(
+                r"[A-Za-z]+$", tok):
             continue
-        # skip page/figure/table references like "Fig. 2", "Table 1", "n=12" style refs
+        # skip references like "Fig. 2", "Table 1" (unit regex rarely matches these,
+        # but a "2" in "Fig. 2" could pair with a following word)
         pre = blob[:m.start()].rstrip()
         if pre:
             w = pre.rsplit()[-1].rstrip(".,;:()[]").lower()
@@ -199,6 +219,11 @@ def _num_unit_tokens(slide):
 def _has_prior_work_marker(text):
     t = str(text).lower()
     return any(m in t for m in _PRIOR_WORK_MARKERS)
+
+
+def _has_self_ref(text):
+    t = str(text).lower()
+    return any(m in t for m in _SELF_REF)
 
 
 def main():
@@ -246,21 +271,22 @@ def main():
                                    "detail": f"anchor={src['anchor']}"})
 
         # numeric_unbacked gate: number+unit tokens (title/claim/bullets/table/caption)
-        # must appear in a same-slide quote (unit preserved).
+        # must appear in a same-slide quote (unit preserved). Both sides lowercased.
         quote_blob_norm = [re.sub(r",", ".", q) for q in quote_blob]
         for tok in _num_unit_tokens(s):
-            needle = re.sub(r",", ".", tok).replace(" ", "")
+            needle = re.sub(r",", ".", tok).replace(" ", "").lower()
             if not any(needle in q.replace(" ", "") for q in quote_blob_norm):
                 issues.append({"slide": n, "type": "numeric_unbacked",
                                "detail": tok})
 
         # prior-work attribution gate (T1): a numbered claim that reads as prior
-        # work / baseline but is marked this_paper (or unmarked).
+        # work / baseline but is marked this_paper (or unmarked). Self-referential
+        # sentences ("our model achieves a new SOTA") are the paper's own result.
         for b in (s.get("bullets") or []):
             btext = b.get("text", b) if isinstance(b, dict) else str(b)
             attrib = (b.get("attribution") if isinstance(b, dict) else None) or "this_paper"
-            if (_has_prior_work_marker(btext) and _NUM_RE.search(btext)
-                    and attrib != "prior_work"):
+            if (_has_prior_work_marker(btext) and _NUM_UNIT_RE.search(btext)
+                    and attrib != "prior_work" and not _has_self_ref(btext)):
                 issues.append({"slide": n, "type": "prior_work_unattributed",
                                "detail": btext[:70]})
 

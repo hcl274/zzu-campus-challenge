@@ -50,6 +50,11 @@ def _pymupdf_extract(pdf_path, assets_dir, dpi):
         if not doc.authenticate(""):
             doc.close()
             return {"error": "encrypted", "detail": "PDF requires a password"}
+    if doc.page_count == 0:
+        # A truncated/corrupt xref can still open but expose 0 pages.
+        doc.close()
+        return {"error": "unparseable",
+                "detail": "PDF opens but has 0 pages (truncated or corrupt xref table)"}
 
     meta = doc.metadata or {}
     pages = []
