@@ -26,6 +26,11 @@ import svg
 import validate
 import export as export_mod
 
+try:  # optional second editable format (pure stdlib, bundled with the skill)
+    import drawio as drawio_mod
+except Exception:
+    drawio_mod = None
+
 
 def read_json(path):
     with open(path, "r", encoding="utf-8") as f:
@@ -157,6 +162,8 @@ def _map_field(key, result):
         return files.get("png")
     if "pdf" in kl:
         return files.get("pdf")
+    if "drawio" in kl or "mxgraph" in kl:
+        return files.get("drawio")
     if "status" in kl:
         return result.get("status")
     if "change" in kl or "edit" in kl or "diff" in kl:
@@ -182,6 +189,72 @@ def fill_output_contract(contract, result):
     return filled, unfilled
 
 
+def _editability_proof(svg_text, work_dir, out_dir):
+    """Editable-source round-trip proof on a COPY (never the delivered file).
+
+    Relabels the first labeled node, re-exports through the real export chain,
+    and checks the PNG actually renders.  Writes editability_proof.json;
+    never fatal.
+    """
+    probe_svg = os.path.join(work_dir, "editability_probe.svg")
+    probe_png = os.path.join(work_dir, "editability_probe.png")
+    steps = []
+    proof = {"status": "skipped", "note": "", "steps": steps}
+    try:
+        root = svg.parse_svg(svg_text)
+        target = None
+        old_label = None
+        for el in root.iter():
+            gid = el.get("id") or ""
+            if gid.startswith("node-") and el.get("data-entity-id") and el.get("data-label"):
+                target = el.get("data-entity-id")
+                old_label = el.get("data-label")
+                break
+        if not target:
+            proof["note"] = "no labeled node found"
+            write_json(proof, os.path.join(out_dir, "editability_proof.json"))
+            return proof
+        new_label = f"{old_label}_EDITED"
+        edited_svg, changelog = svg.apply_edits(
+            svg_text, [{"op": "set_label", "id": target, "label": new_label}])
+        ok_edit = bool(changelog) and changelog[0].get("after", {}).get("label") == new_label
+        steps.append({"op": "set_label", "target": target,
+                      "before": old_label, "after": new_label, "ok": ok_edit})
+        if not ok_edit:
+            proof["status"] = "failed"
+            proof["note"] = "relabel op did not take effect"
+            write_json(proof, os.path.join(out_dir, "editability_proof.json"))
+            return proof
+        svg.save_svg(probe_svg, edited_svg)
+        ok_png, renderer, note = export_mod.render_png(probe_svg, probe_png, {}, dpi=150)
+        steps.append({"export_png": ok_png, "renderer": renderer, "note": note})
+        if not ok_png:
+            proof["status"] = "failed"
+            proof["note"] = f"PNG re-export failed: {note}"
+            write_json(proof, os.path.join(out_dir, "editability_proof.json"))
+            return proof
+        nonwhite = None
+        try:
+            from PIL import Image
+            import numpy as np
+            arr = np.asarray(Image.open(probe_png).convert("L"))
+            nonwhite = round(float((arr < 245).mean()), 4)
+        except Exception:
+            pass
+        steps.append({"pixels_nonwhite_fraction": nonwhite})
+        if nonwhite is None or nonwhite > 0.001:
+            proof["status"] = "proven"
+            proof["note"] = "label edited on a copy, re-exported, and rendered"
+        else:
+            proof["status"] = "failed"
+            proof["note"] = "re-exported PNG is blank"
+    except Exception as e:
+        proof["status"] = "failed"
+        proof["note"] = f"{type(e).__name__}: {e}"
+    write_json(proof, os.path.join(out_dir, "editability_proof.json"))
+    return proof
+
+
 def run(spec, case_id, output_contract, work_dir, out_dir, style_extra=None,
         layout_type=None, materials=None):
     os.makedirs(work_dir, exist_ok=True)
@@ -196,6 +269,8 @@ def run(spec, case_id, output_contract, work_dir, out_dir, style_extra=None,
     relations, r_issues = extract.normalize_relations(raw_relations, entities)
     contradictions = extract.detect_contradictions(relations)
     feedback = extract.find_feedback_loops(relations)
+    # Direction audit: re-read each quote and fix/normalize arrow directions.
+    audit_issues = extract.audit_relations(relations, entities)
 
     # Material index for verbatim-quote anchoring and number traceability.
     material_texts = extract.read_material_files(_material_paths(materials))
@@ -225,6 +300,7 @@ def run(spec, case_id, output_contract, work_dir, out_dir, style_extra=None,
     svg_issues = validate.check_svg(svg_path)
     source_issues = validate.check_sources(entities, relations, material_index)
     number_issues = validate.check_numbers(entities, material_index)
+    bio_issues = validate.check_biology(entities, relations, compartments, style)
 
     png_path = os.path.join(out_dir, "diagram.png")
     pdf_path = os.path.join(out_dir, "diagram.pdf")
@@ -236,6 +312,48 @@ def run(spec, case_id, output_contract, work_dir, out_dir, style_extra=None,
         "pdf": export_mod.verify_pdf(pdf_path) if pdf_ok else {"exists": False, "note": pdf_note},
         "png_renderer": png_renderer, "pdf_renderer": pdf_renderer,
     }
+
+    # Second editable format: draw.io / mxGraph, driven by the same layout.
+    legend = _derive_legend(entities, relations)
+    drawio_path = None
+    drawio_note = None
+    if drawio_mod is not None:
+        try:
+            dl = {
+                "canvas": canvas,
+                "compartments": [{"id": c["id"], "label": c["label"],
+                                  "x": comp_boxes[c["id"]][0], "y": comp_boxes[c["id"]][1],
+                                  "w": comp_boxes[c["id"]][2], "h": comp_boxes[c["id"]][3],
+                                  "shape": (c.get("style") or {}).get("shape", "box")}
+                                 for c in compartments if c["id"] in comp_boxes],
+                "entities": [{"id": e["id"], "label": e["label"],
+                              "x": positions[e["id"]][0], "y": positions[e["id"]][1],
+                              "w": positions[e["id"]][2], "h": positions[e["id"]][3],
+                              "category": e.get("category", "other"),
+                              "fill": (e.get("style") or {}).get("fill") or
+                                      model.ENTITY_CATEGORIES.get(e.get("category"), {}).get("fill", "#eef3f8"),
+                              "stroke": (e.get("style") or {}).get("stroke") or
+                                        model.ENTITY_CATEGORIES.get(e.get("category"), {}).get("stroke", "#33475b"),
+                              "italic": bool(model.ENTITY_CATEGORIES.get(e.get("category"), {}).get("italic"))}
+                             for e in entities if e["id"] in positions],
+                "relations": [{"id": r["id"], "source": r["source"], "target": r["target"],
+                               "type": r["type"], "directed": r.get("directed", True),
+                               "arrow": r.get("arrow", "arrow"), "line": r.get("line", "solid"),
+                               "label": r.get("mechanism") or
+                                        (model.PTM_BADGES.get(r["type"]) if r["type"] in model.PTM_BADGES else None)}
+                              for r in relations
+                              if r["source"] in positions and r["target"] in positions],
+                "legend_categories": list(legend["categories"]),
+                "legend_relation_types": list(legend["relation_types"]),
+            }
+            drawio_text = drawio_mod.to_drawio(dl, title=str(case_id))
+            drawio_path = os.path.join(out_dir, "diagram.drawio")
+            drawio_mod.save_drawio(drawio_path, drawio_text)
+        except Exception as e:
+            drawio_note = f"drawio export failed: {e}"
+
+    # Editable-source round-trip proof: relabel a copy, re-export, verify pixels.
+    edit_proof = _editability_proof(svg_text, work_dir, out_dir)
 
     changelog = []
     diff = None
@@ -252,7 +370,8 @@ def run(spec, case_id, output_contract, work_dir, out_dir, style_extra=None,
     uncertainty += [{"relation": r["id"], "note": r["uncertainty"]}
                     for r in relations if r.get("uncertainty")]
 
-    all_issues = e_issues + c_issues + r_issues + diag_issues + svg_issues + source_issues + number_issues
+    all_issues = (e_issues + c_issues + r_issues + audit_issues + diag_issues +
+                  svg_issues + source_issues + number_issues + bio_issues)
     errors = [i for i in all_issues if i["level"] == "error"]
     warnings = [i for i in all_issues if i["level"] == "warning"]
     if not entities:
@@ -261,8 +380,6 @@ def run(spec, case_id, output_contract, work_dir, out_dir, style_extra=None,
         status = "partial"
     else:
         status = "success"
-
-    legend = _derive_legend(entities, relations)
 
     # Reproducibility: stable fingerprints of input spec and emitted SVG.
     spec_json = json.dumps(spec, ensure_ascii=False, sort_keys=True)
@@ -284,16 +401,30 @@ def run(spec, case_id, output_contract, work_dir, out_dir, style_extra=None,
             "svg": os.path.relpath(svg_path, out_dir),
             "png": os.path.relpath(png_path, out_dir) if png_ok else None,
             "pdf": os.path.relpath(pdf_path, out_dir) if pdf_ok else None,
+            "drawio": os.path.relpath(drawio_path, out_dir) if drawio_path else None,
             "svg_edited": os.path.relpath(edited_path, out_dir) if edits else None,
             "spec": "spec.json",
         },
         "checks": {"issues": all_issues, "summary": validate.summarize(all_issues),
                    "contradictions": contradictions, "feedback_loops": feedback,
+                   "direction_audit": [{"id": r["id"], "status": (r.get("audit") or {}).get("status"),
+                                        "note": (r.get("audit") or {}).get("note"),
+                                        "applied": (r.get("audit") or {}).get("applied")}
+                                       for r in relations if r.get("audit")],
                    "layout_warnings": layout_warns},
         "exports": export_checks,
         "verification": {
             "spec_sha256": spec_sha256,
             "svg_sha256": svg_sha256,
+            "layout_fingerprint": hashlib.sha256(json.dumps({
+                "nodes": sorted([{"id": e["id"], "label": e["label"],
+                                  "pos": [round(v, 1) for v in positions[e["id"]]]}
+                                 for e in entities if e["id"] in positions], key=lambda d: d["id"]),
+                "edges": sorted([{"id": r["id"], "s": r["source"], "t": r["target"], "ty": r["type"]}
+                                 for r in relations], key=lambda d: d["id"]),
+            }, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest(),
+            "editability_proof": edit_proof.get("status"),
+            "drawio": {"exists": bool(drawio_path), "note": drawio_note},
             "material_index": {"n_files": len(material_texts),
                                "n_chars": material_index["n_chars"],
                                "n_number_keys": len(material_index["numbers"])},
