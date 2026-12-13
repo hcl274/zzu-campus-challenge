@@ -1,44 +1,221 @@
 {
   "layout_type": "compartments",
   "compartments": [
-    {"id": "extracellular", "label": "Extracellular"},
-    {"id": "membrane", "label": "Plasma membrane", "style": {"shape": "membrane"}},
-    {"id": "cytosol", "label": "Cytosol"},
-    {"id": "nucleus", "label": "Nucleus", "style": {"shape": "nucleus"}}
+    {
+      "id": "extracellular",
+      "label": "Extracellular"
+    },
+    {
+      "id": "membrane",
+      "label": "Plasma membrane",
+      "style": {
+        "shape": "membrane"
+      }
+    },
+    {
+      "id": "cytosol",
+      "label": "Cytosol"
+    },
+    {
+      "id": "nucleus",
+      "label": "Nucleus",
+      "style": {
+        "shape": "nucleus"
+      }
+    }
   ],
   "entities": [
-    {"id": "ifng", "label": "IFN-γ", "category": "molecule", "compartment": "extracellular",
-     "sources": [{"locator": "material", "quote": "Interferon-gamma (IFN-γ) binds the IFN-γ receptor"}]},
-    {"id": "ifngr", "label": "IFNGR1/2", "category": "protein_complex", "compartment": "membrane",
-     "sources": [{"locator": "material", "quote": "IFNGR1/IFNGR2"}]},
-    {"id": "jak", "label": "JAK1/JAK2", "category": "protein", "compartment": "membrane",
-     "sources": [{"locator": "material", "quote": "Janus kinases JAK1 and JAK2"}]},
-    {"id": "stat1", "label": "STAT1", "category": "protein", "compartment": "cytosol",
-     "sources": [{"locator": "material", "quote": "phosphorylate STAT1 at tyrosine 701"}]},
-    {"id": "pstat1", "label": "STAT1 dimer", "category": "protein_complex", "compartment": "nucleus",
-     "sources": [{"locator": "material", "quote": "Phosphorylated STAT1 dimerizes"}]},
-    {"id": "irf1", "label": "IRF1", "category": "gene", "compartment": "nucleus",
-     "sources": [{"locator": "material", "quote": "induces transcription of target genes including IRF1"}],
-     "attrs": {"mRNA_fold": {"value": 2.5, "unit": "fold", "source": {"locator": "material", "quote": "IRF1 mRNA increased 2.5-fold"}}}},
-    {"id": "socs1", "label": "SOCS1", "category": "protein", "compartment": "cytosol",
-     "sources": [{"locator": "material", "quote": "SOCS1 protein inhibits JAK activity"}]}
+    {
+      "id": "ifng",
+      "label": "IFN-γ",
+      "category": "molecule",
+      "compartment": "extracellular",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "Interferon-gamma (IFN-γ) binds the IFN-γ receptor"
+        }
+      ]
+    },
+    {
+      "id": "ifngr",
+      "label": "IFNGR1/2",
+      "category": "protein_complex",
+      "compartment": "membrane",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "IFNGR1/IFNGR2"
+        }
+      ]
+    },
+    {
+      "id": "jak",
+      "label": "JAK1/JAK2",
+      "category": "protein",
+      "compartment": "membrane",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "Janus kinases JAK1 and JAK2"
+        }
+      ]
+    },
+    {
+      "id": "stat1",
+      "label": "STAT1",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "phosphorylate STAT1 at tyrosine 701"
+        }
+      ]
+    },
+    {
+      "id": "pstat1",
+      "label": "STAT1 dimer",
+      "category": "protein_complex",
+      "compartment": "nucleus",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "Phosphorylated STAT1 dimerizes"
+        }
+      ]
+    },
+    {
+      "id": "irf1",
+      "label": "IRF1",
+      "category": "gene",
+      "compartment": "nucleus",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "induces transcription of target genes including IRF1"
+        }
+      ],
+      "attrs": {
+        "mRNA_fold": {
+          "value": 2.5,
+          "unit": "fold",
+          "source": {
+            "locator": "material",
+            "quote": "IRF1 mRNA increased 2.5-fold"
+          }
+        }
+      }
+    },
+    {
+      "id": "socs1",
+      "label": "SOCS1",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "SOCS1 protein inhibits JAK activity"
+        }
+      ]
+    }
   ],
   "relations": [
-    {"id": "r_bind", "source": "ifng", "target": "ifngr", "type": "binds",
-     "sources": [{"locator": "material", "quote": "IFN-γ binds the IFN-γ receptor"}]},
-    {"id": "r_act_rec", "source": "ifng", "target": "ifngr", "type": "activates",
-     "sources": [{"locator": "material", "quote": "this binding activates the receptor"}]},
-    {"id": "r_rec_jak", "source": "ifngr", "target": "jak", "type": "activates",
-     "sources": [{"locator": "material", "quote": "Receptor engagement brings ... JAK1 and JAK2"}]},
-    {"id": "r_jak_stat", "source": "jak", "target": "stat1", "type": "phosphorylates",
-     "sources": [{"locator": "material", "quote": "phosphorylate STAT1 at tyrosine 701"}]},
-    {"id": "r_dimer", "source": "stat1", "target": "pstat1", "type": "produces",
-     "sources": [{"locator": "material", "quote": "Phosphorylated STAT1 dimerizes"}]},
-    {"id": "r_induce", "source": "pstat1", "target": "irf1", "type": "activates",
-     "sources": [{"locator": "material", "quote": "induces transcription of target genes including IRF1"}]},
-    {"id": "r_irf1_socs", "source": "irf1", "target": "socs1", "type": "produces",
-     "sources": [{"locator": "material", "quote": "The SOCS1 gene is also induced"}]},
-    {"id": "r_feedback", "source": "socs1", "target": "jak", "type": "inhibits",
-     "sources": [{"locator": "material", "quote": "SOCS1 protein inhibits JAK activity"}]}
+    {
+      "id": "r_bind",
+      "source": "ifng",
+      "target": "ifngr",
+      "type": "binds",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "IFN-γ binds the IFN-γ receptor"
+        }
+      ]
+    },
+    {
+      "id": "r_act_rec",
+      "source": "ifng",
+      "target": "ifngr",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "binding of IFN-γ to IFNGR1/2 activates the receptor"
+        }
+      ]
+    },
+    {
+      "id": "r_rec_jak",
+      "source": "ifngr",
+      "target": "jak",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "IFNGR1/2 engagement brings ... into proximity so they activate one another"
+        }
+      ]
+    },
+    {
+      "id": "r_jak_stat",
+      "source": "jak",
+      "target": "stat1",
+      "type": "phosphorylates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "phosphorylate STAT1 at tyrosine 701"
+        }
+      ]
+    },
+    {
+      "id": "r_dimer",
+      "source": "stat1",
+      "target": "pstat1",
+      "type": "produces",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "Phosphorylated STAT1 dimerizes"
+        }
+      ]
+    },
+    {
+      "id": "r_induce",
+      "source": "pstat1",
+      "target": "irf1",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "induces transcription of target genes including IRF1"
+        }
+      ]
+    },
+    {
+      "id": "r_irf1_socs",
+      "source": "irf1",
+      "target": "socs1",
+      "type": "produces",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "The SOCS1 gene is also induced"
+        }
+      ]
+    },
+    {
+      "id": "r_feedback",
+      "source": "socs1",
+      "target": "jak",
+      "type": "inhibits",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "SOCS1 protein inhibits JAK activity"
+        }
+      ]
+    }
   ]
 }
