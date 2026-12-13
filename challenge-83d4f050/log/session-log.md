@@ -70,3 +70,20 @@
 - 修复的回归：squash 丢空格致词边界失效；EGF⊂EGFR 子串误匹配；被动语态判定逻辑；autophosphorylates 词边界；中文长句 \S{1,30} 回溯；jakstat/pi3k 测试材料引文弱化端点命名。
 - 结果：15 用例全通过；真实通路 5 套 success/stable/proven/drawio；打包 11 文件 198KB；dry-run bundle 顶层 outputs/SKILL.md ✓。
 - 未提交平台（按用户要求）。
+
+## 迭代 3 提交准备（2026-12-13）
+
+- 重新下载官方题面 task.md：无 SUBMISSION.md 要求；GITHUB_URL.txt 规则（第一行链接、第二行相对文件路径）与现有文件一致；roundEndAt 为空；Harbor 约定 /app/submission/SKILL.md。
+- 提交包终检：11 个 UTF-8 文本文件 / 198KB / 无符号链接 / 无二进制 / 无测试用例与预制答案混入；敏感信息扫描 clean；依赖全部标准库（PIL/numpy/matplotlib 为可选回退）；无个人绝对路径。
+- GitHub 匿名可访问验证（无凭据 API）：private=False，submission 目录匿名可列。
+- trace validate：41 usable events，valid=true。
+- playground submit --dry-run 预检通过：outputs/SKILL.md 顶层 + src/ 9 模块 + GITHUB_URL.txt，11 artifacts。
+- 正式提交一次（attempt 记录见提交输出）。
+
+## 迭代 3 正式提交（2026-12-13）
+
+- **Attempt ID：160000**（challenge-83d4f050），提交时间 2026-12-13 13:04:18 UTC。
+- 提交材料目录：`challenge-83d4f050/submission`（SKILL.md + GITHUB_URL.txt + src/ 9 模块，11 文件 / 199KB）。
+- 预检：`playground submit --dry-run` 通过（outputs/SKILL.md 顶层）；`trace validate` valid（41 usable events）。
+- 提交后状态：`submitted`，`scoringQueue.queued`（排队位 209），changelog=null（无格式拒绝）。
+- 状态查询：`playground status --attempt-id 160000`。
