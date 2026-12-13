@@ -1,23 +1,99 @@
 {
   "layout_type": "flow",
   "entities": [
-    {"id": "a", "label": "Receptor A", "category": "protein",
-     "sources": [{"locator": "synthetic p1", "quote": "Receptor A"}]},
-    {"id": "b", "label": "Kinase B", "category": "protein",
-     "sources": [{"locator": "synthetic p1", "quote": "Kinase B"}]},
-    {"id": "c", "label": "Effector C", "category": "protein",
-     "sources": [{"locator": "synthetic p1", "quote": "Effector C"}]},
-    {"id": "d", "label": "Effector D", "category": "protein",
-     "sources": [{"locator": "synthetic p1", "quote": "Effector D"}]}
+    {
+      "id": "a",
+      "label": "Receptor A",
+      "category": "protein",
+      "sources": [
+        {
+          "locator": "synthetic p1",
+          "quote": "Receptor A"
+        }
+      ]
+    },
+    {
+      "id": "b",
+      "label": "Kinase B",
+      "category": "protein",
+      "sources": [
+        {
+          "locator": "synthetic p1",
+          "quote": "Kinase B"
+        }
+      ]
+    },
+    {
+      "id": "c",
+      "label": "Effector C",
+      "category": "protein",
+      "sources": [
+        {
+          "locator": "synthetic p1",
+          "quote": "Effector C"
+        }
+      ]
+    },
+    {
+      "id": "d",
+      "label": "Effector D",
+      "category": "protein",
+      "sources": [
+        {
+          "locator": "synthetic p1",
+          "quote": "Effector D"
+        }
+      ]
+    }
   ],
   "relations": [
-    {"id": "r1", "source": "a", "target": "b", "type": "activates",
-     "sources": [{"locator": "synthetic p1", "quote": "A activates B"}]},
-    {"id": "r2", "source": "b", "target": "c", "type": "activates",
-     "sources": [{"locator": "synthetic p1", "quote": "B activates C (branch 1)"}]},
-    {"id": "r3", "source": "b", "target": "d", "type": "activates",
-     "sources": [{"locator": "synthetic p1", "quote": "B activates D (branch 2)"}]},
-    {"id": "r4", "source": "d", "target": "a", "type": "inhibits",
-     "sources": [{"locator": "synthetic p1", "quote": "D inhibits A (feedback)"}]}
+    {
+      "id": "r1",
+      "source": "a",
+      "target": "b",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "synthetic p1",
+          "quote": "Receptor A activates Kinase B"
+        }
+      ]
+    },
+    {
+      "id": "r2",
+      "source": "b",
+      "target": "c",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "synthetic p1",
+          "quote": "Kinase B activates Effector C (branch 1)"
+        }
+      ]
+    },
+    {
+      "id": "r3",
+      "source": "b",
+      "target": "d",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "synthetic p1",
+          "quote": "Kinase B activates Effector D (branch 2)"
+        }
+      ]
+    },
+    {
+      "id": "r4",
+      "source": "d",
+      "target": "a",
+      "type": "inhibits",
+      "sources": [
+        {
+          "locator": "synthetic p1",
+          "quote": "Effector D inhibits Receptor A (feedback)"
+        }
+      ]
+    }
   ]
 }
