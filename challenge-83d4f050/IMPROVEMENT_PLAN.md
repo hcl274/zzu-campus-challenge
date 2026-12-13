@@ -14,6 +14,15 @@
 | 生态贡献 | 10 | 中等 | 缺可复用图元库/词表/调色板、创新证据与失败分析文档 |
 | GitHub 公开 | +5 | 已得 | 仓库 public、GITHUB_URL.txt 已填 |
 
+## 实施状态（2026-12-13 迭代 3）
+
+**① 方向审计 + 关系原语 + 往返证明 + 增益三件套 — 已实现并回归**：方向审计器 15 项单元用例全对；增益矩阵 8/8 拦截、flip 自动更正；editability_proof=proven。
+**② 引文容错深化 + 图标库/跨膜门禁 + 图例四语言 — 已实现**：希腊转写匹配、`receptor_off_membrane`、四语言图例。
+**③ draw.io 双源 + WCAG/过密/确定性 + 创新证据 — 已实现**：`diagram.drawio`、`wcag_low_contrast`、`layout_fingerprint` + 字节一致断言。
+**④ 生态文档/资源 — 部分完成**：SKILL.md/SKILL_DETAIL.md/tests/README.md/GAIN_REPORT.md 已更新（本轮不提交平台，仅推送 GitHub）。
+
+验证门结果：15 用例全通过；真实通路 5 套全部 success + stable + editability=proven + drawio=true；打包 11 文件/198KB。
+
 ## 1. Tier 1 — 高收益低成本，先做（预估 +4~7 分）
 
 ### 1.1 关系方向审计器（正确性 15 分的核心扣分点）
