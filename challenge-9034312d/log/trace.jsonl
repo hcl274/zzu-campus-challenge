@@ -13,3 +13,6 @@
 {"role": "user", "content": "整理提交材料，保存日志并执行官方预检，并提交。"}
 {"role": "assistant", "content": "安装 Playground CLI 0.1.61，playground auth status=authenticated(用户 bohrfb7d83/lhczzu@gs.zzu.edu.cn)。playground task download 取得 challenge.json，确认 scoring=harbor_external_verifier、backend=harbor。整理提交目录 submission/(SKILL.md+GITHUB_URL.txt+src/7 个 py)。"}
 {"role": "assistant", "content": "执行 playground trace validate 与 playground submit --dry-run 官方预检，校验轨迹与提交包合规后正式提交。"}
+{"role": "assistant", "content": "查询 attempt 158297：execStatus=failed，execLog=「提交格式不匹配（预检未通过）：outputs/ 缺少顶层 SKILL.md 文件；results/ 缺少顶层 SKILL.md 文件。本次未走完完整评测，不扣除提交次数」。"}
+{"role": "assistant", "content": "定位根因：首次提交把 SKILL.md 放进 --skill 目录（skills/skill/SKILL.md），而 --outputs 目录只有 GITHUB_URL.txt/README.md，导致 outputs/ 与 results/ 顶层缺少 SKILL.md。修正：把 SKILL.md + src/ + GITHUB_URL.txt 整体作为 --outputs 提交目录（SKILL.md 位于顶层）。"}
+{"role": "assistant", "content": "重新 dry-run 预检确认 outputs/SKILL.md 与 results/SKILL.md 存在后，重新提交。"}

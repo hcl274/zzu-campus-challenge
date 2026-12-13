@@ -42,6 +42,7 @@
 
 ## 提交状态
 
-- 已通过官方预检（`trace validate` + `submit --dry-run`）并正式提交：
-  **Attempt 158297**，2026-12-12 15:54 UTC，评分进入 Harbor 外部评测队列。
+- 首次提交 Attempt 158297 因「outputs/、results/ 顶层缺少 SKILL.md」被格式预检拦下
+  （不扣次数）；已修正提交结构并重提 **Attempt 158752**（2026-12-13 01:13 UTC），
+  当前 `scoring.state=evaluating`（Harbor 评测进行中）。
 - 完整提交记录见 [`log/SUBMISSION-LOG.md`](log/SUBMISSION-LOG.md)。
