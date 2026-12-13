@@ -16,6 +16,7 @@ importing this module. The biology-specific backbone is:
 """
 
 import json
+import re
 
 # ---------------------------------------------------------------------------
 # Entity taxonomy
@@ -30,6 +31,9 @@ ENTITY_CATEGORIES = {
     "metabolite":  {"shape": "molecule",    "fill": "#fdf1dd", "stroke": "#c77700", "italic": False},
     "small_molecule": {"shape": "molecule", "fill": "#fdf1dd", "stroke": "#c77700", "italic": False},
     "rna":         {"shape": "rna",         "fill": "#e7f4e4", "stroke": "#2e7d32", "italic": True},
+    "receptor":    {"shape": "receptor",    "fill": "#dff2e8", "stroke": "#009E73", "italic": False, "membrane": True},
+    "ion_channel": {"shape": "channel",     "fill": "#dff2e8", "stroke": "#009E73", "italic": False, "membrane": True},
+    "transporter": {"shape": "channel",     "fill": "#dff2e8", "stroke": "#009E73", "italic": False, "membrane": True},
     "cell":        {"shape": "cell",        "fill": "#f0e7fa", "stroke": "#7b3fae", "italic": False},
     "cell_type":   {"shape": "cell",        "fill": "#f0e7fa", "stroke": "#7b3fae", "italic": False},
     "compartment": {"shape": "compartment", "fill": "#fafafa", "stroke": "#9aa0a6", "italic": False},
@@ -79,7 +83,65 @@ RELATION_TYPES = {
     "precedes":       (True,  "arrow",  "dashed"),  # temporal order A then B
     "part_of":        (True,  "arrow",  "solid"),   # A is part of B (usually nested)
     "contains":       (True,  "arrow",  "solid"),   # A contains B (usually nested)
+    # --- extended modification / regulation grammar (iteration 4) ---
+    "acetylates":     (True,  "circle", "solid"),  # +Ac badge
+    "methylates":     (True,  "circle", "solid"),  # +Me badge
+    "sumoylates":     (True,  "circle", "solid"),  # +SUMO badge
+    "hydroxylates":   (True,  "circle", "solid"),  # +OH badge
+    "polyubiquitinates": (True, "circle", "solid"),  # +Ub(n) badge
+    "transcriptionally_regulates": (True, "arrow", "dashed"),  # +Tx badge; target is a gene
+    "recruits":       (True,  "open",   "dashed"),  # recruitment to a site/complex
+    "cleaves":        (True,  "arrow",  "solid"),  # +Cut badge (proteolytic cleavage)
+    "degrades":       (True,  "tee",    "dashed"),  # +Deg badge (destabilizes / degrades)
+    "translates":     (True,  "arrow",  "dashed"),  # +Tl badge (mRNA -> protein)
+    "secretes":       (True,  "open",   "dashed"),  # release to the extracellular space
 }
+
+# Modification relations that get a post-translational-modification badge on
+# the target node (legend lists one entry per badge actually used).
+PTM_BADGES = {
+    "modifies": "M",
+    "phosphorylates": "+P",
+    "dephosphorylates": "-P",
+    "ubiquitinates": "Ub",
+    "polyubiquitinates": "Ub(n)",
+    "acetylates": "Ac",
+    "methylates": "Me",
+    "sumoylates": "SUMO",
+    "hydroxylates": "OH",
+    "cleaves": "Cut",
+    "degrades": "Deg",
+    "transcriptionally_regulates": "Tx",
+    "translates": "Tl",
+}
+
+# Categories that must sit on a membrane compartment (checked as an error).
+MEMBRANE_CATEGORIES = {"receptor", "ion_channel", "transporter"}
+
+# Confidence tiers map to edge dash styles (legend documents each used tier).
+EVIDENCE_STYLES = {
+    "high":     {"dash": None},
+    "medium":   {"dash": "6 3"},
+    "low":      {"dash": "3 3"},
+    "putative": {"dash": "1.5 2.5", "gray": True},
+    "unknown":  {"dash": "1.5 2.5", "gray": True},
+}
+
+# Compartment label normalization: free labels -> canonical kind, which drives
+# the default panel shape and the vertical stacking order.
+COMPARTMENT_KINDS = {
+    "extracellular": "extracellular", "extracellular space": "extracellular",
+    "plasma membrane": "membrane", "plasmamembrane": "membrane",
+    "cell membrane": "membrane", "cellmembrane": "membrane",
+    "membrane": "membrane", "pm": "membrane",
+    "cytosol": "cytosol", "cytoplasm": "cytosol",
+    "nucleus": "nucleus", "nuclear": "nucleus",
+    "endosome": "endosome", "er": "er", "endoplasmic reticulum": "er",
+    "golgi": "golgi", "golgi apparatus": "golgi",
+    "mitochondria": "mitochondria", "mitochondrion": "mitochondria",
+}
+DEFAULT_COMPARTMENT_ORDER = ["extracellular", "membrane", "cytosol", "endosome",
+                             "er", "golgi", "mitochondria", "nucleus", "other"]
 
 ARROW_TYPES = {"arrow", "open", "tee", "circle", "none"}
 LAYOUT_TYPES = ("flow", "hierarchy", "concept", "compartments", "grid")
@@ -110,6 +172,27 @@ def canonical_category(category):
     if not category:
         return "other"
     return CANONICAL_CATEGORY.get(category, category)
+
+
+def compartment_kind(label):
+    """Map a free compartment label to a canonical kind (None if unknown)."""
+    s = str(label or "").strip().lower()
+    if not s:
+        return None
+    if s in COMPARTMENT_KINDS:
+        return COMPARTMENT_KINDS[s]
+    compact = re.sub(r"[^a-z0-9]+", "", s)
+    for k, v in COMPARTMENT_KINDS.items():
+        if compact == re.sub(r"[^a-z0-9]+", "", k):
+            return v
+    return None
+
+
+def compartment_default_order(kind):
+    """Canonical stacking position for a compartment kind (99 if unknown)."""
+    if kind in DEFAULT_COMPARTMENT_ORDER:
+        return DEFAULT_COMPARTMENT_ORDER.index(kind)
+    return 99
 
 
 def new_entity(entity_id, label, category=None, attrs=None, sources=None,
