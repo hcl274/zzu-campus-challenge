@@ -54,3 +54,12 @@
 - 官方预检：`playground trace validate` → valid(24/24)；`playground submit --dry-run` → bundle `playground-arm.zip`（173098 B，sha256 通过），skills/manifest.json 记录 skill "submission"（SKILL.md + 11 文件逐项 sha256）。
 - 正式提交成功：**attempt_id = 158322**，challenge-98e5a474，status=submitted，harness=harbor-lbg，author bohrfb7d83，进入 Harbor 外部验证器评分队列（3 固定案例由平台运行，评分待出）。
 - 未记录任何评测分数（按要求）。
+
+
+## 提交状态查询与格式修复（2026-12-13，重提）
+
+- 查询 attempt 158322：`status=pending_review`、`execStatus=failed`。changelog：『格式不匹配（预检未通过）：outputs/ 缺少顶层 SKILL.md；results/ 缺少顶层 SKILL.md；未进入沙箱评测，不扣次数』。
+- 根因：`--outputs answer` 只放 GITHUB_URL.txt，而平台要求 `outputs/` 顶层含 `SKILL.md`（映射到 /app/submission/SKILL.md）。姊妹题 83d4f050/9034312d 同样失败；成功的 ppt-710fbc72/graphical-abstract-7030fff2 均以含顶层 SKILL.md 的目录作 `--outputs`。
+- 修复：`--outputs submission`（顶层含 SKILL.md + src/9 模块 + GITHUB_URL.txt）；dry-run 确认 bundle 内 outputs/ 顶层出现 SKILL.md。
+- **重新提交成功：attempt_id = 158750**，status=submitted，state=queued（Harbor 外部验证器运行 3 固定案例，评分待出）。
+- 未记录任何评测分数（按要求）。
