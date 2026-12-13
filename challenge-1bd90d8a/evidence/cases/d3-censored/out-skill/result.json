@@ -475,7 +475,7 @@
     "dpi": 300.0
   },
   "environment": {
-    "generator": "figskill 1.0.0",
+    "generator": "figskill 1.1.0",
     "fontset": {
       "families": [
         "DejaVu Sans",

@@ -1,5 +1,5 @@
 {
-  "generator": "figskill 1.0.0",
+  "generator": "figskill 1.1.0",
   "case_id": "EVID-3",
   "chart_type": "bar",
   "style": "nature",
@@ -19,7 +19,7 @@
   "artifacts": {
     "svg": {
       "path": "figure.svg",
-      "sha256": "5eb132be52e1bbca4ee29ee236b5d10c9510ffd3753b8b9d5a6433f87b76dfe5",
+      "sha256": "7e5ed34c60253cf68b82b8a8913cbd56e9bcad0b6a95731855b327309b3211bf",
       "bytes": 17897
     },
     "png": {
@@ -29,7 +29,7 @@
     },
     "pdf": {
       "path": "figure.pdf",
-      "sha256": "0f2fd415d5d5c1d26a6c4f871247dfbbd63684d4389aa9f0073d05005a89e89f",
+      "sha256": "c1c19931e5d366f2f1bb686caa12cc0f7c3779ab3b2b39826d32f9435191a2ce",
       "bytes": 9872
     }
   }

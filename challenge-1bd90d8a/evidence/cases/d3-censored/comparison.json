@@ -27,8 +27,8 @@
       "skill": 1
     },
     "runtime_seconds": {
-      "baseline": 1.17,
-      "skill": 4.41
+      "baseline": 1.02,
+      "skill": 4.29
     }
   },
   "same_input_same_export_set": true,
