@@ -19,11 +19,16 @@ exit code 1 only when rendering itself failed and could not be verified.
 from __future__ import annotations
 
 import argparse
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
 from common import read_json, write_json
+
+
+def _squash(t):
+    return re.sub(r"\s+", "", str(t)).lower()
 
 
 def _run(cmd, timeout=300):
@@ -118,6 +123,16 @@ def _check_pptx_structure(pptx, spec):
                     if not found:
                         issues.append({"page": i + 1, "type": "no_title",
                                        "detail": title[:60]})
+                # gate K: the delivered deck must contain the planned body, not
+                # an empty slide that passed planning. Spot-check the first bullet.
+                if s and s.get("bullets"):
+                    slide_text = _squash(" ".join(
+                        sh.text_frame.text for sh in slide.shapes if sh.has_text_frame))
+                    first = s["bullets"][0]
+                    probe = first.get("text", first) if isinstance(first, dict) else str(first)
+                    if len(probe) >= 6 and _squash(probe[:18]) not in slide_text:
+                        issues.append({"page": i + 1, "type": "bullet_missing",
+                                       "detail": probe[:50]})
                 if s and s.get("notes"):
                     spoken = ""
                     nd = s.get("notes")
@@ -144,11 +159,153 @@ def _check_pptx_structure(pptx, spec):
     return issues
 
 
+def _check_pdf_text(pdf, spec):
+    """Detect planned text missing from the rendered PDF text layer.
+
+    Font substitution, dropped glyphs and clipping all manifest as text present in
+    the deck but absent from the PDF text layer. Squash-normalized substring check
+    per planned line (title + bullets).
+    """
+    issues = []
+    if not spec:
+        return issues
+    try:
+        import pymupdf as fitz
+        doc = fitz.open(str(pdf))
+        for i, s in enumerate(spec.get("slides", [])):
+            if i >= doc.page_count:
+                continue
+            pdf_text = _squash(doc[i].get_text())
+            lines = [s.get("title", "")]
+            lines += [b.get("text", b) if isinstance(b, dict) else str(b)
+                      for b in (s.get("bullets") or [])]
+            for line in lines:
+                line = (line or "").strip()
+                if len(line) >= 4 and not line.startswith("Sources:"):
+                    if _squash(line) not in pdf_text:
+                        issues.append({"page": i + 1, "type": "text_to_review",
+                                       "detail": line[:60]})
+        doc.close()
+    except Exception as e:
+        issues.append({"page": 0, "type": "unchecked",
+                       "detail": f"pdf text check: {e}"})
+    return issues
+
+
+def _check_blank_pages(pdf):
+    """Near-blank rendered pages (no text and no images)."""
+    issues = []
+    try:
+        import pymupdf as fitz
+        doc = fitz.open(str(pdf))
+        for i, page in enumerate(doc):
+            if not page.get_text().strip() and not page.get_images():
+                issues.append({"page": i + 1, "type": "blank_page",
+                               "detail": "no text and no images"})
+        doc.close()
+    except Exception:
+        pass
+    return issues
+
+
+def _check_template_fit(pptx, template, spec):
+    """Audit whether the deck actually inherits the given template.
+
+    Checks measurable identity, not layout *names* (a deck that only copied names
+    would otherwise pass trivially): slide size, theme fonts, layout reuse fraction,
+    and content slides landing on body-less layouts.
+    """
+    issues = []
+    if not template or not Path(template).exists():
+        return issues
+    try:
+        from pptx import Presentation
+        from pptx.enum.shapes import PP_PLACEHOLDER
+        from build_pptx import _probe_theme
+
+        deck = Presentation(str(pptx))
+        tpl = Presentation(str(template))
+
+        if (deck.slide_width != tpl.slide_width or
+                deck.slide_height != tpl.slide_height):
+            issues.append({"page": 0, "type": "template_size_mismatch",
+                           "detail": (f"deck {deck.slide_width}x{deck.slide_height} "
+                                      f"vs template {tpl.slide_width}x{tpl.slide_height}")})
+
+        df, tf = _probe_theme(deck), _probe_theme(tpl)
+        for key in ("body_latin", "body_ea", "title_latin", "title_ea"):
+            if df.get(key) and tf.get(key) and df[key] != tf[key]:
+                issues.append({"page": 0, "type": "theme_font_mismatch",
+                               "detail": f"{key}: deck={df[key]} template={tf[key]}"})
+                break
+
+        tpl_layouts = {l.name for m in tpl.slide_masters for l in m.slide_layouts}
+        n = len(deck.slides._sldIdLst)
+        used = sum(1 for s in deck.slides if s.slide_layout.name in tpl_layouts)
+        if n and used / n < 0.9:
+            issues.append({"page": 0, "type": "layout_fraction_low",
+                           "detail": f"{used}/{n} slides reuse template layouts"})
+
+        if spec:
+            for i, slide in enumerate(deck.slides):
+                s = spec["slides"][i] if i < len(spec.get("slides", [])) else None
+                if s and s.get("role") in ("content", "figure", "table") and s.get("bullets"):
+                    has_body = any(
+                        ph.placeholder_format.type in
+                        (PP_PLACEHOLDER.BODY, PP_PLACEHOLDER.OBJECT, PP_PLACEHOLDER.TABLE)
+                        for ph in slide.placeholders
+                    )
+                    if not has_body:
+                        issues.append({"page": i + 1, "type": "no_body_layout",
+                                       "detail": slide.slide_layout.name})
+    except Exception as e:
+        issues.append({"page": 0, "type": "unchecked",
+                       "detail": f"template fit: {e}"})
+    return issues
+
+
+def _check_fonts(template):
+    """Report theme fonts absent from the host's font list (fc-list).
+
+    Metric-compatible substitutes (Carlito->Calibri, Liberation Sans->Arial,
+    Liberation Serif->Times New Roman, Caladea->Cambria) are not flagged: they
+    preserve layout even though the glyph metrics match.
+    """
+    issues = []
+    if not template or not Path(template).exists():
+        return issues
+    _COMPAT = {"Calibri": {"Carlito"}, "Cambria": {"Caladea"},
+               "Arial": {"Liberation Sans"}, "Times New Roman": {"Liberation Serif"}}
+    try:
+        from pptx import Presentation
+        from build_pptx import _probe_theme
+        t = _probe_theme(Presentation(str(template)))
+        fonts = {v for k, v in t.items() if k.endswith(("_latin", "_ea")) and v}
+        r = _run(["fc-list", ":", "family"], timeout=30)
+        available = set()
+        if r.returncode == 0:
+            for line in r.stdout.splitlines():
+                available.add(line.strip())
+        for f in sorted(fonts):
+            if not f:
+                continue
+            if any(f in a for a in available):
+                continue
+            if any(any(sub in a for a in available) for sub in _COMPAT.get(f, set())):
+                continue
+            issues.append({"page": 0, "type": "font_substitutions",
+                           "detail": f"theme font not found by fc-list: {f}"})
+    except Exception:
+        pass
+    return issues
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pptx", required=True)
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--spec", default="")
+    ap.add_argument("--template", default="")
     ap.add_argument("--renderer", default="soffice")
     args = ap.parse_args()
 
@@ -166,7 +323,11 @@ def main():
     else:
         previews, _ = _render_pngs(pdf, out_dir)
         issues.extend(_check_pdf_bounds(pdf))
+        issues.extend(_check_blank_pages(pdf))
+        issues.extend(_check_pdf_text(pdf, spec))
         issues.extend(_check_pptx_structure(args.pptx, spec))
+        issues.extend(_check_template_fit(args.pptx, args.template, spec))
+        issues.extend(_check_fonts(args.template))
 
     report = {
         "status": "ok" if rendered else "render_failed",

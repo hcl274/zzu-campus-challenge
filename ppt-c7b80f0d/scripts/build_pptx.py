@@ -27,6 +27,10 @@ try:
     from pptx.enum.shapes import MSO_SHAPE
     from pptx.util import Emu, Inches, Pt
     HAS_PPTX = True
+    # shadow-safe: a local pptx.py in the script dir would be imported instead of
+    # python-pptx and silently ignore the template; treat that as "no python-pptx".
+    if not getattr(Presentation, "__module__", "").startswith("pptx"):
+        HAS_PPTX = False
 except Exception:  # evaluator sandbox may lack python-pptx; stdlib fallback below
     HAS_PPTX = False
 
@@ -305,6 +309,323 @@ def _pick_title_size(title, role, sizes, theme):
     return max(sizes["bullet_min"] + 1, base - 8)
 
 
+def _find_shape(slide, selector):
+    """Locate a shape on an existing slide by placeholder idx/type or shape name.
+
+    selector forms: int (placeholder idx) | {"ph_idx": N} | {"ph_type": "title"|
+    "body"|"subtitle"|"table"|"object"|"picture"} | {"shape_name": "..."} | str
+    (shape name). Returns None when nothing matches (caller reports it honestly).
+    """
+    from pptx.enum.shapes import PP_PLACEHOLDER
+    if isinstance(selector, int):
+        try:
+            return slide.placeholders[selector]
+        except Exception:
+            return None
+    if isinstance(selector, str):
+        for sh in slide.shapes:
+            if sh.name == selector:
+                return sh
+        return None
+    if isinstance(selector, dict):
+        if "ph_idx" in selector:
+            try:
+                return slide.placeholders[int(selector["ph_idx"])]
+            except Exception:
+                return None
+        if "ph_type" in selector:
+            tmap = {
+                "title": [PP_PLACEHOLDER.TITLE, PP_PLACEHOLDER.CENTER_TITLE],
+                # "body" matches BODY/OBJECT/TABLE: python-pptx's default
+                # "Title and Content" layout types its body placeholder OBJECT.
+                "body": [PP_PLACEHOLDER.BODY, PP_PLACEHOLDER.OBJECT,
+                         PP_PLACEHOLDER.TABLE, PP_PLACEHOLDER.VERTICAL_BODY],
+                "subtitle": [PP_PLACEHOLDER.SUBTITLE],
+                "table": [PP_PLACEHOLDER.TABLE],
+                "object": [PP_PLACEHOLDER.OBJECT],
+                "picture": [PP_PLACEHOLDER.PICTURE],
+                "center_title": [PP_PLACEHOLDER.CENTER_TITLE],
+            }
+            wants = tmap.get(str(selector["ph_type"]).lower())
+            if wants:
+                for ph in slide.placeholders:
+                    try:
+                        if ph.placeholder_format.type in wants:
+                            return ph
+                    except Exception:
+                        continue
+        if "shape_name" in selector:
+            for sh in slide.shapes:
+                if sh.name == selector["shape_name"]:
+                    return sh
+    return None
+
+
+def _edit_shape_text(shape, text):
+    """Replace a shape's text in place, preserving the first run's formatting.
+
+    In-place edit (starting deck): only the first run's rPr is kept and applied to
+    the new text, so the original template styling (font/size/color) survives.
+    """
+    import copy
+    from pptx.oxml.ns import qn
+
+    tf = shape.text_frame
+    first_run = None
+    for p in tf.paragraphs:
+        for r in p.runs:
+            first_run = r
+            break
+        if first_run is not None:
+            break
+    saved_rPr = None
+    if first_run is not None:
+        rPr = first_run._r.find(qn("a:rPr"))
+        if rPr is not None:
+            saved_rPr = copy.deepcopy(rPr)
+    for p in list(tf.paragraphs):
+        p._p.getparent().remove(p._p)
+    p = tf.add_paragraph()
+    run = p.add_run()
+    run.text = str(text)
+    if saved_rPr is not None:
+        old = run._r.find(qn("a:rPr"))
+        if old is not None:
+            run._r.replace(old, saved_rPr)
+        else:
+            run._r.insert(0, saved_rPr)
+    return shape
+
+
+def _has_edits(s):
+    return bool(s.get("title") or s.get("subtitle") or s.get("bullets")
+                or s.get("text_edits") or s.get("table_edits")
+                or s.get("assets") or s.get("notes"))
+
+
+def _build_slide(prs, s, theme, colors, sizes, latin, ea, assets_dir, warnings, i):
+    """Build one new slide from a spec entry. Returns (slide, notes_chars, ow)."""
+    role = s.get("role", "content")
+    layout = _resolve_layout(prs, role, theme)
+    slide = prs.slides.add_slide(layout)
+    title = s.get("title", "")
+    title_ph = _title_placeholder(slide)
+
+    title_size = _pick_title_size(title, role, sizes, theme)
+    if title_ph is not None:
+        _fill(title_ph.text_frame, [title], latin, ea,
+              title_size, _hex(colors["title"]), bold=True)
+    elif title:
+        tbox = slide.shapes.add_textbox(Inches(0.5), Inches(0.35),
+                                        prs.slide_width - Inches(1.0), Inches(1.0))
+        _fill(tbox.text_frame, [title], latin, ea,
+              title_size, _hex(colors["title"]), bold=True)
+
+    subtitle = s.get("subtitle", "")
+    if subtitle:
+        sub_ph = _subtitle_placeholder(slide)
+        if sub_ph is not None:
+            _fill(sub_ph.text_frame, [subtitle], latin, ea,
+                  sizes["subtitle"], _hex(colors["body"]))
+            subtitle = ""
+
+    bodies = _body_placeholders(slide)
+    title_bottom = Inches(1.55)
+    content_top = title_bottom
+    content_left = Inches(0.5)
+    content_right = prs.slide_width - Inches(0.5)
+    content_width = content_right - content_left
+    content_bottom = prs.slide_height - Inches(0.35)
+    content_height = content_bottom - content_top
+
+    bullets = s.get("bullets") or []
+    assets = s.get("assets") or []
+    table = s.get("table")
+
+    if table:
+        if bullets:
+            body_box = (content_left, content_top, content_width,
+                        int(content_height * 0.25))
+            table_box = (content_left, int(content_top + content_height * 0.28),
+                         content_width, int(content_height * 0.68))
+            if bodies:
+                bph = bodies[0]
+                bph.left, bph.top, bph.width, bph.height = (
+                    Emu(int(body_box[0])), Emu(int(body_box[1])),
+                    Emu(int(body_box[2])), Emu(int(body_box[3])))
+                _fill(bph.text_frame, bullets, latin, ea,
+                      sizes["body"], _hex(colors["body"]))
+            else:
+                tb = slide.shapes.add_textbox(*[Emu(int(v)) for v in body_box])
+                _fill(tb.text_frame, bullets, latin, ea,
+                      sizes["body"], _hex(colors["body"]))
+        else:
+            table_box = (content_left, content_top, content_width, content_height)
+        _add_table(slide, table, table_box, latin, ea, theme)
+    elif assets:
+        if bullets:
+            body_box = (content_left, content_top, int(content_width * 0.52), content_height)
+            fig_box = (int(content_left + content_width * 0.55), content_top,
+                       int(content_width * 0.42), content_height)
+        else:
+            body_box = (content_left, content_top, content_width,
+                        int(content_height * 0.18))
+            fig_box = (content_left, int(content_top + content_height * 0.2),
+                       content_width, int(content_height * 0.76))
+        if bullets:
+            if bodies:
+                bph = bodies[0]
+                bph.left, bph.top, bph.width, bph.height = (
+                    Emu(int(body_box[0])), Emu(int(body_box[1])),
+                    Emu(int(body_box[2])), Emu(int(body_box[3])))
+                _fill(bph.text_frame, bullets, latin, ea,
+                      sizes["body"], _hex(colors["body"]))
+            else:
+                tb = slide.shapes.add_textbox(*[Emu(int(v)) for v in body_box])
+                _fill(tb.text_frame, bullets, latin, ea,
+                      sizes["body"], _hex(colors["body"]))
+        n = len(assets)
+        cols = min(n, 2 if n > 1 else 1)
+        rows = (n + cols - 1) // cols
+        fw = fig_box[2] / cols
+        fh = fig_box[3] / rows
+        for a_i, a in enumerate(assets):
+            r, c = divmod(a_i, cols)
+            box = (fig_box[0] + c * fw, fig_box[1] + r * fh, fw, fh)
+            path = a.get("file") or a.get("asset")
+            if not path:
+                warnings.append(f"slide {i + 1}: asset without file: {a.get('ref', '?')}")
+                continue
+            if assets_dir and not Path(path).is_absolute():
+                path = str(Path(assets_dir) / path)
+            if not Path(path).exists():
+                warnings.append(f"slide {i + 1}: missing asset file {path}")
+                continue
+            cap = a.get("caption") or a.get("label", "")
+            _add_picture_fit(slide, path, box, cap, latin, ea, theme)
+    else:
+        body_box = (content_left, content_top, content_width, content_height)
+        paras = ([subtitle] if subtitle else []) + bullets
+        if bodies:
+            bph = bodies[0]
+            bph.left, bph.top, bph.width, bph.height = (
+                Emu(int(body_box[0])), Emu(int(body_box[1])),
+                Emu(int(body_box[2])), Emu(int(body_box[3])))
+            _fill(bph.text_frame, paras, latin, ea,
+                  sizes["body"] if bullets else sizes["subtitle"],
+                  _hex(colors["body"]))
+        else:
+            tb = slide.shapes.add_textbox(*[Emu(int(v)) for v in body_box])
+            _fill(tb.text_frame, paras, latin, ea,
+                  sizes["body"], _hex(colors["body"]))
+
+    src = _source_line(s)
+    if src:
+        fbox = slide.shapes.add_textbox(
+            Inches(0.5), prs.slide_height - Inches(0.3),
+            prs.slide_width - Inches(1.0), Inches(0.25))
+        _fill(fbox.text_frame, [src], latin, ea,
+              sizes["footer"], _hex(colors["footer"]))
+
+    notes = _compose_notes(s.get("notes"))
+    if notes:
+        slide.notes_slide.notes_text_frame.text = notes
+
+    ow = []
+    max_t = theme.get("max_title_chars", {}).get(role, theme.get("max_title_chars", {}).get("default", 95))
+    if len(title) > max_t:
+        ow.append("title long")
+    if bullets:
+        est = est_lines("\n".join(str(b.get("text", b)) if isinstance(b, dict) else b for b in bullets),
+                        sizes["body"], content_width / 914400)
+        if est * sizes["body"] / 72 * 1.25 > content_height / 914400:
+            ow.append("body may overflow")
+    if ow:
+        warnings.append(f"slide {i + 1}: " + "; ".join(ow))
+    return slide, len(notes), ow
+
+
+def _build_edit(prs, spec, theme, colors, sizes, latin, ea, assets_dir, warnings):
+    """Starting-deck in-place edit mode: keep original slides, edit/adapt in place.
+
+    Each spec slide either references an existing slide (``existing``, 1-based) to
+    edit, marks one ``preserved`` (kept unchanged, origin=starting_deck), or is a
+    new slide appended after the originals.
+    """
+    slides_out = []
+    orig_count = len(prs.slides._sldIdLst)
+    for i, s in enumerate(spec.get("slides", [])):
+        role = s.get("role", "content")
+        existing = s.get("existing")
+        if s.get("preserved"):
+            idx = existing if existing is not None else (i + 1)
+            slides_out.append({"n": i + 1, "role": role, "title": s.get("title", ""),
+                               "origin": "starting_deck", "preserved": True,
+                               "existing": idx, "notes_chars": 0, "warnings": []})
+            continue
+        if existing is not None and 1 <= existing <= orig_count and _has_edits(s):
+            slide = prs.slides[existing - 1]
+            target = s.get("target") or {}
+            if s.get("title"):
+                ph = _find_shape(slide, target.get("title") or {"ph_type": "title"})
+                if ph is not None and ph.has_text_frame:
+                    _edit_shape_text(ph, s["title"])
+                else:
+                    warnings.append(f"slide {i + 1}: title target not found on existing slide {existing}")
+            if s.get("subtitle"):
+                ph = _find_shape(slide, target.get("subtitle") or {"ph_type": "subtitle"})
+                if ph is not None and ph.has_text_frame:
+                    _edit_shape_text(ph, s["subtitle"])
+                elif s["subtitle"]:
+                    warnings.append(f"slide {i + 1}: subtitle target not found")
+            if s.get("bullets"):
+                ph = _find_shape(slide, target.get("body") or {"ph_type": "body"})
+                if ph is not None and ph.has_text_frame:
+                    _fill(ph.text_frame, s["bullets"], latin, ea,
+                          sizes["body"], _hex(colors["body"]))
+                else:
+                    warnings.append(f"slide {i + 1}: body target not found on existing slide {existing}")
+            for te in s.get("text_edits") or []:
+                sh = _find_shape(slide, te.get("selector") or te.get("target"))
+                if sh is not None and sh.has_text_frame:
+                    _edit_shape_text(sh, te.get("text", ""))
+                else:
+                    warnings.append(f"slide {i + 1}: text_edit target not found: {te.get('selector')}")
+            for ce in s.get("table_edits") or []:
+                sh = _find_shape(slide, ce.get("selector") or ce.get("target"))
+                if sh is not None and sh.has_table:
+                    sh.table.cell(ce.get("row", 0), ce.get("col", 0)).text = str(ce.get("text", ""))
+                else:
+                    warnings.append(f"slide {i + 1}: table_edit target not found: {ce.get('selector')}")
+            for a in s.get("assets") or []:
+                path = a.get("file") or a.get("asset")
+                if not path:
+                    continue
+                if assets_dir and not Path(path).is_absolute():
+                    path = str(Path(assets_dir) / path)
+                if not Path(path).exists():
+                    warnings.append(f"slide {i + 1}: missing asset file {path}")
+                    continue
+                cap = a.get("caption") or a.get("label", "")
+                _add_picture_fit(slide, path, (Inches(0.5), Inches(5.0),
+                                               prs.slide_width - Inches(1.0), Inches(1.6)),
+                                 cap, latin, ea, theme)
+            notes = _compose_notes(s.get("notes"))
+            if notes:
+                slide.notes_slide.notes_text_frame.text = notes
+            slides_out.append({"n": i + 1, "role": role, "title": s.get("title", ""),
+                               "origin": "starting_deck", "preserved": False,
+                               "existing": existing, "notes_chars": len(notes),
+                               "warnings": []})
+        else:
+            slide, nchars, ow = _build_slide(prs, s, theme, colors, sizes, latin, ea,
+                                             assets_dir, warnings, i)
+            slides_out.append({"n": i + 1, "role": role, "title": s.get("title", ""),
+                               "origin": "new", "preserved": False,
+                               "notes_chars": nchars, "warnings": ow})
+    return slides_out
+
+
 def build(spec, template=None, assets_dir="", theme_path=None, out="deck.pptx"):
     theme = dict(DEFAULT_THEME)
     if theme_path and Path(theme_path).exists():
@@ -337,143 +658,21 @@ def build(spec, template=None, assets_dir="", theme_path=None, out="deck.pptx"):
 
     meta = spec.get("meta", {})
     mode = meta.get("mode", "replace")
-    if mode == "replace":
-        _clear_slides(prs)
-
     slides_out = []
     warnings = []
-    for i, s in enumerate(spec.get("slides", [])):
-        role = s.get("role", "content")
-        layout = _resolve_layout(prs, role, theme)
-        slide = prs.slides.add_slide(layout)
-        title = s.get("title", "")
-        title_ph = _title_placeholder(slide)
 
-        # ----- title -----
-        title_size = _pick_title_size(title, role, sizes, theme)
-        if title_ph is not None:
-            _fill(title_ph.text_frame, [title], latin, ea,
-                  title_size, _hex(colors["title"]), bold=True)
-        elif title:
-            tbox = slide.shapes.add_textbox(Inches(0.5), Inches(0.35),
-                                            prs.slide_width - Inches(1.0), Inches(1.0))
-            _fill(tbox.text_frame, [title], latin, ea,
-                  title_size, _hex(colors["title"]), bold=True)
-
-        # ----- subtitle (own placeholder when the template has one) -----
-        subtitle = s.get("subtitle", "")
-        if subtitle:
-            sub_ph = _subtitle_placeholder(slide)
-            if sub_ph is not None:
-                _fill(sub_ph.text_frame, [subtitle], latin, ea,
-                      sizes["subtitle"], _hex(colors["body"]))
-                subtitle = ""
-
-        # ----- body region -----
-        bodies = _body_placeholders(slide)
-        title_bottom = Inches(1.55)
-        content_top = title_bottom
-        content_left = Inches(0.5)
-        content_right = prs.slide_width - Inches(0.5)
-        content_width = content_right - content_left
-        content_bottom = prs.slide_height - Inches(0.35)
-        content_height = content_bottom - content_top
-
-        bullets = s.get("bullets") or []
-        assets = s.get("assets") or []
-        table = s.get("table")
-
-        if table:
-            body_box = (content_left, content_top, content_width, content_height)
-            _add_table(slide, table, body_box, latin, ea, theme)
-        elif assets:
-            if bullets:
-                body_box = (content_left, content_top, int(content_width * 0.52), content_height)
-                fig_box = (int(content_left + content_width * 0.55), content_top,
-                           int(content_width * 0.42), content_height)
-            else:
-                body_box = (content_left, content_top, content_width,
-                            int(content_height * 0.18))
-                fig_box = (content_left, int(content_top + content_height * 0.2),
-                           content_width, int(content_height * 0.76))
-            if bullets:
-                if bodies:
-                    bph = bodies[0]
-                    bph.left, bph.top, bph.width, bph.height = (
-                        Emu(int(body_box[0])), Emu(int(body_box[1])),
-                        Emu(int(body_box[2])), Emu(int(body_box[3])))
-                    _fill(bph.text_frame, bullets, latin, ea,
-                          sizes["body"], _hex(colors["body"]))
-                else:
-                    tb = slide.shapes.add_textbox(*[Emu(int(v)) for v in body_box])
-                    _fill(tb.text_frame, bullets, latin, ea,
-                          sizes["body"], _hex(colors["body"]))
-            n = len(assets)
-            cols = min(n, 2 if n > 1 else 1)
-            rows = (n + cols - 1) // cols
-            fw = fig_box[2] / cols
-            fh = fig_box[3] / rows
-            for a_i, a in enumerate(assets):
-                r, c = divmod(a_i, cols)
-                box = (fig_box[0] + c * fw, fig_box[1] + r * fh, fw, fh)
-                path = a.get("file") or a.get("asset")
-                if not path:
-                    warnings.append(f"slide {i+1}: asset without file: {a.get('ref','?')}")
-                    continue
-                if assets_dir and not Path(path).is_absolute():
-                    path = str(Path(assets_dir) / path)
-                if not Path(path).exists():
-                    warnings.append(f"slide {i+1}: missing asset file {path}")
-                    continue
-                cap = a.get("caption") or a.get("label", "")
-                _add_picture_fit(slide, path, box, cap, latin, ea, theme)
-        else:
-            body_box = (content_left, content_top, content_width, content_height)
-            paras = ([subtitle] if subtitle else []) + bullets
-            if bodies:
-                bph = bodies[0]
-                bph.left, bph.top, bph.width, bph.height = (
-                    Emu(int(body_box[0])), Emu(int(body_box[1])),
-                    Emu(int(body_box[2])), Emu(int(body_box[3])))
-                _fill(bph.text_frame, paras, latin, ea,
-                      sizes["body"] if bullets else sizes["subtitle"],
-                      _hex(colors["body"]))
-            else:
-                tb = slide.shapes.add_textbox(*[Emu(int(v)) for v in body_box])
-                _fill(tb.text_frame, paras, latin, ea,
-                      sizes["body"], _hex(colors["body"]))
-
-        # ----- source footer -----
-        src = _source_line(s)
-        if src:
-            fbox = slide.shapes.add_textbox(
-                Inches(0.5), prs.slide_height - Inches(0.3),
-                prs.slide_width - Inches(1.0), Inches(0.25))
-            _fill(fbox.text_frame, [src], latin, ea,
-                  sizes["footer"], _hex(colors["footer"]))
-
-        # ----- speaker notes -----
-        notes = _compose_notes(s.get("notes"))
-        if notes:
-            slide.notes_slide.notes_text_frame.text = notes
-
-        # ----- overflow pre-check (render QA is authoritative) -----
-        ow = []
-        if title and not title_ph:
-            pass
-        max_t = theme.get("max_title_chars", {}).get(role, theme.get("max_title_chars", {}).get("default", 95))
-        if len(title) > max_t:
-            ow.append("title long")
-        if bullets:
-            est = est_lines("\n".join(str(b.get("text", b)) if isinstance(b, dict) else b for b in bullets),
-                            sizes["body"], content_width / 914400)
-            if est * sizes["body"] / 72 * 1.25 > content_height / 914400:
-                ow.append("body may overflow")
-        if ow:
-            warnings.append(f"slide {i+1}: " + "; ".join(ow))
-
-        slides_out.append({"n": i + 1, "role": role, "title": title,
-                           "notes_chars": len(notes), "warnings": ow})
+    if mode == "edit":
+        slides_out = _build_edit(prs, spec, theme, colors, sizes, latin, ea,
+                                 assets_dir, warnings)
+    else:
+        if mode == "replace":
+            _clear_slides(prs)
+        for i, s in enumerate(spec.get("slides", [])):
+            _, nchars, ow = _build_slide(prs, s, theme, colors, sizes, latin, ea,
+                                         assets_dir, warnings, i)
+            slides_out.append({"n": i + 1, "role": s.get("role", "content"),
+                               "title": s.get("title", ""), "notes_chars": nchars,
+                               "warnings": ow})
 
     out_path = Path(out)
     out_path.parent.mkdir(parents=True, exist_ok=True)

@@ -26,7 +26,7 @@ from common import ensure_dir, norm, read_text, write_json
 # Regular expressions (labels are kept as they appear in the paper)
 # --------------------------------------------------------------------------- #
 FIG_LABEL = re.compile(
-    r"(?i)\b(?:fig(?:ure)?|图)\s*\.?\s*(\d{1,3})(?:\.(\d{1,3}|[A-Za-z]))?\b"
+    r"(?i)\b(?:fig(?:ure)?|图)\s*\.?\s*(\d{1,3})(?:\.?(\d{1,3}|[A-Za-z]))?\b"
 )
 TAB_LABEL = re.compile(r"(?i)\b(?:table|表)\s*\.?\s*(\d{1,3})\b")
 EQ_LABEL = re.compile(r"\(\s*(\d{1,3})\s*\)")
@@ -61,6 +61,26 @@ def _pymupdf_extract(pdf_path, assets_dir, dpi):
         text = page.get_text("text")
         page_texts.append({"page": pno + 1, "text": text})
         pages.append(text)
+        # block anchors: stable localization IDs (pNN-bMMM) in reading order,
+        # so evidence can cite a specific block rather than a whole page.
+        blk_items = []
+        for block in page.get_text("dict").get("blocks", []):
+            if block.get("type") != 0:
+                continue
+            btxt = " ".join(
+                "".join(sp.get("text", "") for sp in ln.get("spans", []))
+                for ln in block.get("lines", [])
+            ).strip()
+            if not btxt:
+                continue
+            bbox = block.get("bbox", [0, 0, 0, 0])
+            blk_items.append((bbox[1], bbox[0], btxt))
+        # two-column aware: group by vertical band (20pt) then read left->right
+        blk_items.sort(key=lambda t: (round(t[0] / 20), t[1]))
+        page_texts[-1]["blocks"] = [
+            {"id": f"p{pno + 1:02d}-b{i + 1:03d}", "text": t[2]}
+            for i, t in enumerate(blk_items)
+        ]
         for img in page.get_images(full=True):
             try:
                 rects = page.get_image_rects(img[0])
@@ -87,8 +107,11 @@ def _pymupdf_extract(pdf_path, assets_dir, dpi):
         for i, (s, y0) in enumerate(lines):
             mf = FIG_LABEL.search(s)
             if mf and re.search(r"(?i)fig|图", s):
+                suffix = ""
+                if mf.group(2):
+                    suffix = ("" if mf.group(2).isalpha() else ".") + mf.group(2)
                 figures.append({
-                    "label": f"Fig. {mf.group(1)}" + (f".{mf.group(2)}" if mf.group(2) else ""),
+                    "label": f"Fig. {mf.group(1)}{suffix}",
                     "page": pg,
                     "y0": round(y0, 1),
                     "caption": _caption_block(line_texts, i),
