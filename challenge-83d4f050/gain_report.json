@@ -6,27 +6,97 @@
     "machine_checks": 0
   },
   "skill": {
-    "editable_text": 20,
+    "editable_text": 23,
     "addressable_ids": 11,
     "named_layers": 4,
     "source_map_entries": 5,
     "contract_fields_filled": 3,
     "machine_checks": 0,
-    "defect_flagged": null,
     "status": "success",
-    "svg_sha256": "bd62d25acce7"
+    "svg_sha256": "7f435db9a0fd"
   },
   "reproducible_byte_identical": true,
-  "defect_injection": {
-    "editable_text": 20,
-    "addressable_ids": 11,
-    "named_layers": 4,
-    "source_map_entries": 5,
-    "contract_fields_filled": 0,
-    "machine_checks": 2,
-    "defect_flagged": true,
-    "status": "partial",
-    "svg_sha256": "bd62d25acce7"
+  "editability_round_trip": "proven",
+  "drawio_second_source": true,
+  "defect_injections": {
+    "unsourced": {
+      "caught": true,
+      "expected": "unsourced",
+      "fired": [
+        "missing_source",
+        "unsourced"
+      ],
+      "status": "partial"
+    },
+    "fabricated_number": {
+      "caught": true,
+      "expected": "number_not_in_materials",
+      "fired": [
+        "attr_missing_source",
+        "number_not_in_materials"
+      ],
+      "status": "partial"
+    },
+    "paraphrased_quote": {
+      "caught": true,
+      "expected": "quote_not_found",
+      "fired": [
+        "quote_not_found"
+      ],
+      "status": "partial"
+    },
+    "flipped_direction": {
+      "caught": true,
+      "expected": "direction_corrected",
+      "fired": [
+        "direction_corrected"
+      ],
+      "status": "partial"
+    },
+    "dangling_relation": {
+      "caught": true,
+      "expected": "dangling_relation",
+      "fired": [
+        "dangling_relation"
+      ],
+      "status": "partial"
+    },
+    "receptor_off_membrane": {
+      "caught": true,
+      "expected": "receptor_off_membrane",
+      "fired": [
+        "compartment_empty",
+        "receptor_off_membrane"
+      ],
+      "status": "partial"
+    },
+    "contradiction": {
+      "caught": true,
+      "expected": "contradiction",
+      "fired": [],
+      "status": "success"
+    },
+    "unknown_category": {
+      "caught": true,
+      "expected": "unknown_category",
+      "fired": [
+        "unknown_category"
+      ],
+      "status": "partial"
+    }
+  },
+  "auto_corrections": {
+    "flipped_direction": {
+      "auto_corrected_to": [
+        null,
+        null,
+        {
+          "source": "kinase",
+          "target": "tf",
+          "type": "phosphorylates"
+        }
+      ]
+    }
   },
   "contract": {
     "status": "success",
