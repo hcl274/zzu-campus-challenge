@@ -49,9 +49,16 @@
 20. **修正方案**（已准备好）：`playground submit --challenge-id challenge-83d4f050 --outputs submission --trace log/submission-trace.jsonl`（去掉 `--skill`；`submission/` 顶层已含 SKILL.md + src/ + GITHUB_URL.txt）。
 21. **环境阻塞**：当前沙箱（2026-12-13）已无 `playground` CLI（paper2arm/playground-cli 从 /opt/mamba/bin 移除且不在公共 npm），只剩 compute 版 `bohr`；无法在本沙箱直接重跑 submit。待环境恢复 CLI 或换环境后用上面的命令重新提交。
 
+## 重提（2026-12-13，第六轮：修正格式重提）
+
+22. **重装 CLI**：`playground` CLI 丢失，经 `/llms.txt` 找到官方 `install.sh`，从 `play.bohrium.com/packages/paper2arm-playground-cli-0.1.61.tgz`（SHA256 校验通过）`npm install -g` 恢复；重建 `credentials.env`（PLAYGROUND_TOKEN）+ Git 凭据。
+23. **提交前核验**：目录 9 文件 116.7 KB（≤50 文件/500KB/2MB/无 symlink/UTF-8）；SKILL.md frontmatter name/description 有效；selfcheck 通过；tests 11/11（6 正例+3 负例+2 真实通路）；trace validate 29/29；dry-run 确认 `outputs/SKILL.md` 顶层。
+24. **正式提交（1 次）**：`playground submit --outputs submission --trace ...`（去掉 `--skill`）成功。
+    - **attempt_id = 159404**，status=submitted，queue=queued(pos 198)，changelog=None（无格式不匹配提示，对比 158278 的 rejection changelog）。
+    - 同仓库姊妹题 9034312d/98e5a474 以同样修正重提后已得分 70/65.33，佐证格式修复有效。
+
 ## 未做/待办
 
-- **重新提交**（修正 `--outputs submission` 格式）待执行；attempt 158278 已被格式预检拒绝、不扣次数。
-- 官方 3 固定案例由平台运行，评分待有效提交后。
+- 官方 3 固定案例由平台运行，attempt 159404 评分待出（`playground status --attempt-id 159404`）。
 - 图标库与受体跨膜锚定已提炼坐标但未落地（记录在 `SKILL_DETAIL.md` §七）。
-- `GITHUB_URL.txt` 指向 `challenge-83d4f050/submission`，已用未登录 curl 验证匿名可访问。
+- `GITHUB_URL.txt` 指向 `challenge-83d4f050/submission`，已确认仓库 public 且目录存在。
