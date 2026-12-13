@@ -40,8 +40,18 @@
     - 进入评分队列（queuePosition 253，stage=queued），scoreMax=100；Harbor 外部验证器将运行 3 个固定案例。
     - 评分需等待平台（`playground status --attempt-id 158278` 可查）。
 
+## 状态查询（2026-12-13，第五轮）
+
+19. **attempt 158278 结果**：`status=pending_review`，`scoringState=failed`，`score=0`。
+    - changelog：**未进入沙盒评测 · 格式不匹配（不扣次数）**——`outputs/ 缺少顶层 SKILL.md；results/ 缺少顶层 SKILL.md`。
+    - 根因：误用 `--skill submission` 把 SKILL.md 打进 `skills/submission/`，而 Harbor 验证器要求 **SKILL.md 位于 outputs/ 顶层**（resources 同层）。
+    - 本次未走完整评测，**不扣除提交次数**，可修正后重新提交。
+20. **修正方案**（已准备好）：`playground submit --challenge-id challenge-83d4f050 --outputs submission --trace log/submission-trace.jsonl`（去掉 `--skill`；`submission/` 顶层已含 SKILL.md + src/ + GITHUB_URL.txt）。
+21. **环境阻塞**：当前沙箱（2026-12-13）已无 `playground` CLI（paper2arm/playground-cli 从 /opt/mamba/bin 移除且不在公共 npm），只剩 compute 版 `bohr`；无法在本沙箱直接重跑 submit。待环境恢复 CLI 或换环境后用上面的命令重新提交。
+
 ## 未做/待办
 
-- 官方 3 固定案例由平台运行，评分结果待出（attempt 158278）。
+- **重新提交**（修正 `--outputs submission` 格式）待执行；attempt 158278 已被格式预检拒绝、不扣次数。
+- 官方 3 固定案例由平台运行，评分待有效提交后。
 - 图标库与受体跨膜锚定已提炼坐标但未落地（记录在 `SKILL_DETAIL.md` §七）。
 - `GITHUB_URL.txt` 指向 `challenge-83d4f050/submission`，已用未登录 curl 验证匿名可访问。
