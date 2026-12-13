@@ -1,0 +1,289 @@
+{
+  "layout_type": "compartments",
+  "compartments": [
+    {
+      "id": "extracellular",
+      "label": "Extracellular"
+    },
+    {
+      "id": "membrane",
+      "label": "Plasma membrane",
+      "style": {
+        "shape": "membrane"
+      }
+    },
+    {
+      "id": "cytosol",
+      "label": "Cytosol"
+    },
+    {
+      "id": "nucleus",
+      "label": "Nucleus",
+      "style": {
+        "shape": "nucleus"
+      }
+    }
+  ],
+  "entities": [
+    {
+      "id": "tnfa",
+      "label": "TNF-α",
+      "category": "molecule",
+      "compartment": "extracellular",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "TNF-α binds TNFR1"
+        }
+      ]
+    },
+    {
+      "id": "tnfr1",
+      "label": "TNFR1",
+      "category": "receptor",
+      "compartment": "membrane",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "The receptor is activated by TNF-α"
+        }
+      ]
+    },
+    {
+      "id": "ikk",
+      "label": "IKK complex",
+      "category": "protein_complex",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "TNFR1 recruits and activates the IKK complex"
+        }
+      ]
+    },
+    {
+      "id": "ikba",
+      "label": "IκBα",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "The IKK complex phosphorylates IκBα"
+        }
+      ]
+    },
+    {
+      "id": "scf_btrcp",
+      "label": "SCF-βTrCP",
+      "category": "protein_complex",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "SCF-βTrCP, an E3 ubiquitin ligase"
+        }
+      ]
+    },
+    {
+      "id": "proteasome",
+      "label": "Proteasome",
+      "category": "protein_complex",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "The proteasome degrades IκBα"
+        }
+      ]
+    },
+    {
+      "id": "nfkb",
+      "label": "NF-κB (p50/p65)",
+      "category": "protein_complex",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "Free NF-κB (p50/p65)"
+        }
+      ]
+    },
+    {
+      "id": "il6",
+      "label": "IL-6",
+      "category": "gene",
+      "compartment": "nucleus",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "NF-κB activates transcription of IL-6"
+        }
+      ],
+      "attrs": {
+        "mRNA_fold": {
+          "value": 2.5,
+          "unit": "fold",
+          "source": {
+            "locator": "material",
+            "quote": "IL-6 mRNA increased 2.5-fold"
+          }
+        }
+      }
+    },
+    {
+      "id": "tnf",
+      "label": "TNF (gene)",
+      "category": "gene",
+      "compartment": "nucleus",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "NF-κB also activates the TNF gene"
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "id": "r1_bind",
+      "source": "tnfa",
+      "target": "tnfr1",
+      "type": "binds",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "TNF-α binds TNFR1"
+        }
+      ]
+    },
+    {
+      "id": "r2_act",
+      "source": "tnfa",
+      "target": "tnfr1",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "The receptor is activated by TNF-α"
+        }
+      ]
+    },
+    {
+      "id": "r3_ikk",
+      "source": "tnfr1",
+      "target": "ikk",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "TNFR1 recruits and activates the IKK complex"
+        }
+      ]
+    },
+    {
+      "id": "r4_phos",
+      "source": "ikk",
+      "target": "ikba",
+      "type": "phosphorylates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "The IKK complex phosphorylates IκBα at serines 32 and 36"
+        }
+      ]
+    },
+    {
+      "id": "r5_ubi",
+      "source": "scf_btrcp",
+      "target": "ikba",
+      "type": "ubiquitinates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "SCF-βTrCP, an E3 ubiquitin ligase, ubiquitinates phosphorylated IκBα"
+        }
+      ]
+    },
+    {
+      "id": "r6_deg",
+      "source": "proteasome",
+      "target": "ikba",
+      "type": "inhibits",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "The proteasome degrades IκBα, which terminates its inhibition"
+        }
+      ]
+    },
+    {
+      "id": "r7_inh",
+      "source": "ikba",
+      "target": "nfkb",
+      "type": "inhibits",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "IκBα inhibits NF-κB"
+        },
+        {
+          "locator": "material",
+          "quote": "Loss of IκBα releases NF-κB"
+        },
+        {
+          "locator": "material",
+          "quote": "The newly synthesized IκBα inhibits NF-κB"
+        }
+      ]
+    },
+    {
+      "id": "r8_transloc",
+      "source": "nfkb",
+      "target": "il6",
+      "type": "translocates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "NF-κB (p50/p65) translocates to the nucleus"
+        }
+      ]
+    },
+    {
+      "id": "r9_il6",
+      "source": "nfkb",
+      "target": "il6",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "NF-κB activates transcription of IL-6"
+        }
+      ]
+    },
+    {
+      "id": "r10_tnf",
+      "source": "nfkb",
+      "target": "tnf",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "NF-κB also activates the TNF gene"
+        }
+      ]
+    },
+    {
+      "id": "r11_fb",
+      "source": "nfkb",
+      "target": "ikba",
+      "type": "produces",
+      "sources": [
+        {
+          "locator": "material",
+          "quote": "NF-κB induces transcription of IκBα"
+        }
+      ]
+    }
+  ]
+}
