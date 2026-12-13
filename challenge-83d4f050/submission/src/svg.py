@@ -21,7 +21,12 @@ import re
 import xml.etree.ElementTree as ET
 
 from layout import estimate_text_size, wrap_label
-from model import ENTITY_CATEGORIES
+from model import ENTITY_CATEGORIES, PTM_BADGES, EVIDENCE_STYLES
+
+try:  # optional icon library (bundled with the skill; pure stdlib)
+    import icons as _icons
+except Exception:
+    _icons = None
 
 SVG_NS = "http://www.w3.org/2000/svg"
 ET.register_namespace("", SVG_NS)
@@ -175,7 +180,7 @@ def _node_shape_fragment(e, w, h, fill, stroke):
             f'fill="{fill}" stroke="{stroke}" stroke-width="1.3"{dashed}/>')
 
 
-def _render_label(e, w, h, font, fs, max_w):
+def _render_label(e, w, h, font, fs, max_w, text_color="#111111"):
     lines = wrap_label(e["label"], fs, max_w)
     th = estimate_text_size("Ag", fs)[1]
     total = th * len(lines)
@@ -184,7 +189,21 @@ def _render_label(e, w, h, font, fs, max_w):
     tspans = "".join(f'<tspan x="{w/2:.1f}" y="{y0 + i*th:.1f}">{_esc(ln)}</tspan>'
                      for i, ln in enumerate(lines))
     return (f'<text x="{w/2:.1f}" y="{y0:.1f}" text-anchor="middle" '
-            f'font-family="{_esc(font)}" font-size="{fs:.1f}"{italic} fill="#111111">{tspans}</text>')
+            f'font-family="{_esc(font)}" font-size="{fs:.1f}"{italic} fill="{text_color}">{tspans}</text>')
+
+
+def _render_label_side(e, w, h, font, fs, max_w, x0, text_color="#111111"):
+    """Label to the right of a leading icon (receptor/channel nodes)."""
+    avail = max(w - x0 - 8, 30)
+    lines = wrap_label(e["label"], fs, avail)
+    th = estimate_text_size("Ag", fs)[1]
+    total = th * len(lines)
+    y0 = (h - total) / 2 + th * 0.75
+    italic = ' font-style="italic"' if _recipe(e.get("category", "other")).get("italic") else ""
+    tspans = "".join(f'<tspan x="{x0 + 6:.1f}" y="{y0 + i*th:.1f}">{_esc(ln)}</tspan>'
+                     for i, ln in enumerate(lines))
+    return (f'<text x="{x0 + 6:.1f}" y="{y0:.1f}" text-anchor="start" '
+            f'font-family="{_esc(font)}" font-size="{fs:.1f}"{italic} fill="{text_color}">{tspans}</text>')
 
 
 def generate_svg(entities, relations, positions, canvas, style=None,
@@ -215,11 +234,31 @@ def generate_svg(entities, relations, positions, canvas, style=None,
                 inner = (f'<rect x="{x+4:.1f}" y="{y+4:.1f}" width="{w-8:.1f}" height="{h-8:.1f}" '
                          f'rx="9" fill="none" stroke="{cstroke}" stroke-width="1" stroke-dasharray="3 4"/>')
             elif cshape == "membrane":
-                my = y + h / 2
-                inner = (f'<line x1="{x+8:.1f}" y1="{my-4:.1f}" x2="{x+w-8:.1f}" y2="{my-4:.1f}" '
-                         f'stroke="{cstroke}" stroke-width="2" stroke-linecap="round"/>'
-                         f'<line x1="{x+8:.1f}" y1="{my+4:.1f}" x2="{x+w-8:.1f}" y2="{my+4:.1f}" '
-                         f'stroke="{cstroke}" stroke-width="2" stroke-linecap="round"/>')
+                if _icons is not None:
+                    th = min(14, h * 0.30)
+                    band_y = c.get("_band_y")
+                    by = (band_y - th / 2) if band_y else (y + h / 2 - th / 2)
+                    skip = []
+                    for e in entities:
+                        if e.get("compartment") == c["id"] and \
+                                e.get("category") in ("receptor", "ion_channel", "transporter"):
+                            pos = positions.get(e["id"])
+                            if pos:
+                                ex, ey, ew, eh = pos
+                                a = max(0.0, (ex - x - 3) / w)
+                                b = min(1.0, (ex + ew - x + 3) / w)
+                                if b > a:
+                                    skip.append((round(a, 3), round(b, 3)))
+                    try:
+                        inner = _icons.membrane_band(x + 8, by, w - 16, th, skip=tuple(skip))
+                    except Exception:
+                        inner = ""
+                if not inner:
+                    my = y + h / 2
+                    inner = (f'<line x1="{x+8:.1f}" y1="{my-4:.1f}" x2="{x+w-8:.1f}" y2="{my-4:.1f}" '
+                             f'stroke="{cstroke}" stroke-width="2" stroke-linecap="round"/>'
+                             f'<line x1="{x+8:.1f}" y1="{my+4:.1f}" x2="{x+w-8:.1f}" y2="{my+4:.1f}" '
+                             f'stroke="{cstroke}" stroke-width="2" stroke-linecap="round"/>')
             body.append(
                 f'<g id="comp-{_esc(c["id"])}" data-compartment-id="{_esc(c["id"])}" '
                 f'data-label="{_esc(c["label"])}">'
@@ -242,7 +281,9 @@ def generate_svg(entities, relations, positions, canvas, style=None,
         src = positions.get(r["source"]); dst = positions.get(r["target"])
         if not src or not dst:
             continue
-        gray = bool(r.get("uncertainty"))
+        audit = r.get("audit") or {}
+        gray = bool(r.get("uncertainty")) or audit.get("status") in (
+            "unverified", "no_quote", "not_in_quote")
         obstacles = [pos for eid, pos in positions.items()
                      if eid not in (r["source"], r["target"])]
         n = pair_count[(r["source"], r["target"])]
@@ -250,13 +291,18 @@ def generate_svg(entities, relations, positions, canvas, style=None,
         d, marker, mid = _edge_path(src, dst, r["arrow"], gray=gray,
                                     obstacles=obstacles, offset=offset)
         line = r.get("line", "solid")
+        # evidence tier overrides the line style: dashed means weaker evidence
+        ev = EVIDENCE_STYLES.get(r.get("confidence"))
         dash = (' stroke-dasharray="8 5"' if line == "dashed" else
                 (' stroke-dasharray="3 4"' if line == "dotted" else ""))
+        if ev and ev.get("dash"):
+            dash = f' stroke-dasharray="{ev["dash"]}"'
         color = GRAY_EDGE if gray else estroke
         w_used = float((r.get("style") or {}).get("width", ewidth))
+        audit_attr = f' data-audit="{_esc(audit.get("status", ""))}"' if audit else ""
         body.append(
             f'<g id="edge-{_esc(r["id"])}" data-relation-id="{_esc(r["id"])}" '
-            f'data-type="{_esc(r["type"])}" data-direction="{_esc(str(r.get("directed")))}" '
+            f'data-type="{_esc(r["type"])}" data-direction="{_esc(str(r.get("directed")))}"{audit_attr} '
             f'data-sources="{_esc(json.dumps(r.get("sources", []), ensure_ascii=False))}">'
             f'<path d="{d}" fill="none" stroke="{color}" stroke-width="{w_used}"{dash} marker-end="{marker}"/>')
         label = r.get("mechanism")
@@ -270,12 +316,10 @@ def generate_svg(entities, relations, positions, canvas, style=None,
         body.append('</g>')
     body.append('</g>')
 
-    # Post-translational modification badges (P/Ub/M) on the modified node.
-    _PTM_BADGE = {"phosphorylates": "P", "dephosphorylates": "P",
-                  "ubiquitinates": "Ub", "modifies": "M"}
+    # Post-translational modification badges on the modified node.
     ptm_by_target = {}
     for r in relations:
-        badge = _PTM_BADGE.get(r["type"])
+        badge = PTM_BADGES.get(r["type"])
         if badge:
             ptm_by_target.setdefault(r["target"], []).append(badge)
 
@@ -291,8 +335,29 @@ def generate_svg(entities, relations, positions, canvas, style=None,
         if (e.get("style") or {}).get("stroke"):
             stroke = e["style"]["stroke"]
         fs_used = fs
-        shape = _node_shape_fragment(e, w, h, fill, stroke)
-        label_frag = _render_label(e, w, h, font, fs_used, max_w)
+        # WCAG AA: pick the label colour that keeps >= 4.5:1 on the node fill
+        text_color = "#111111"
+        if _icons is not None:
+            text_color = _icons.best_text_color(fill, dark="#111111", light="#ffffff")
+        icon_name = {"receptor": "receptor", "ion_channel": "channel",
+                     "transporter": "channel"}.get(e.get("category"))
+        if icon_name and _icons is not None:
+            isize = min(h - 6, 34)
+            try:
+                icon_frag, _, _ = _icons.render_icon(
+                    icon_name, 3, (h - isize) / 2, isize, fill=fill, stroke=stroke)
+            except Exception:
+                icon_frag = ""
+            if icon_frag:
+                shape = icon_frag
+                label_frag = _render_label_side(e, w, h, font, fs_used,
+                                                max_w, x0=h - 2, text_color=text_color)
+            else:
+                shape = _node_shape_fragment(e, w, h, fill, stroke)
+                label_frag = _render_label(e, w, h, font, fs_used, max_w, text_color=text_color)
+        else:
+            shape = _node_shape_fragment(e, w, h, fill, stroke)
+            label_frag = _render_label(e, w, h, font, fs_used, max_w, text_color=text_color)
         badges = ""
         seen_badge = []
         for b in ptm_by_target.get(e["id"], []):
@@ -365,16 +430,50 @@ def _legend_fragment(entities, relations, canvas, font):
     for t in used_types:
         directed, arrow, line = RELATION_TYPES[t]
         marker = _ARROW_MARKER[arrow]
-        dash = (' stroke-dasharray="6 4"' if line == "dashed" else
+        dash = (' stroke-dasharray="8 5"' if line == "dashed" else
                 (' stroke-dasharray="3 4"' if line == "dotted" else ""))
         sample = f'<line x1="-2" y1="0" x2="26" y2="0" stroke="{DEFAULT_EDGE}" stroke-width="1.5"{dash} marker-end="{marker}"/>'
         items.append((f'{sample}<text x="34" y="4" font-family="{_esc(font)}" font-size="11" fill="#333">{_esc(t)}</text>',
                       40 + max(30, len(t) * 7)))
-    if any(t in ("phosphorylates", "dephosphorylates", "ubiquitinates", "modifies") for t in used_types):
+    # evidence tier language: dash styles encode confidence
+    ev_seen = []
+    for r in relations:
+        c = r.get("confidence")
+        if c and c != "high" and c not in ev_seen:
+            ev_seen.append(c)
+    for c in ev_seen:
+        evd = EVIDENCE_STYLES.get(c, {}).get("dash") or "3 4"
+        evgray = GRAY_EDGE if EVIDENCE_STYLES.get(c, {}).get("gray") else DEFAULT_EDGE
+        evsample = (f'<line x1="-2" y1="0" x2="26" y2="0" stroke="{evgray}" stroke-width="1.5" '
+                    f'stroke-dasharray="{evd}"/>')
+        evlbl = f"{c} evidence · 证据 · evidencia · preuve"
+        items.append((f'{evsample}<text x="34" y="4" font-family="{_esc(font)}" font-size="11" fill="#333">'
+                      f'{_esc(evlbl)}</text>', 40 + max(30, len(evlbl) * 7)))
+    # unknown-direction mark (grey + '?')
+    if any((r.get("audit") or {}).get("status") in ("unverified", "no_quote", "not_in_quote")
+           for r in relations):
+        unk = (f'<line x1="-2" y1="0" x2="26" y2="0" stroke="{GRAY_EDGE}" stroke-width="1.5" '
+               f'stroke-dasharray="3 4"/><text x="30" y="4" font-family="{_esc(font)}" font-size="12" '
+               f'fill="{GRAY_EDGE}">?</text>')
+        unklbl = "unknown direction · 未知方向 · dir. desconocida · dir. inconnue"
+        items.append((f'{unk}<text x="44" y="4" font-family="{_esc(font)}" font-size="11" fill="#333">'
+                      f'{_esc(unklbl)}</text>', 52 + len(unklbl) * 7))
+    badge_used = []
+    for r in relations:
+        b = PTM_BADGES.get(r["type"])
+        if b and b not in badge_used:
+            badge_used.append(b)
+    if badge_used:
         badge = (f'<circle cx="0" cy="0" r="8" fill="#ffffff" stroke="#7b3fae" stroke-width="1"/>'
-                 f'<text x="0" y="3" text-anchor="middle" font-size="8" font-family="{_esc(font)}" fill="#7b3fae">P</text>')
-        items.append((f'{badge}<text x="14" y="4" font-family="{_esc(font)}" font-size="11" fill="#333">modification badge</text>',
-                      26 + 116))
+                 f'<text x="0" y="3" text-anchor="middle" font-size="8" font-family="{_esc(font)}" fill="#7b3fae">'
+                 f'{_esc(badge_used[0])}</text>')
+        blbl = "modification badge · 修饰标记 · marca · badge"
+        items.append((f'{badge}<text x="14" y="4" font-family="{_esc(font)}" font-size="11" fill="#333">{_esc(blbl)}</text>',
+                      26 + len(blbl) * 7))
+    # multilingual caption
+    cap = "图例 · Legend · Leyenda · Légende"
+    items.insert(0, (f'<text x="0" y="0" font-family="{_esc(font)}" font-size="11" '
+                     f'font-weight="bold" fill="#555">{_esc(cap)}</text>', 16 + len(cap) * 6.5))
     left, right = 20, w - 16
     cx, cy = left, canvas["height"] - 26
     min_y, max_x = cy, cx
@@ -427,9 +526,15 @@ def apply_edits(svg_text, ops):
     marker_map = {"activates": "url(#arrow)", "stimulates": "url(#arrow)",
                   "produces": "url(#arrow)", "regulates": "url(#open)",
                   "translocates": "url(#open)", "transports": "url(#open)",
+                  "recruits": "url(#open)", "secretes": "url(#open)",
                   "inhibits": "url(#tee)", "represses": "url(#tee)",
+                  "degrades": "url(#tee)",
                   "modifies": "url(#circle)", "phosphorylates": "url(#circle)",
                   "dephosphorylates": "url(#circle)", "ubiquitinates": "url(#circle)",
+                  "polyubiquitinates": "url(#circle)", "acetylates": "url(#circle)",
+                  "methylates": "url(#circle)", "sumoylates": "url(#circle)",
+                  "hydroxylates": "url(#circle)", "cleaves": "url(#arrow)",
+                  "transcriptionally_regulates": "url(#arrow)", "translates": "url(#arrow)",
                   "catalyzes": "url(#arrow)", "converts": "url(#arrow)",
                   "binds": "", "interacts": "", "associates": ""}
     for op in ops:
