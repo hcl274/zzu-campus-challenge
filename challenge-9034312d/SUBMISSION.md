@@ -43,6 +43,10 @@
 ## 提交状态
 
 - 首次提交 Attempt 158297 因「outputs/、results/ 顶层缺少 SKILL.md」被格式预检拦下
-  （不扣次数）；已修正提交结构并重提 **Attempt 158752**（2026-12-13 01:13 UTC），
-  当前 `scoring.state=evaluating`（Harbor 评测进行中）。
+  （不扣次数）；修正后 **Attempt 158752** 得分 **70.0**（harbor_reward 0.7；赛题最高 83.0）。
+- 第 5 轮（chart + 83 公式证据 + 区室，见 [IMPROVEMENT_PLAN.md](IMPROVEMENT_PLAN.md)）
+  **Attempt 159472**（2026-12-13 08:34 UTC）已提交，状态 submitted，**排队等待评测**：
+  同批 Attempt 159404 已排队 1.5 小时以上未调度，`playground task list` 已不再列出本赛题，
+  疑似赛期截止后评测队列暂停（评测器机制详见
+  [`../../harbor-verifier-research-report.md`](../../harbor-verifier-research-report.md)）。
 - 完整提交记录见 [`log/SUBMISSION-LOG.md`](log/SUBMISSION-LOG.md)。

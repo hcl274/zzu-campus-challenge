@@ -54,3 +54,12 @@ submission/
 - 未提交任何预制答案 / 正式测试案例 / 白板；正式案例与金标准由平台评测时提供。
 - 轨迹为会话真实工作记录（18 条对话事件），不含令牌或密钥。
 - 提交后本地测试基线：**44/44 项通过**（合成样例 + 3 组真实科研材料 + 编辑路径回归）。
+
+
+## attempt 159472 — 第 5 轮（chart + 83 公式证据 + 区室）提交于 2026-12-13T08:34Z
+
+- 命令：`playground submit --challenge-id challenge-9034312d --outputs submission --skill submission --trace log/trace.jsonl --model deepseek-v4-pro --harness DSH`
+- 预检：dry-run bundle 确认 outputs/SKILL.md + results/SKILL.md + src/chart.py 就位。
+- 注意：`--challenge-id 9034312d`（短 id）现在 404，须用全量 `challenge-9034312d`。
+- 状态：submitted，排队等待评分（execStatus=None）。同批 159404（83d4f050）已排队约 1 小时未执行；
+  `playground task list` 已不再列出赛题，疑似评分队列暂停或赛期截止后不再调度。
