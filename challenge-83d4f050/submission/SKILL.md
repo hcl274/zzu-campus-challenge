@@ -341,8 +341,9 @@ The runner performs, and `result.json.exports` records:
   out-of-canvas, missing source, missing unit, dangling relation, unknown
   category, unknown relation type, compartment reference errors, legend/color
   mismatch, contradictory (opposite-sign) edges, **edge routed through a
-  non-endpoint entity**, crossing edges, **membrane-role entity outside a
-  membrane compartment** (`receptor_off_membrane`), **label contrast below
+  non-endpoint entity**, crossing edges, **over-dense canvas**
+  (`over_dense`: node area > 35% of the canvas), **membrane-role entity outside
+  a membrane compartment** (`receptor_off_membrane`), **label contrast below
   WCAG AA 4.5:1** (`wcag_low_contrast`), direction-audit warnings, and the
   source/number gates above.
 - **Legend**: built from the figure itself (no hand-written legend can
