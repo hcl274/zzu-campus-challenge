@@ -62,3 +62,11 @@
 - 官方 3 固定案例由平台运行，attempt 159404 评分待出（`playground status --attempt-id 159404`）。
 - 图标库与受体跨膜锚定已提炼坐标但未落地（记录在 `SKILL_DETAIL.md` §七）。
 - `GITHUB_URL.txt` 指向 `challenge-83d4f050/submission`，已确认仓库 public 且目录存在。
+
+## 迭代 3（2026-12-13）：四波提升计划落地
+
+- 目标：距榜首（83.0）差 11.67 分，按调研计划实施四波提升；本轮只推送 GitHub，不提交平台。
+- 完成：方向审计器（被动/上下游/必需性/LOF/中文句式/最早动词/自环豁免，五档判定，更正+灰? 标记）；receptor/ion_channel/transporter 类别 + 12 图标 + 膜带缺口跨膜；draw.io 双源；editability_proof.json 往返证明；confidence 四级证据线型 + PTM 徽标扩充（+P/-P/Ub(n)/Ac/Me/SUMO/OH/Cut/Deg/Tx/Tl）；WCAG 4.5:1 文字色；layout_fingerprint + 字节一致断言；区室规范排序；图例四语言；新增 MAPK/NF-κB/PI3K 三套真实材料回归 + spec_direction_flip 负例；gain_check 8 类缺陷矩阵。
+- 修复的回归：squash 丢空格致词边界失效；EGF⊂EGFR 子串误匹配；被动语态判定逻辑；autophosphorylates 词边界；中文长句 \S{1,30} 回溯；jakstat/pi3k 测试材料引文弱化端点命名。
+- 结果：15 用例全通过；真实通路 5 套 success/stable/proven/drawio；打包 11 文件 198KB；dry-run bundle 顶层 outputs/SKILL.md ✓。
+- 未提交平台（按用户要求）。
