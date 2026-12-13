@@ -25,32 +25,59 @@ def run(cmd, **kw):
 
 
 def skill_metrics(fixture_dir, work):
-    deck = work / "deck.pptx"
-    b = run([sys.executable, str(HERE / "deck.py"), "build",
-             str(fixture_dir / "template.pptx"),
-             str(fixture_dir / "caseA" / "reference-outline.json"),
-             str(deck), "--work", str(work)])
-    if b.returncode:
-        return {"error": b.stderr[-800:]}
-    build = json.loads((work / "build_report.json").read_text(encoding="utf-8"))
-    v = run([sys.executable, str(HERE / "deck.py"), "verify", str(deck),
-             "--source", str(fixture_dir / "caseA" / "materials" / "paper.txt"),
-             "--outline", str(fixture_dir / "caseA" / "reference-outline.json"),
-             "--json", str(work / "verify.json")])
-    verify = json.loads((work / "verify.json").read_text(encoding="utf-8"))
-    ungrounded = [c for c in verify.get("checks", []) if c["id"] == "ungrounded_number"]
-    slides = len(build.get("changes", []) and [c for c in build["changes"] if c.get("op") == "add_slide"])
+    """v3 链: prepare → 填充 outline → deliver, 取结构指标。"""
+    outputs = work / "outputs"
+    outputs.mkdir(exist_ok=True)
+    deck = str(HERE / "deck.py")
+    p = run([sys.executable, deck, "prepare",
+             "--case", str(fixture_dir / "caseA" / "case.json"),
+             "--task", str(fixture_dir / "caseA" / "task.md"),
+             "--template", str(fixture_dir / "template.pptx"),
+             "--materials", str(fixture_dir / "caseA" / "materials"),
+             "--work", str(work), "--outputs", str(outputs),
+             "--json", str(work / "prepare.json")])
+    if p.returncode:
+        return {"error": p.stderr[-800:]}
+    auto = json.loads((work / "auto-outline.json").read_text(encoding="utf-8"))
+    ref = json.loads((fixture_dir / "caseA" / "reference-outline.json").read_text(encoding="utf-8"))
+    used = set()
+    for s in auto["slides"]:
+        r = next((x for x in ref["slides"] if x["role"] == s["role"] and id(x) not in used), None)
+        if r is None:
+            continue
+        used.add(id(r))
+        s["claim"] = r.get("claim", "")
+        s["bullets"] = r.get("bullets", [])
+        s["notes"] = r.get("notes", "")
+        s["evidence"] = r.get("evidence", s.get("evidence", []))
+        for k in ("chart", "figure", "image", "table"):
+            if k in r:
+                s[k] = r[k]
+    (work / "outline.json").write_text(json.dumps(auto, ensure_ascii=False, indent=2), encoding="utf-8")
+    dl = run([sys.executable, deck, "deliver",
+              "--case", str(fixture_dir / "caseA" / "case.json"),
+              "--task", str(fixture_dir / "caseA" / "task.md"),
+              "--template", str(fixture_dir / "template.pptx"),
+              "--outline", str(work / "outline.json"),
+              "--work", str(work), "--outputs", str(outputs),
+              "--json", str(work / "deliver.json")])
+    if dl.returncode:
+        dr = json.loads((work / "deliver.json").read_text(encoding="utf-8")) if (work / "deliver.json").exists() else {}
+        return {"error": "deliver structural fail", "structural": dr.get("structural_fail", [])}
+    dr = json.loads((work / "deliver.json").read_text(encoding="utf-8"))
+    rr = json.loads((outputs / "result.json").read_text(encoding="utf-8"))
+    slides = len(rr.get("slides", []))
+    fabricated = [c for c in rr.get("checks", []) if c["id"] == "fabricated_number"]
     constraint = (6, 10)
     return {
         "slides": slides,
         "slides_over_constraint": 0 if constraint[0] <= slides <= constraint[1] else slides,
-        "numbers_failing_traceability": len(ungrounded),
-        "template_violations": 0 if build.get("status") == "ok" else 1,
-        "overflow_warnings": len(build.get("estimate_overflow", [])),
-        "page_too_dense": len(build.get("page_capacity", [])),
-        "evidence_pages": sum(1 for c in build.get("changes", [])
-                              if c.get("op") == "add_slide" and c.get("evidence")),
-        "verify_status": verify.get("status"),
+        "fabricated_numbers": len(fabricated),
+        "render_error": dr.get("render", {}).get("error"),
+        "structural_fails": len(dr.get("structural_fail", [])),
+        "evidence_pages": sum(1 for s in rr.get("slides", []) if s.get("evidence")),
+        "verify_status": dr.get("status"),
+        "result_contract_preserved": bool(rr.get("case_id")) and bool(rr.get("output_contract_fields")),
     }
 
 
@@ -63,8 +90,8 @@ def proxy_metrics(fixture_dir, work):
     return {
         "slides": n,
         "slides_over_constraint": 0 if constraint[0] <= n <= constraint[1] else n,
-        "numbers_failing_traceability": "n/a (代理不产出证据映射)",
-        "template_violations": "n/a (代理不走模板)",
+        "fabricated_numbers": "n/a (代理不产出证据映射)",
+        "render_error": "n/a",
     }
 
 
@@ -88,8 +115,8 @@ def main():
             {"name": "slides_over_constraint", "skill": skill.get("slides_over_constraint"),
              "proxy": proxy.get("slides_over_constraint"),
              "discriminates": skill.get("slides_over_constraint", 1) < proxy.get("slides_over_constraint", 0)},
-            {"name": "numbers_failing_traceability", "skill": skill.get("numbers_failing_traceability"),
-             "proxy": proxy.get("numbers_failing_traceability"), "discriminates": False},
+            {"name": "fabricated_numbers", "skill": skill.get("fabricated_numbers"),
+             "proxy": proxy.get("fabricated_numbers"), "discriminates": False},
         ],
         "not_claimed": ["页面质量提升", "返工轮次减少", "真实 base-agent 对照", "官方评分"],
     }

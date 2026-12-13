@@ -4,31 +4,44 @@
     {
       "layout": "Title Slide",
       "role": "title",
-      "claim": "本方法把准确率从 91.3 提升到 94.6",
-      "subtitle": "作者 · 期刊 · 年份",
-      "notes": "开场 30 秒：问题、贡献、关键数字（+3.3）。",
-      "evidence": [{"claim": "主贡献", "source": {"file": "paper.pdf", "locator": "Abstract"}}]
+      "claim": "门控检索把 ScienceQA 的 F1 从 74.5 提升到 81.9",
+      "subtitle": "作者 · 期刊 · 年份（按原文）",
+      "notes": "开场 30 秒：问题、贡献、关键数字（+7.4）。数字逐字来自原文。",
+      "evidence": [{"claim": "主贡献", "quote": "Our model achieves an F1 of 81.9.",
+                    "source": {"file": "paper.pdf", "locator": "Abstract"}}]
     },
     {
       "layout": "Title and Content",
-      "role": "result",
-      "claim": "两阶段门控先召回 128 段再精选 24 段",
-      "bullets": ["准确率 94.6（+3.3）[Table 1]", "延迟降低 12% [Fig 2]"],
-      "chart": {"categories": ["基线", "本文"], "series": [{"name": "准确率", "values": [91.3, 94.6]}],
-                "kind": "column", "x": 0, "y": 1400000, "cx": 6000000, "cy": 3500000,
-                "source_note": "Table 1"},
+      "role": "method",
+      "claim": "两阶段门控：先召回 128 段，再精选 24 段",
+      "bullets": ["第一级门控 g1 过滤无关段落", "第二级门控 g2 保留 24 段高质量上下文"],
+      "notes": "讲清两级门控的区别与代价。",
+      "evidence": [{"claim": "128/24 来自 §3.2", "quote": "We first retrieve 128 passages and keep 24.",
+                    "source": {"file": "paper.pdf", "locator": "§3.2"}}],
+      "figure": {"mode": "cite-original", "ref": "Fig. 2", "source": "paper.pdf",
+                 "caption": "模型总览（原文图，无数据不重绘）", "locator": "Fig. 2"}
+    },
+    {
+      "layout": "Title and Content",
+      "role": "results",
+      "claim": "Ours 在 ScienceQA 上 F1 达 81.9，超过 Atlas 3.6 分",
+      "bullets": ["DPR 74.5 / FiD 76.8 / Atlas 78.3 / Ours 81.9", "延迟 340 ms，比 Atlas 低 12%"],
       "notes": "读柱状图与 Table 1，讲每个数字出处。",
-      "evidence": [{"claim": "主结果", "source": {"file": "paper.pdf", "locator": "Table 1 / Fig 2"}}]
+      "evidence": [{"claim": "F1=81.9 来自 Table 1", "quote": "Our model achieves an F1 of 81.9 on ScienceQA.",
+                    "source": {"file": "paper.pdf", "locator": "Table 1"}}],
+      "chart": {"kind": "column", "categories": ["DPR", "FiD", "Atlas", "Ours"],
+                "series": [{"name": "F1", "values": [74.5, 76.8, 78.3, 81.9]}],
+                "source_note": "ScienceQA test, Table 1"}
     },
     {
       "layout": "Title and Content",
-      "role": "result",
-      "claim": "去除门控后准确率回落到 92.1",
-      "bullets": ["无门控 92.1（−2.5）[Table 3]"],
-      "figure": {"mode": "cite-original", "ref": "Fig 3", "source": "paper.pdf",
-                 "caption": "门控消融实验", "locator": "Fig 3 / Table 3"},
-      "notes": "读消融：门控是关键组件。",
-      "evidence": [{"claim": "消融", "source": {"file": "paper.pdf", "locator": "Table 3 / Fig 3"}}]
+      "role": "ablation",
+      "claim": "去除门控后 F1 回落到 76.2，下降 5.7 分",
+      "bullets": ["无门控 76.2（−5.7）", "证明门控是关键组件"],
+      "notes": "读消融：门控是关键组件，去掉后大幅回落。",
+      "evidence": [{"claim": "消融结果", "quote": "Removing the gate drops F1 to 76.2.",
+                    "source": {"file": "paper.pdf", "locator": "Table 3"}}]
     }
-  ]
+  ],
+  "evidence": []
 }

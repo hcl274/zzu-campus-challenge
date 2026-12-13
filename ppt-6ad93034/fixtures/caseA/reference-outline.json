@@ -78,7 +78,7 @@
     },
     {
       "layout": "Title and Content",
-      "role": "result",
+      "role": "results",
       "claim": "Ours 在 ScienceQA 上 F1 达 81.9，超过 Atlas 3.6 分",
       "bullets": [
         "DPR 74.5 / FiD 76.8 / Atlas 78.3 / Ours 81.9",
@@ -122,7 +122,7 @@
     },
     {
       "layout": "Title and Content",
-      "role": "result",
+      "role": "ablation",
       "claim": "去除门控后 F1 回落到 76.2，下降 5.7 分",
       "bullets": [
         "无门控 76.2（−5.7）",

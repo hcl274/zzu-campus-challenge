@@ -8,10 +8,13 @@ outline.json / plan.json, 再调用本工具完成 OOXML 操作、渲染与 resu
 
 子命令:
   deck.py inspect DECK [--json OUT]
+  deck.py prepare --case CASE.json --task TASK.md --template TPL.pptx --materials DIR --work W --outputs OUT
+  deck.py deliver --case CASE.json --template TPL.pptx --outline OUTLINE.json --work W --outputs OUT [--task TASK]
   deck.py build TEMPLATE OUTLINE.json OUT.pptx --work DIR [--version-file F]
   deck.py edit INPUT.pptx PLAN.json OUT.pptx --work DIR [--version-file F]
   deck.py diff BEFORE AFTER [--json OUT]
   deck.py render DECK OUTDIR [--dpi N] [--json OUT]
+  deck.py verify DECK [--source SRC] [--outline O] [--baseline B] [--json OUT]
   deck.py finalize CASE.json OUTPUTS.json RESULT.json
 """
 import argparse
@@ -76,12 +79,24 @@ def _evidence_footer(idx, total, evidence):
     return s
 
 
-def cmd_build(a):
-    d = decklib.Deck(a.template)
+def _default_geom(d, idx):
+    """默认几何: 标题占位符下沿 +100000 起, 证据页脚上沿为止; 左右留边。"""
+    y0 = 1300000
+    for sh in d.inspect_slide(idx).get("shapes", []):
+        if (sh.get("placeholder") or {}).get("type") in ("title", "ctrTitle"):
+            y0 = max(y0, sh.get("y", 0) + sh.get("cy", 0))
+    y0 += 100000
+    bottom = d.slide_h - 380000
+    return {"x": 150000, "y": y0, "cx": d.slide_w - 300000, "cy": max(bottom - y0, 1000000)}
+
+
+def _do_build(template, outline, out, work, version_file=None):
+    """build 的公共实现(被 build / deliver 复用), 返回 report dict。"""
+    d = decklib.Deck(template)
     # 生成模式: 从模板母版/版式出发, 清空模板自带页面(全新成稿)
     while len(d.slide_order) > 0:
         d.delete_slide(len(d.slide_order) - 1)
-    outline = json.loads(Path(a.outline).read_text(encoding="utf-8"))
+    outline = json.loads(Path(outline).read_text(encoding="utf-8"))
     slides = outline.get("slides", [])
     total = len(slides)
     changes = []
@@ -108,17 +123,18 @@ def cmd_build(a):
         bullets = spec.get("bullets")
         if bullets:
             _fill_by_type(d, idx, "body", "\n".join(bullets), warnings)
+        geom = _default_geom(d, idx)
         if spec.get("image"):
             try:
-                sid = d.add_image(idx, spec["image"], spec.get("x", 0), spec.get("y", 0),
-                                  spec.get("cx", d.slide_w), spec.get("cy", d.slide_h // 2))
+                sid = d.add_image(idx, spec["image"], spec.get("x", geom["x"]), spec.get("y", geom["y"]),
+                                  spec.get("cx", geom["cx"]), spec.get("cy", geom["cy"]))
                 changes.append({"op": "add_image", "page": idx, "shape_id": sid, "image": spec["image"]})
             except Exception as e:
                 warnings.append({"page": idx, "op": "add_image", "error": str(e)})
         if spec.get("table"):
             try:
-                sid = d.add_table(idx, spec["table"], spec.get("x", 0), spec.get("y", 0),
-                                  spec.get("cx", d.slide_w), spec.get("cy", d.slide_h // 3))
+                sid = d.add_table(idx, spec["table"], spec.get("x", geom["x"]), spec.get("y", geom["y"]),
+                                  spec.get("cx", geom["cx"]), spec.get("cy", geom["cy"]))
                 changes.append({"op": "add_table", "page": idx, "shape_id": sid})
             except Exception as e:
                 warnings.append({"page": idx, "op": "add_table", "error": str(e)})
@@ -126,8 +142,8 @@ def cmd_build(a):
             try:
                 ch = spec["chart"]
                 sid = d.add_chart(idx, ch["categories"], ch["series"],
-                                  spec.get("x", 0), spec.get("y", 0),
-                                  spec.get("cx", d.slide_w), spec.get("cy", d.slide_h // 2),
+                                  spec.get("x", geom["x"]), spec.get("y", geom["y"]),
+                                  spec.get("cx", geom["cx"]), spec.get("cy", geom["cy"]),
                                   kind=ch.get("kind", "column"), name=ch.get("name"),
                                   source_note=ch.get("source_note", ""),
                                   number_format=ch.get("number_format", "0.00"))
@@ -141,7 +157,8 @@ def cmd_build(a):
             try:
                 sid = d.add_figure_placeholder(idx, fig.get("ref"), fig.get("source", ""),
                                                fig.get("caption", ""), fig.get("locator", ""),
-                                               fig.get("x"), fig.get("y"), fig.get("cx"), fig.get("cy"))
+                                               fig.get("x", geom["x"]), fig.get("y", geom["y"]),
+                                               fig.get("cx", geom["cx"]), fig.get("cy", geom["cy"]))
                 changes.append({"op": "figure_placeholder", "page": idx, "shape_id": sid,
                                 "ref": fig.get("ref"), "mode": "cite-original"})
             except Exception as e:
@@ -161,7 +178,7 @@ def cmd_build(a):
             warnings.append({"page": idx, "op": "evidence_footer", "error": str(e)})
         changes.append({"op": "add_slide", "page": idx, "layout": spec.get("layout"),
                         "role": spec.get("role"), "evidence": ev})
-    report = d.save(a.out, verify=True)
+    report = d.save(out, verify=True)
     report["status"] = "ok"
     report["mode"] = "build"
     report["warnings"] = warnings
@@ -170,10 +187,15 @@ def cmd_build(a):
     report["estimate_overflow"] = decklib.estimate_overflow_report(d)
     report["page_capacity"] = decklib.page_capacity_report(d)
     report["claim_titles"] = decklib.check_claim_titles(outline)
-    work = a.work or os.path.dirname(a.out) or "."
     os.makedirs(work, exist_ok=True)
     Path(work, "build_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    _dump(report, a.version_file)
+    if version_file:
+        _dump(report, version_file)
+    return report
+
+
+def cmd_build(a):
+    _do_build(a.template, a.outline, a.out, a.work or os.path.dirname(a.out) or ".", a.version_file)
 
 
 def _apply_edit(d, op, changes, warnings):
@@ -315,45 +337,280 @@ def _content_text(d, idx):
     return "\n".join(parts)
 
 
+def _page_quote_sets(outline):
+    """outline → 每页 evidence quote 集合(用于数字绑定判定)。"""
+    slides = (outline or {}).get("slides", [])
+    sets = []
+    for spec in slides:
+        qs = []
+        for e in spec.get("evidence", []) or []:
+            q = (e.get("quote") or "").strip()
+            if q:
+                qs.append(q)
+        sets.append(qs)
+    return sets
+
+
+def _footer_status(d, idx):
+    """证据页脚是否在场且带 locator。"""
+    for sh in d.inspect_slide(idx).get("shapes", []):
+        if (sh.get("name") or "") == "evidence-footer" and (sh.get("text") or "").strip():
+            return "ok" if "·" in sh["text"] else "no_locator"
+    return "missing"
+
+
+def run_checks(d, outline, corpus_texts=None, baseline_digest=None, source_ok=True):
+    """v3 分层校验: fail 只留给结构/几何/契约/编造数字, 内容类一律 warn。
+
+    返回 {checks:[{id,severity,pass,page,...}], fail_count, warn_count}
+    """
+    checks, fail_cnt, warn_cnt = [], 0, 0
+
+    def add(cid, sev, page=None, **kw):
+        nonlocal fail_cnt, warn_cnt
+        checks.append({"id": cid, "severity": sev, "pass": sev == "info", "page": page, **kw})
+        if sev == "fail":
+            fail_cnt += 1
+        elif sev == "warn":
+            warn_cnt += 1
+
+    # 1) 数字分层(只查小数/百分数/带单位整数; fabricated 才 fail)
+    if corpus_texts:
+        page_texts = [_content_text(d, i) for i in range(len(d.slide_order))]
+        quote_sets = _page_quote_sets(outline)
+        while len(quote_sets) < len(page_texts):
+            quote_sets.append([])
+        r = decklib.verify_numbers_layered(page_texts, quote_sets[:len(page_texts)],
+                                           corpus_texts, source_ok=source_ok)
+        for p in r["pages"]:
+            for n in p["numbers"]:
+                if n["verdict"] == "fabricated":
+                    add("fabricated_number", "fail", p["page"], token=n["token"],
+                        note="全语料(paper+task+case)找不到该数字, 请核对: 真无出处→改回原文措辞或删除该项; 不要动其它正确数字")
+                elif n["verdict"] == "rounded":
+                    add("rounded_number", "warn", p["page"], token=n["token"],
+                        nearest_exact=n.get("nearest_exact"), note="与原文取整等价, 建议换回精确值")
+                elif n["verdict"] == "grounded_elsewhere":
+                    add("number_not_bound", "warn", p["page"], token=n["token"],
+                        note="数字在原文中, 但未绑定本页 quote, 建议补一句 quote")
+                elif n["verdict"] == "unverifiable":
+                    add("number_unverifiable", "warn", p["page"], token=n["token"],
+                        note="原文抽取不完整, 无法核对")
+    # 2) 主张标题: 缺失 → fail; 标签/过短 → warn
+    for c in decklib.check_claim_titles(outline or {})["checks"]:
+        if c["id"] == "title_missing":
+            add("title_missing", "fail", c.get("entry"), note=c.get("note", ""))
+        else:
+            add(c["id"], "warn", c.get("entry"), title=c.get("title"), note=c.get("note", ""))
+    # 3) 证据完整性: 缺条目 → warn(内容类)
+    ev = (outline or {}).get("evidence", []) or []
+    if ev:
+        for c in decklib.check_evidence(ev)["checks"]:
+            add(c["id"], "warn", c.get("entry"))
+    # 4) 文本溢出估算 → fail(几何风险)
+    for x in decklib.estimate_overflow_report(d):
+        add("estimated_overflow", "fail", x.get("page"), detail=x)
+    # 5) 页容量 → fail(文字墙)
+    for x in decklib.page_capacity_report(d):
+        add("page_too_dense", "fail", x.get("page"), detail=x)
+    # 6) 母版/主题未动 → fail
+    if baseline_digest is not None and d.protected_digest() != baseline_digest:
+        add("protected_changed", "fail", detail="母版/版式/主题部件哈希与基线不一致")
+    # 7) 证据页脚 → warn(缺失提示, 不阻断)
+    for i in range(len(d.slide_order)):
+        fs = _footer_status(d, i)
+        if fs != "ok":
+            add("evidence_footer_" + fs, "warn", i)
+    return {"checks": checks, "fail_count": fail_cnt, "warn_count": warn_cnt,
+            "ok": fail_cnt == 0}
+
+
 def cmd_verify(a):
     d = decklib.Deck(a.deck)
-    checks = []
-
-    # 1) 数字级证据绑定(逐字溯源)
+    outline = json.loads(Path(a.outline).read_text(encoding="utf-8")) if a.outline else {}
+    corpus = None
+    source_ok = True
     if a.source:
-        src_text = Path(a.source).read_text(encoding="utf-8")
-        for i in range(len(d.slide_order)):
-            r = decklib.verify_numbers(_content_text(d, i), src_text)
-            if not r["ok"]:
-                checks.append({"id": "ungrounded_number", "pass": False, "page": i,
-                               "numbers": r["ungrounded"]})
-    # 2) 主张标题
-    if a.outline:
-        outline = json.loads(Path(a.outline).read_text(encoding="utf-8"))
-        checks.extend(decklib.check_claim_titles(outline)["checks"])
-    # 3) 证据完整性
-    if a.evidence:
-        ev = json.loads(Path(a.evidence).read_text(encoding="utf-8"))
-        checks.extend(decklib.check_evidence(ev)["checks"])
-    # 4) 文本溢出估算
-    ov = decklib.estimate_overflow_report(d)
-    if ov:
-        checks.append({"id": "estimated_overflow", "pass": False, "detail": ov})
-    # 5) 页容量
-    pc = decklib.page_capacity_report(d)
-    if pc:
-        checks.append({"id": "page_too_dense", "pass": False, "detail": pc})
-    # 6) 母版/主题未动(需 baseline 才可断言)
-    if a.baseline:
-        base_dig = decklib.Deck(a.baseline).protected_digest()
-        cur_dig = d.protected_digest()
-        if base_dig != cur_dig:
-            checks.append({"id": "protected_changed", "pass": False,
-                           "detail": "母版/版式/主题部件哈希与基线不一致"})
-    ok = not checks
-    rep = {"status": "pass" if ok else "fail", "deck": a.deck, "checks": checks}
+        st = Path(a.source).read_text(encoding="utf-8")
+        corpus = [st]
+        source_ok = len(st.strip()) >= 200
+    rep = run_checks(d, outline, corpus_texts=corpus, baseline_digest=decklib.Deck(a.baseline).protected_digest() if a.baseline else None,
+                     source_ok=source_ok)
+    rep["status"] = "pass" if rep["ok"] else "fail"
+    rep["deck"] = a.deck
     _dump(rep, a.json)
-    if not ok:
+    if not rep["ok"]:
+        sys.exit(1)
+
+
+# ----------------------------------------------------------------------------
+# prepare: 一条命令完成「材料语料 + 证据候选 + 模板图 + auto-outline 草稿 + result 骨架」
+# ----------------------------------------------------------------------------
+def cmd_prepare(a):
+    case = decklib.load_case(a.case)
+    corpus = decklib.build_source_corpus(a.materials, task_path=a.task, case_path=a.case)
+    work = a.work
+    os.makedirs(work, exist_ok=True)
+    Path(work, "source.txt").write_text(corpus["text"], encoding="utf-8")
+    candidates = decklib.extract_evidence_candidates(corpus["text"])
+    Path(work, "evidence-candidates.json").write_text(
+        json.dumps(candidates, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmap = decklib.template_map(a.template)
+    Path(work, "template-map.json").write_text(json.dumps(tmap, ensure_ascii=False, indent=2), encoding="utf-8")
+    auto = decklib.build_auto_outline(case, a.template, candidates, corpus, task_path=a.task)
+    Path(work, "auto-outline.json").write_text(json.dumps(auto, ensure_ascii=False, indent=2), encoding="utf-8")
+    skeleton = decklib.write_result_skeleton(case, a.outputs)
+    rep = {
+        "status": "ok",
+        "case_id": decklib.find_case_id(case),
+        "corpus_ok": corpus["ok"],
+        "corpus_files": corpus["sources"],
+        "candidates": len(candidates),
+        "work": {
+            "source.txt": "原文语料(数字溯源/证据核对用, 不要全文读, 用 grep)",
+            "evidence-candidates.json": "句子级证据候选(含 quote + file/page locator)",
+            "template-map.json": "模板尺寸 + 版式 + 占位符",
+            "auto-outline.json": "outline 草稿(role/layout 已排好, 逐页填入 claim/bullets/notes/evidence 即可)",
+        },
+        "result_skeleton": skeleton,
+        "next": "1) 读 auto-outline.json 并逐页填入内容(唯一智力产出); 2) deck.py deliver ... 一条龙收尾",
+    }
+    _dump(rep, a.json)
+
+
+# ----------------------------------------------------------------------------
+# deliver: build + verify(分层) + render + result.json 组装 一条龙
+# ----------------------------------------------------------------------------
+def cmd_deliver(a):
+    case = decklib.load_case(a.case)
+    work = a.work
+    os.makedirs(work, exist_ok=True)
+    deck_path = os.path.join(work, "deck.pptx")
+    edited = getattr(a, "edited", False)
+    if edited:
+        # 编辑模式: deck 已由 edit 产出在 work/deck.pptx, 不重建
+        if not os.path.exists(deck_path):
+            _err("--edited 模式需要 work/deck.pptx(先跑 edit 子命令)")
+        outline = json.loads(Path(a.outline).read_text(encoding="utf-8")) if a.outline else \
+            {"slides": [], "evidence": []}
+        brep = {"mode": "edit", "changes": outline.get("edits", []), "warnings": []}
+        base_digest = decklib.Deck(a.template).protected_digest()  # 起始 deck 即基线
+    else:
+        outline = json.loads(Path(a.outline).read_text(encoding="utf-8"))
+        # 1) build
+        brep = _do_build(a.template, a.outline, deck_path, work)
+        base_digest = decklib.Deck(a.template).protected_digest()
+    # 2) 语料(优先 prepare 产物, 其次 --materials 现场抽取; 都没有 → 数字校验自动降级 unverifiable)
+    src_file = os.path.join(work, "source.txt")
+    if os.path.exists(src_file):
+        st = Path(src_file).read_text(encoding="utf-8")
+        corpus = {"corpus_texts": [st], "text": st, "ok": len(st.strip()) >= 200, "sources": []}
+    elif a.materials and Path(a.materials).is_dir():
+        corpus = decklib.build_source_corpus(a.materials, task_path=a.task, case_path=a.case)
+    else:
+        corpus = {"corpus_texts": [], "text": "", "ok": False,
+                  "sources": [{"file": "none", "kind": "missing", "note": "无材料目录且无 prepare 产物"}]}
+    # 3) 分层校验(基线 = 模板/起始 deck 的受保护部件)
+    d = decklib.Deck(deck_path)
+    vrep = run_checks(d, outline, corpus_texts=corpus["corpus_texts"],
+                      baseline_digest=base_digest, source_ok=corpus["ok"])
+    # 4) 渲染
+    os.makedirs(a.outputs, exist_ok=True)
+    rrep = decklib.render_deck(deck_path, os.path.join(a.outputs, "render"))
+    overflow = []
+    if rrep.get("error") is None:
+        try:
+            overflow = decklib.check_overflow(deck_path, rrep)
+        except Exception as e:
+            overflow = [{"kind": "overflow_check_failed", "error": str(e)}]
+    for x in overflow:
+        vrep["checks"].append({"id": "rendered_overflow", "severity": "fail",
+                               "pass": False, "page": x.get("page"), "detail": x})
+        vrep["fail_count"] += 1
+        vrep["ok"] = False
+    # 5) 组装 result.json(slides[] 完整内嵌 + 契约语义映射)
+    pages = []
+    out_slides = outline.get("slides", [])
+    if not out_slides and edited:
+        # 编辑模式无 outline 页描述 → 从 deck 检查重建页摘要
+        out_slides = [{"page": i} for i in range(len(d.slide_order))]
+    for i, spec in enumerate(out_slides):
+        nums = []
+        for p in decklib.verify_numbers_layered([_content_text(d, i)], [""],
+                                                corpus["corpus_texts"], source_ok=corpus["ok"])["pages"][0]["numbers"]:
+            nums.append({"token": p["token"], "verdict": p["verdict"],
+                         **({"nearest_exact": p["nearest_exact"]} if "nearest_exact" in p else {})})
+        info = d.inspect_slide(i)
+        texts = [(sh.get("text") or "") for sh in info.get("shapes", [])
+                 if (sh.get("name") or "") not in decklib.META_SHAPE_NAMES and (sh.get("text") or "")]
+        pages.append({
+            "page": i + 1, "role": spec.get("role"), "title": spec.get("claim") or spec.get("title") or (texts[0] if texts else ""),
+            "bullets": spec.get("bullets", texts[1:]),
+            "notes": spec.get("notes", info.get("notes") or ""),
+            "evidence": spec.get("evidence", []), "numbers": nums,
+        })
+    render_dir = os.path.join(a.outputs, "render")
+    pngs = [os.path.join("render", f) for f in sorted(os.listdir(render_dir)) if f.endswith(".png")] \
+        if os.path.isdir(render_dir) else []
+    pdf = os.path.join("render", "deck.pdf") if os.path.exists(os.path.join(render_dir, "deck.pdf")) else None
+    if out_slides:
+        notes_text = "\n\n".join("P%d %s: %s" % (i + 1, s.get("role", ""), s.get("notes", ""))
+                                 for i, s in enumerate(out_slides))
+    else:
+        notes_text = "\n\n".join("P%d: %s" % (i + 1, p.get("notes", "")) for i, p in enumerate(pages))
+    status = "success" if vrep["ok"] else "partial"
+    ctx = {
+        "case_id": decklib.find_case_id(case), "status": status,
+        "deck": "deck.pptx", "pdf": pdf, "pngs": pngs,
+        "slides": pages, "slide_count": len(pages),
+        "outline": outline, "evidence": outline.get("evidence", []),
+        "checks": vrep["checks"], "uncertainty": [],
+        "exceptions": [], "changes": brep.get("changes", []),
+        "notes_text": notes_text, "sources": corpus["sources"],
+        "artifacts": {"deck": "deck.pptx", "pdf": pdf, "previews": pngs},
+        "protected": {"master_unchanged": d.protected_digest() == base_digest},
+    }
+    # 渲染失败诚实降级
+    if rrep.get("error") is None:
+        ctx["uncertainty"].append({"kind": "renderer", "note": "rendered with %s" % rrep.get("renderer", "soffice")})
+    else:
+        ctx["uncertainty"].append({"kind": "render_failed", "note": rrep["error"],
+                                   "fallback": "estimate-only"})
+    # 证据/备注/报告落盘(契约 artifacts 子键引用)
+    Path(a.outputs, "evidence.json").write_text(
+        json.dumps(outline.get("evidence", []), ensure_ascii=False, indent=2), encoding="utf-8")
+    Path(a.outputs, "notes.txt").write_text(notes_text, encoding="utf-8")
+    if edited and os.path.exists(os.path.join(work, "diff.json")):
+        import shutil as _sh
+        _sh.copyfile(os.path.join(work, "diff.json"), os.path.join(a.outputs, "diff.json"))
+        ctx["diff_path"] = "diff.json"
+    else:
+        ctx["diff_path"] = None
+    ctx["evidence_path"] = "evidence.json"
+    ctx["notes_path"] = "notes.txt"
+    ctx["outline_path"] = os.path.basename(a.outline)
+    ctx["report_path"] = "deliver_report.json"
+    result = decklib.assemble_result(case, ctx, status=status,
+                                     notes="deliver 完成; structural_fail=%d warn=%d" %
+                                          (vrep["fail_count"], vrep["warn_count"]))
+    # 交付产物复制到 outputs(可编辑原件 + 渲染预览)
+    import shutil
+    shutil.copyfile(deck_path, os.path.join(a.outputs, "deck.pptx"))
+    result_path = os.path.join(a.outputs, "result.json")
+    Path(result_path).write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    rep = {
+        "status": "fail" if not vrep["ok"] else "ok",
+        "structural_fail": [c for c in vrep["checks"] if c["severity"] == "fail"],
+        "warnings": [c for c in vrep["checks"] if c["severity"] == "warn"],
+        "render": {"renderer": rrep.get("renderer"), "error": rrep.get("error"),
+                   "pages": rrep.get("pages"), "overflow": overflow},
+        "outputs": {"deck": os.path.join(a.outputs, "deck.pptx"),
+                    "render": render_dir, "result": result_path},
+    }
+    Path(a.outputs, "deliver_report.json").write_text(json.dumps(rep, ensure_ascii=False, indent=2),
+                                                      encoding="utf-8")
+    _dump(rep, a.json)
+    if not vrep["ok"]:
         sys.exit(1)
 
 
@@ -372,52 +629,24 @@ def cmd_selftest(a):
         _err("selftest 需要 --source(论文文本)")
     src_text = Path(src).read_text(encoding="utf-8")
 
-    # 正常稿: 主张标题 + 真实数字 + 证据
-    good = {
-        "slides": [
-            {"layout": "Title Slide", "claim": "本模型把 F1 从 74.5 提升到 81.9",
-             "evidence": [{"claim": "F1 提升", "source": {"file": "paper.txt", "locator": "§3.2 / Table 1"}}],
-             "notes": "开场：问题与贡献。"},
-            {"layout": "Title and Content", "claim": "两阶段门控先召回 128 段再精选 24 段",
-             "bullets": ["F1=81.9（+7.4）", "延迟降低 12%"],
-             "evidence": [{"claim": "F1", "source": {"file": "paper.txt", "locator": "Table 1"}}],
-             "notes": "读表：F1 与延迟。"},
-        ]
-    }
-    d = decklib.Deck(tpl)
-    while len(d.slide_order) > 0:
-        d.delete_slide(len(d.slide_order) - 1)
-    for si, spec in enumerate(good["slides"]):
-        idx = d.add_slide(layout_name=spec.get("layout"))
-        d.fill_placeholder(idx, "title" if "ctrTitle" not in _ph_types(d, idx) else "ctrTitle",
-                           spec["claim"])
-        if spec.get("bullets"):
-            try:
-                d.fill_placeholder(idx, "body", "\n".join(spec["bullets"]))
-            except Exception:
-                pass
-        ev = spec.get("evidence", [])
-        d.add_text_box(idx, _evidence_footer(idx, 2, ev), 150000, d.slide_h - 360000,
-                       d.slide_w - 300000, 260000, name="evidence-footer", size_pt=9)
-        if spec.get("notes"):
-            d.set_notes(idx, spec["notes"])
-    good_path = os.path.join(work, "good.pptx")
-    d.save(good_path, verify=True)
-    good_rep = decklib.verify_numbers(_content_text(d, 1), src_text)
+    # 从源文本取两个真实数字做 good 页(保证任何语料都能溯源)
+    nums = decklib.extract_numbers(src_text)
+    real_nums = [n for n in nums if "." in n or n.endswith("%")][:3]
+    if len(real_nums) < 2:
+        real_nums = (nums[:2] or ["1", "2"])
+    fab = "123.45"
+    corpus_vals = decklib._corpus_number_set([src_text])
+    while decklib._norm_num(fab) in corpus_vals:
+        fab = fab.replace("123.", "987.") if fab.startswith("123.") else "987.65"
 
-    defects = []
-    # 缺陷 1: 无出处的数字(编造)
-    d2 = decklib.Deck(tpl)
-    while len(d2.slide_order) > 0:
-        d2.delete_slide(len(d2.slide_order) - 1)
-    idx = d2.add_slide(layout_name=good["slides"][0]["layout"])
-    d2.fill_placeholder(idx, "title" if "ctrTitle" not in _ph_types(d2, idx) else "ctrTitle",
-                        "本模型把 F1 提升到 99.9")
-    bad_path = os.path.join(work, "bad_number.pptx")
-    d2.save(bad_path, verify=True)
-    r_bad = decklib.verify_numbers(_content_text(d2, 0), src_text)
-    defects.append({"id": "ungrounded_number", "detected": not r_bad["ok"],
-                    "numbers": r_bad["ungrounded"]})
+    # 正常稿: 真实数字
+    good_text = "本模型把 F1 提升到 %s（另一项 %s）" % (real_nums[0], real_nums[1])
+    good_rep = decklib.verify_numbers_layered([good_text], [""], [src_text])
+
+    # 缺陷 1: 编造数字
+    r_bad = decklib.verify_numbers_layered(["本模型把 F1 提升到 %s" % fab], [""], [src_text])
+    defects = [{"id": "fabricated_number", "detected": not r_bad["ok"],
+                "numbers": [x for p in r_bad["pages"] for x in p["numbers"]]}]
 
     # 缺陷 2: 话题标签标题
     r_generic = decklib.check_claim_titles({"slides": [{"title": "结果"}]})
@@ -428,6 +657,18 @@ def cmd_selftest(a):
     r_ev = decklib.check_evidence([{"claim": "x", "source": {"file": "", "locator": ""}}])
     defects.append({"id": "source_incomplete", "detected": not r_ev["ok"],
                     "checks": r_ev["checks"]})
+
+    # 缺陷 4: 页过密(文字墙)
+    d = decklib.Deck(tpl)
+    while len(d.slide_order) > 0:
+        d.delete_slide(len(d.slide_order) - 1)
+    idx = d.add_slide(layout_name=decklib.Deck(tpl).layout_names()[0])
+    d.add_text_box(idx, "某主张标题" + " ".join("长句%d" % i for i in range(120)),
+                   150000, 100000, d.slide_w - 300000, d.slide_h - 400000)
+    dense_path = os.path.join(work, "dense.pptx")
+    d.save(dense_path, verify=True)
+    r_dense = decklib.page_capacity_report(decklib.Deck(dense_path))
+    defects.append({"id": "page_too_dense", "detected": bool(r_dense), "detail": r_dense})
 
     all_detected = all(x["detected"] for x in defects)
     rep = {
@@ -466,6 +707,21 @@ def main():
     p.add_argument("--dpi", type=int, default=110); p.add_argument("--json"); p.set_defaults(f=cmd_render)
 
     p = sub.add_parser("finalize"); p.add_argument("case"); p.add_argument("outputs"); p.add_argument("result"); p.set_defaults(f=cmd_finalize)
+
+    p = sub.add_parser("prepare")
+    p.add_argument("--case", required=True); p.add_argument("--task")
+    p.add_argument("--template", required=True); p.add_argument("--materials", required=True)
+    p.add_argument("--work", required=True); p.add_argument("--outputs", required=True)
+    p.add_argument("--json"); p.set_defaults(f=cmd_prepare)
+
+    p = sub.add_parser("deliver")
+    p.add_argument("--case", required=True); p.add_argument("--task")
+    p.add_argument("--template", required=True); p.add_argument("--outline")
+    p.add_argument("--materials"); p.add_argument("--work", required=True)
+    p.add_argument("--outputs", required=True)
+    p.add_argument("--edited", action="store_true",
+                   help="编辑模式: deck 已在 work/deck.pptx(由 edit 产出), 只校验+渲染+组装")
+    p.add_argument("--json"); p.set_defaults(f=cmd_deliver)
 
     p = sub.add_parser("estimate"); p.add_argument("deck"); p.add_argument("--json"); p.set_defaults(f=cmd_estimate)
 

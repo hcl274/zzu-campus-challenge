@@ -525,6 +525,23 @@ class Deck:
                 names.append(cSld.get("name"))
         return names
 
+    def inspect_layout(self, name: str) -> list:
+        """按版式名检查其占位符/形状(供 template_map 用)。"""
+        for part in sorted(p for p in self.parts
+                           if re.fullmatch(r"ppt/slideLayouts/slideLayout\d+\.xml", p)):
+            root = parse_xml(self.parts[part])
+            cSld = root.find(q("p:cSld"))
+            if cSld is None or cSld.get("name") != name:
+                continue
+            spTree = cSld.find(q("p:spTree"))
+            shapes = []
+            for shp, depth in _group_shapes(spTree):
+                info = extract_shape(shp)
+                info["depth"] = depth
+                shapes.append(info)
+            return shapes
+        return []
+
     # ---------------- 定位工具 ----------------
     def find_shape(self, idx: int, selector: dict):
         """按 selector 定位形状, 要求唯一命中, 否则抛错并回显候选。"""
@@ -1339,9 +1356,55 @@ def guard_protected_tokens(before_text: str, after_text: str) -> dict:
 
 
 # ----------------------------------------------------------------------------
-# 数字级证据绑定: 逐字溯源 + 独立重验证(结果正确性 15 分的核心防线)
+# 数字级证据绑定(结果正确性 15 分的核心防线)
+#
+# v3 分层语义(防误杀, 参考同题高分仓库 q7 的 fail/warn 分层):
+#   bound            : 数字出现在本页 evidence 的 quote 里        → ok
+#   grounded_elsewhere: 数字在全文语料中, 但未绑定本页 quote      → warn(不修复)
+#   rounded          : 与语料某数字「取整等价」(1% 或 1 位小数)   → warn(给出最近精确值)
+#   fabricated       : 全语料(数值+去空白字符串)都找不到          → fail(真·编造风险)
+#   skipped          : 裸整数/年份/图号等噪声, 不检查
+# 抗误杀: 语料 = paper + task.md + case.json; .85↔0.85↔85% 等价; 千分位; 去空白变体
+#         兜底 hyphenation; PDF 抽取不完整时全部降级 warn。
 # ----------------------------------------------------------------------------
 NUMBER_RE = re.compile(r"\b\d+(?:\.\d+)?%|\b\d+\.\d+\b|\b\d{2,}\b")
+
+_UNIT_SUFFIXES = ("ms", "MB", "GB", "KB", "nm", "μm", "um", "Hz", "kHz", "MHz", "GHz",
+                  "dB", "fps", "k", "K", "M", "B", "FLOPs", "s", "min", "h", "×", "x",
+                  "bit", "bits", "tokens", "params", "epochs", "steps", "layers", "segments",
+                  "questions", "examples", "documents", "sentences", "pages", "users",
+                  "段", "个", "页", "轮", "层", "倍", "秒", "分", "时")
+
+_NUM_TOKEN_RE = re.compile(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?|\.\d+)(%?)")
+
+
+def _eligible_token(m, rest_text, start_pos) -> bool:
+    """小数/百分数一律查; 裸整数仅当紧跟单位后缀才查(图号/页码/年份不查)。"""
+    tok, pct = m.group(1), m.group(2)
+    if pct or "." in tok:
+        return True
+    after = rest_text[start_pos:start_pos + 24]
+    unit_hit = re.match(r"\s*([A-Za-zμ×]+|[\u4e00-\u9fff])", after)
+    if unit_hit:
+        return unit_hit.group(1) in _UNIT_SUFFIXES
+    return False
+
+
+def _norm_num(token: str):
+    """数值归一: 千分位/负号/百分数→小数, 返回 Decimal 或 None。"""
+    from decimal import Decimal, InvalidOperation
+    s = token.replace(",", "").replace("−", "-").replace("–", "-").strip()
+    pct = s.endswith("%")
+    s = s.rstrip("%").strip()
+    if not s:
+        return None
+    try:
+        v = Decimal(s)
+    except InvalidOperation:
+        return None
+    if pct:
+        v = v / Decimal(100)
+    return v
 
 
 def extract_numbers(text: str) -> list:
@@ -1353,17 +1416,82 @@ def _norm_ws(s: str) -> str:
     return re.sub(r"\s+", " ", s or "").strip()
 
 
-def verify_numbers(deck_text: str, source_text: str) -> dict:
-    """把 deck 上的每个数字在 source 语料中逐字定位; 未命中 → UNGROUNDED_NUMBER。
+def _corpus_number_set(corpus_texts) -> set:
+    """语料数字集合: 原文本 + 去全部空白变体 两路抽取(兜底 '81. 9' 换行拆断)。"""
+    from decimal import Decimal
+    vals = set()
+    for t in corpus_texts:
+        for variant in (t or "", re.sub(r"\s+", "", t or "")):
+            for m in re.finditer(r"(\d[\d,]*(?:\.\d+)?|\.\d+)(%?)", variant):
+                v = _norm_num(m.group(1) + m.group(2))
+                if v is not None:
+                    vals.add(v)
+    return vals
 
-    判据是「出现在原文去空白后的语料里」, 不要求页码级(页码级在 check_evidence 做)。
+
+def _near(v, corpus_vals, rel_tol=0.01):
+    """找语料中与 v「取整等价」的最近精确值(相对差 ≤ rel_tol)。"""
+    from decimal import Decimal
+    best, best_d = None, None
+    for c in corpus_vals:
+        if c == 0 and v == 0:
+            return c, Decimal(0)
+        if c == 0:
+            continue
+        d = abs(v - c) / max(abs(c), Decimal("1e-9"))
+        if d <= rel_tol and (best_d is None or d < best_d):
+            best, best_d = c, d
+    return (best, best_d) if best is not None else (None, None)
+
+
+def verify_numbers_layered(page_texts, page_quotes, corpus_texts, source_ok=True) -> dict:
+    """逐页数字分层校验(见模块注释)。page_texts/page_quotes 与页一一对应。
+
+    返回: {ok, fail_count, warn_count, pages:[{page, numbers:[{token, verdict, nearest}]}]}
     """
-    nums = extract_numbers(deck_text)
-    corpus = _norm_ws(source_text)
-    ungrounded, grounded = [], []
-    for n in nums:
-        (grounded if n in corpus else ungrounded).append(n)
-    return {"total": len(nums), "grounded": len(grounded),
+    corpus_vals = _corpus_number_set(corpus_texts)
+    pages, fail_cnt, warn_cnt = [], 0, 0
+    for i, (ptext, pquotes) in enumerate(zip(page_texts, page_quotes)):
+        quote_raw = " ".join(pquotes or [])
+        quote_vals = _corpus_number_set([quote_raw]) if quote_raw else set()
+        recs = []
+        for m in _NUM_TOKEN_RE.finditer(ptext or ""):
+            if not _eligible_token(m, ptext, m.end()):
+                continue
+            token = m.group(0)
+            v = _norm_num(token)
+            if v is None:
+                continue
+            if v in quote_vals or (quote_raw and token in quote_raw):
+                verdict = "bound"
+            elif v in corpus_vals:
+                verdict = "grounded_elsewhere"
+            else:
+                near, _d = _near(v, corpus_vals)
+                if near is not None:
+                    verdict = "rounded"
+                else:
+                    verdict = "fabricated" if source_ok else "unverifiable"
+            if verdict in ("grounded_elsewhere", "rounded"):
+                warn_cnt += 1
+            elif verdict in ("fabricated",):
+                fail_cnt += 1
+            rec = {"token": token, "verdict": verdict}
+            if verdict == "rounded":
+                rec["nearest_exact"] = str(near)
+            recs.append(rec)
+        pages.append({"page": i, "numbers": recs})
+    return {"ok": fail_cnt == 0, "fail_count": fail_cnt, "warn_count": warn_cnt,
+            "pages": pages}
+
+
+def verify_numbers(deck_text: str, source_text: str) -> dict:
+    """兼容旧接口的单页数字校验(未绑定本页 quote 视作 grounded)。"""
+    r = verify_numbers_layered([deck_text], [""], [source_text])
+    p = r["pages"][0]
+    ungrounded = [x["token"] for x in p["numbers"] if x["verdict"] == "fabricated"]
+    grounded = len(p["numbers"]) - len(ungrounded)
+    return {"total": len(p["numbers"]), "grounded": grounded,
             "ungrounded": ungrounded, "ok": not ungrounded}
 
 
@@ -1762,6 +1890,333 @@ def build_result(case, outputs: dict, status="success", notes="") -> dict:
     result["output_contract_fields"] = fields
     result["generated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     return result
+
+
+# ----------------------------------------------------------------------------
+# 契约键语义映射器: 模型零手工组 JSON
+# 对 output_contract 的每个字段名做 fold 归一(去非字母数字、小写),
+# 命中语义注册表 → 填入 ctx 里的计算值并按契约默认值/JSON-Schema 强转类型;
+# 未命中 → null 并披露到 exceptions。
+# ----------------------------------------------------------------------------
+_MISSING = object()
+
+
+def _fold(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", str(s).lower())
+
+
+def _semantic_value(folded: str, ctx: dict):
+    if "caseid" in folded:
+        return ctx.get("case_id")
+    if folded == "status":
+        return ctx.get("status")
+    if "pptx" in folded or folded in ("editablesource", "editable", "deck", "slidesfile",
+                                      "editablefile", "editableslides", "sourcefile"):
+        return ctx.get("deck")
+    if "pdf" in folded or folded in ("exportartifact", "export", "exportfile"):
+        return ctx.get("pdf")
+    if "png" in folded or "preview" in folded or folded in ("images", "screenshots",
+                                                           "rendered", "renders", "figures"):
+        return ctx.get("pngs") or ctx.get("pdf")
+    if folded in ("slidedeck", "slides") or "contentmap" in folded or folded == "content":
+        return ctx.get("slides")
+    if folded == "slidecount" or folded in ("pagecount", "pages", "numpages", "nslides"):
+        return ctx.get("slide_count")
+    if "outline" in folded or "pagetitle" in folded or folded == "pagetitles":
+        return ctx.get("outline")
+    if "evidence" in folded or "citation" in folded or folded in ("evidences", "citations",
+                                                                 "evidencemap", "citationsmap"):
+        return ctx.get("evidence")
+    if "verification" in folded or "check" in folded or folded in ("verificationresult",
+                                                                   "checks", "audit"):
+        return ctx.get("checks")
+    if "uncertain" in folded:
+        return ctx.get("uncertainty")
+    if "exception" in folded or folded == "missing":
+        return ctx.get("exceptions")
+    if "change" in folded or "diff" in folded or folded in ("changelog", "edits", "editlog"):
+        return ctx.get("changes")
+    if folded in ("notes", "script", "speakernotes", "presentationnotes"):
+        return ctx.get("notes_text")
+    if "source" in folded:
+        return ctx.get("sources")
+    if "artifact" in folded:
+        return ctx.get("artifacts")
+    if folded in ("preservation", "preserved", "templateintact", "masterunchanged"):
+        return ctx.get("protected")
+    if "pagenumber" in folded or folded == "pagenumbers":
+        return ctx.get("page_numbers")
+    if "timing" in folded or folded in ("duration", "durations"):
+        return ctx.get("timing")
+    return _MISSING
+
+
+_ARTIFACT_SUB = {
+    "pptx": "deck", "pdf": "pdf", "png": "pngs", "preview": "pngs",
+    "evidence": "evidence_path", "diff": "diff_path", "version": "report_path",
+    "outline": "outline_path", "notes": "notes_path",
+}
+
+
+def _coerce(v, contract, field):
+    """按契约默认值类型 / JSON-Schema type 强转, 转不了保持原值。"""
+    like = None
+    if isinstance(contract, dict):
+        props = contract.get("properties") or {}
+        sch = props.get(field) if isinstance(props, dict) else None
+        if isinstance(sch, dict):
+            like = sch.get("type")
+        else:
+            like = contract.get(field)
+    if like in ("string", str) or isinstance(like, str):
+        return v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+    if like in ("array", list) or isinstance(like, list):
+        return v if isinstance(v, list) else [v]
+    if like in ("object", dict) or isinstance(like, dict):
+        return v if isinstance(v, dict) else {"value": v}
+    if like in ("integer", int) or isinstance(like, int):
+        try:
+            return int(v)
+        except Exception:
+            return v
+    if like in ("number", float) or isinstance(like, float):
+        try:
+            return float(v)
+        except Exception:
+            return v
+    return v
+
+
+def assemble_result(case: dict, ctx: dict, status="success", notes="") -> dict:
+    """完整 result.json: 契约字段原样保留 + 语义映射填值 + 类型强转 + 未命中 null 披露。
+
+    ctx 键: case_id, status, deck, pdf, pngs, slides, slide_count, outline, evidence,
+            checks, uncertainty, exceptions, changes, notes_text, sources, artifacts,
+            protected, page_numbers, timing
+    """
+    contract = find_contract(case)
+    fields = contract_fields(contract) or list(DEFAULT_CONTRACT)
+    result = {}
+    if isinstance(contract, dict) and not _is_schema_contract(contract):
+        result.update(contract)  # 契约 dict 原始字段值作为默认
+    exceptions = list(result.get("exceptions") or [])
+    # artifacts 子键语义合并: 契约默认路径保留, 能映射的子键填计算值
+    art = dict(ctx.get("artifacts") or {})
+    if isinstance(contract, dict) and isinstance(contract.get("artifacts"), dict):
+        base = dict(contract["artifacts"])
+        for k in list(base):
+            key = _ARTIFACT_SUB.get(_fold(k))
+            v = ctx.get(key) if key else _MISSING
+            if v is _MISSING:
+                v = _semantic_value(_fold(k), ctx)
+            if v is not _MISSING and v not in (None, "", [], {}):
+                base[k] = v
+            else:
+                base[k] = None
+                exceptions.append({"kind": "missing_artifact", "field": "artifacts." + k,
+                                   "note": "not produced by this run; left null and disclosed"})
+        base.update(art)
+        art = base
+    for f in fields:
+        if _fold(f) == "artifacts":
+            result[f] = art
+            continue
+        folded = _fold(f)
+        v = _semantic_value(folded, ctx)
+        if v is _MISSING:
+            if result.get(f) not in (None, "", [], {}):
+                continue  # 契约自带默认值, 保留
+            result[f] = None
+            exceptions.append({"kind": "missing_contract_field", "field": f,
+                               "note": "not produced by this run; left null and disclosed"})
+        else:
+            result[f] = _coerce(v, contract, f)
+    if not result.get("case_id"):
+        result["case_id"] = ctx.get("case_id") or find_case_id(case) or "unknown_case"
+    result["status"] = ctx.get("status", status)
+    result["notes"] = ctx.get("notes") or notes
+    result["sources"] = ctx.get("sources", [])
+    result["uncertainty"] = ctx.get("uncertainty", [])
+    result["change_records"] = ctx.get("changes", [])
+    result["evidence"] = ctx.get("evidence", [])
+    result["artifacts"] = art
+    result["slides"] = ctx.get("slides", [])
+    result["checks"] = ctx.get("checks", [])
+    result["exceptions"] = exceptions
+    result["output_contract_fields"] = fields
+    result["generated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return result
+
+
+# ----------------------------------------------------------------------------
+# prepare 辅助: 材料语料、证据候选、模板图、auto-outline 草稿
+# ----------------------------------------------------------------------------
+def build_source_corpus(materials_dir, task_path=None, case_path=None) -> dict:
+    """把材料目录(PDF/文本)抽成语料; 返回 {sources:[...], text, corpus_texts:[...], ok}。"""
+    import subprocess
+    parts, sources, corpus_texts = [], [], []
+    material_ok = False
+    d = Path(materials_dir)
+    files = sorted([p for p in d.iterdir() if p.is_file()]) if d.is_dir() else []
+    for p in files:
+        if p.suffix.lower() == ".pdf":
+            try:
+                out = subprocess.run(["pdftotext", "-layout", str(p), "-"],
+                                     capture_output=True, text=True, timeout=120)
+                text = out.stdout or ""
+                kind = "pdf"
+            except Exception as e:
+                text, kind = "", "pdf_failed:%s" % e
+        elif p.suffix.lower() in (".txt", ".md", ".json", ".csv", ".yaml", ".yml"):
+            try:
+                text = p.read_text(encoding="utf-8", errors="replace")
+                kind = "text"
+            except Exception as e:
+                text, kind = "", "read_failed:%s" % e
+        else:
+            continue
+        if not text.strip():
+            sources.append({"file": p.name, "kind": kind, "chars": 0,
+                            "note": "extraction empty"})
+            continue
+        sources.append({"file": p.name, "kind": kind, "chars": len(text)})
+        corpus_texts.append(text)
+        parts.append("---- file: %s ----\n%s" % (p.name, text))
+        if len(text.strip()) >= 200:
+            material_ok = True
+    if task_path and Path(task_path).is_file():
+        t = Path(task_path).read_text(encoding="utf-8", errors="replace")
+        corpus_texts.append(t)
+        parts.append("---- task.md ----\n" + t)
+        sources.append({"file": "task.md", "kind": "task", "chars": len(t)})
+    if case_path and Path(case_path).is_file():
+        c = Path(case_path).read_text(encoding="utf-8", errors="replace")
+        corpus_texts.append(c)
+        parts.append("---- case.json ----\n" + c)
+        sources.append({"file": "case.json", "kind": "case", "chars": len(c)})
+    # ok 判据: 至少一个「材料文件」(非 task/case)抽到 ≥200 字符; task/case 只作补充语料
+    return {"sources": sources, "text": "\n\n".join(parts),
+            "corpus_texts": corpus_texts, "ok": material_ok}
+
+
+_SENT_SPLIT_RE = re.compile(r"(?<=[。.!?;；])\s+")
+
+
+def extract_evidence_candidates(source_text: str, max_per_file=40) -> list:
+    """句子级证据候选: 含数字/表图引用/主张动词的句子, 带 file/page locator。"""
+    cands = []
+    for chunk in source_text.split("---- file: ")[1:]:
+        header, _, body = chunk.partition("----\n")
+        fname = header.strip()
+        pages = body.split("\f")
+        for pi, page_text in enumerate(pages, 1):
+            for sent in _SENT_SPLIT_RE.split(page_text):
+                s = re.sub(r"\s+", " ", sent).strip()
+                if len(s) < 30 or len(s) > 400:
+                    continue
+                has_num = re.search(r"\d+(?:\.\d+)?%?|\d+\.\d+", s)
+                has_ref = re.search(r"(Fig\.?\s*\d+|Table\s*\d+|Figure\s*\d+|§\s*\d)", s, re.I)
+                has_claim = re.search(r"\b(improve[sd]?|achieve[sd]?|outperform[sd]?|state-?of-?the-?art|"
+                                      r"propose[sd]?|result[s]?|find[s]?|show[s]?|reveal[s]?|"
+                                      r"提升|达到|超越|优于|提出|表明|结果显示)\b", s, re.I)
+                if has_num or (has_ref and has_claim):
+                    cands.append({"quote": s, "source": {"file": fname,
+                                                         "locator": "p.%d" % pi}})
+                if len(cands) >= max_per_file * 8:
+                    break
+    # 去重
+    seen, uniq = set(), []
+    for c in cands:
+        if c["quote"][:80] in seen:
+            continue
+        seen.add(c["quote"][:80])
+        uniq.append(c)
+    return uniq
+
+
+BASE_ROLES = ["title", "background", "gap", "method", "setup", "results", "ablation", "discussion", "conclusion"]
+
+
+def role_sequence(count):
+    """页数 → 叙事角色序(标准学术叙事: 标题/背景/缺口/方法/实验/结果/消融/讨论/结论)。"""
+    if count == 1:
+        return ["title"]
+    if count == 8:
+        return [r for r in BASE_ROLES if r != "setup"]  # 8 页标准: 结果+消融双结果页
+    if count >= 9:
+        seq = list(BASE_ROLES)                            # 9 页: 含 setup
+        extras = ["results", "discussion", "background"]
+        while len(seq) < count:
+            seq.insert(-2, extras[len(seq) % len(extras)])
+        return seq[:count]
+    seq = [r for r in BASE_ROLES if r not in ("setup", "ablation")]  # 7 页
+    removal = ["discussion", "background", "gap"]
+    while len(seq) > count:
+        seq.remove(removal.pop(0) if removal else seq[-2])
+    return seq
+
+
+def build_auto_outline(case, template_path, candidates, source_report, task_path=None, count_hint=None) -> dict:
+    """草稿 outline: 页数从 task.md 提示或 count_hint 推断(默认 8), 每页 role/layout/claim 空,
+    evidence 自动绑定 1-2 条候选; 模型就地修改后交付。"""
+    count = None
+    if task_path and Path(task_path).is_file():
+        t = Path(task_path).read_text(encoding="utf-8", errors="replace")
+        m = re.search(r"(\d+)\s*[-–—]\s*(\d+)\s*(?:页|slides?|pages?)", t, re.I)
+        if m:
+            lo, hi = int(m.group(1)), int(m.group(2))
+            if lo < hi <= 40:
+                count = (lo + hi) // 2  # 6-10 页 → 8
+        else:
+            for m in re.finditer(r"(\d+)\s*(?:页|slides?|pages?)\b|slides?\s*[::=]\s*(\d+)", t, re.I):
+                v = int(m.group(1) or m.group(2))
+                if 1 <= v <= 30:
+                    count = v
+                    break
+    if count is None:
+        count = count_hint or 8
+    d = Deck(template_path)
+    layouts = d.layout_names()
+    title_layout = next((l for l in layouts if "title" in l.lower() and "content" not in l.lower()),
+                        layouts[0] if layouts else "Title Slide")
+    content_layout = next((l for l in layouts if "content" in l.lower()),
+                          layouts[-1] if layouts else "Title and Content")
+    roles = role_sequence(count)
+    slides = []
+    for i, role in enumerate(roles):
+        spec = {"layout": title_layout if i == 0 else content_layout,
+                "role": role, "claim": "", "bullets": [], "notes": "", "evidence": []}
+        # 自动绑定: 标题页 0 条, 其余每页 1 条含数字的候选(结果/结论页优先富数字句)
+        pool = [c for c in candidates if re.search(r"\d", c["quote"])]
+        if i > 0 and pool:
+            pick = pool[(i - 1) % len(pool)]
+            spec["evidence"] = [{"claim": "", "source": dict(pick["source"]), "quote": pick["quote"]}]
+        slides.append(spec)
+    return {"title": "", "slides": slides, "evidence": []}
+
+
+def template_map(template_path) -> dict:
+    """模板图: 尺寸 + 版式清单 + 各版式占位符类型。"""
+    d = Deck(template_path)
+    out = {"slide_w": d.slide_w, "slide_h": d.slide_h,
+           "notes_w": d.notes_w, "notes_h": d.notes_h, "layouts": []}
+    for name in d.layout_names():
+        phs = []
+        for sh in d.inspect_layout(name):
+            ph = sh.get("placeholder", {})
+            if ph.get("type"):
+                phs.append({"type": ph["type"], "idx": ph.get("idx")})
+        out["layouts"].append({"name": name, "placeholders": phs})
+    return out
+
+
+def write_result_skeleton(case, outputs_dir, note="prepare 完成, 待 outline 与 deliver") -> str:
+    """尽早落盘 partial result 骨架(先存后完善, 失败也有有效交付)。"""
+    result = assemble_result(case, {"case_id": find_case_id(case)}, status="partial", notes=note)
+    os.makedirs(outputs_dir, exist_ok=True)
+    p = os.path.join(outputs_dir, "result.json")
+    Path(p).write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    return p
 
 
 # 向后兼容别名

@@ -1,9 +1,31 @@
 # 调试手册（runbook）：分阶段排查
 
-## 0. 总原则（命令均在仓库根 `ppt-6ad93034/` 下执行）
+## 0. 工作流与总原则（命令均在仓库根 `ppt-6ad93034/` 下执行）
 
-- 每个命令结束看 `[exit code: N]`；`verify`/`selftest` 非 0 必须处置；报告用 `--json` 落盘后 `read` 文件核对，不要只看 stdout 尾部。
+标准路径是**三步一条龙**：
+
+```bash
+# 第 1 步 · prepare：材料语料 + 证据候选 + 模板图 + auto-outline 草稿 + result.json 骨架
+python3 scripts/deck.py prepare --case /input/case.json --task /input/task.md \
+    --template TEMPLATE.pptx --materials MATERIALS_DIR --work work/ --outputs output/ --json work/prepare.json
+
+# 第 2 步 · 写 outline：读 work/auto-outline.json，就地逐页填 claim/bullets/notes/evidence，
+#          写回 work/outline.json（页数与页序沿用草稿；需要时 grep -n 核对 work/source.txt）
+
+# 第 3 步 · deliver：build + 分层校验 + 渲染 + result.json 组装 一条龙
+python3 scripts/deck.py deliver --case /input/case.json --task /input/task.md \
+    --template TEMPLATE.pptx --outline work/outline.json --work work/ --outputs output/ --json work/deliver.json
+```
+
+总原则：
+
+- 每个命令结束看 `[exit code: N]`；`verify`/`selftest` 非 0 必须处置；报告用 `--json` 落盘后 `read`
+  文件核对，不要只看 stdout 尾部。
 - 幂等：改 outline/plan 后从**原始输入**重跑，不要对上次输出再编辑（避免累积插页）。
+- **预算熔断（硬规则）**：已用 **≥40 次请求** 或 **≥700 秒** → 立即对当前 outline 跑 `deliver` 并结束；
+  partial 是有效交付。result.json 骨架在 prepare 已落盘，任何一步失败都保留骨架、在 notes 里说明失败点，
+  不要重头再来。
+- 修复循环只允许一次：deliver 的 structural_fail 修一轮即可，修不好就带 partial + uncertainty 交付。
 
 ## 1. 环境检查
 
@@ -14,7 +36,7 @@ fc-list :lang=zh
 ```
 
 - `soffice`/`libreoffice` 缺失 → `render` 返回 `{"error":"no_office_renderer"}`。处置：安装 LibreOffice；
-  或按 `SKILL.md` §7 诚实降级（render.json `renderer: missing`，result `status: partial`，写明未做真实渲染）。
+  或按 `SKILL.md` 失败处理表诚实降级（uncertainty 记 `render_failed`，result status `partial`，写明未做真实渲染）。
 - `pdftoppm`/`pdftotext`/`pdfinfo` 缺失 → `render.json` 的 `pages` 为 null、`pngs` 为空、无 `text_bbox`。处置：安装 poppler-utils。
 - `fc-list :lang=zh` 无中文字体 → 字体替换是渲染器行为。处置：安装 CJK 字体，并在 notes/uncertainty 记录（见 `references/failure-modes.md`）。
 - 本沙箱实测上述 6 个工具均存在，故 `selftest.py` 的 render 阶段为绿。
@@ -36,6 +58,7 @@ python3 scripts/deck.py build TEMPLATE outline.json out.pptx --work work/
 
 `build_report.json` 字段：`status/mode/warnings/changes/evidence/estimate_overflow/page_capacity/claim_titles`
 + `save()` 的 `saved/slide_count/protected_unchanged/slide_order_ok`；收尾前逐字段过一遍。
+（deliver 内建 build，`build_report.json` 照常落盘到 `--work`。）
 
 ## 3. edit 常见失败与处置
 
@@ -53,26 +76,34 @@ python3 scripts/deck.py edit START.pptx plan.json out.pptx --work work/
 | `edit_report.json.diff` 有非目标页变化 | 定位过宽（text 子串命中多处） | 收紧 selector，重跑后看 `diff.per_slide` |
 | `replace_text_global` 只作用于幻灯片 `a:t` | 图表/表格/备注数据不被全局替换 | 用 `add_chart`/`add_table`/`set_notes` 针对性改 |
 
-## 4. verify 各检查项含义与清零
+## 4. verify 各检查项含义与清零（分层：fail 阻断，warn 不阻断）
 
 ```bash
-python3 scripts/deck.py verify out.pptx --source paper.txt --outline outline.json \
-    --evidence evidence.json --baseline START.pptx --json verify.json
+python3 scripts/deck.py verify out.pptx --source work/source.txt --outline outline.json \
+    --baseline TEMPLATE.pptx --json verify.json
 ```
 
-`--source/--outline/--evidence/--baseline` 均可选，不传则跳过对应检查；`estimated_overflow` 与
-`page_too_dense` 恒运行。
+`--source/--outline/--baseline` 均可选，不传则跳过对应检查；`estimated_overflow` 与 `page_too_dense`
+恒运行。`--source` 文本 <200 字符按 `corpus_ok=false` 处理：数字类全部降级为 warn。
+（`--evidence` 参数 v3 保留但未接线；证据完整性走 outline 顶层 `evidence`。）
 
-| 检查 id | 含义 | 清零方法 |
-|---|---|---|
-| `ungrounded_number` | 页上某数字 token 不在 source 去空白语料中（`decklib.verify_numbers`） | 数字改为原文逐字；无出处改写 `not reported` 或删除；source 用 `pdftotext -layout` 产物 |
-| `title_missing` / `generic_title` / `title_too_short` | 某页无标题 / 标题是标签（见 `decklib.GENERIC_TITLES`）/ 标题<8 字符 | 每页 `claim` 写一句可证伪结论 |
-| `evidence_is_list` / `claim_missing` / `sources_missing` / `source_incomplete` | `--evidence` 文件不是 list / 缺 claim / 缺 sources / source 缺 file 或 locator | evidence.json 每条补 `claim` + `source.file` + `source.locator` |
-| `estimated_overflow` | `estimate_overflow_report` 非空（kind `estimated_text_overflow`，带 `suggest_pt`） | 缩短文案/加框高/调字号，但**不低过 14pt**（`MIN_READABLE_BODY_PT`） |
-| `page_too_dense` | 单页可见文字 > 420 字符（`MAX_PAGE_CHARS`，排除 evidence-footer/figure-placeholder） | 拆页或删次要要点 |
-| `protected_changed` | 仅 `--baseline` 下：母版/版式/主题/notesMaster/handoutMaster 部件指纹与基线不一致 | 正常流程不应出现；确认 baseline 是同一模板且未手工改 XML |
+| 检查 id | severity | 含义 | 清零方法 |
+|---|---|---|---|
+| `fabricated_number` | **fail** | 页上小数/百分数/带单位整数在全语料（paper+task.md+case.json）都找不到（`verify_numbers_layered`） | grep `work/source.txt` 核对；确无出处→改回原文精确措辞或删除该项，**不动其它正确数字** |
+| `rounded_number` | warn | 与语料数字「取整等价」（相对差 ≤1%，报 `nearest_exact`） | 建议换回精确值；不改也能收尾 |
+| `number_not_bound` | warn | 数字在语料中但未绑定本页 evidence quote | 有把握就给该页 evidence 补一句 quote；不要求修复 |
+| `number_unverifiable` | warn | 语料抽取不完整（`corpus_ok=false`），无法核对 | 不修复；result 的 uncertainty 说明 |
+| `title_missing` | **fail** | 某页无 claim/title | 每页 `claim` 写一句可证伪结论 |
+| `generic_title` / `title_too_short` | warn | 标题是话题标签（`decklib.GENERIC_TITLES`）/ 标题 <8 字符 | 改为页级主张句 |
+| `claim_missing` / `sources_missing` / `source_incomplete` | warn | outline 顶层 evidence 条目缺 claim / 缺 sources / source 缺 file 或 locator | evidence 每条补 `claim` + `source.file` + `source.locator` |
+| `estimated_overflow` | **fail** | `estimate_overflow_report` 非空（kind `estimated_text_overflow`，带 `suggest_pt`） | 缩短文案/加框高/调字号，但**不低过 14pt**（`MIN_READABLE_BODY_PT`） |
+| `page_too_dense` | **fail** | 单页可见文字 > 420 字符（`MAX_PAGE_CHARS`，排除 evidence-footer/figure-placeholder） | 拆页或删次要要点 |
+| `protected_changed` | **fail** | 仅 `--baseline` 下：母版/版式/主题/notesMaster/handoutMaster 部件指纹与基线不一致 | 正常流程不应出现；确认 baseline 是同一模板且未手工改 XML |
+| `evidence_footer_missing` / `evidence_footer_no_locator` | warn | 证据页脚缺失 / 在场但无 locator | 给该页 evidence 补 locator；不阻断 |
+| `rendered_overflow` | **fail** | 仅 deliver 渲染后：PDF bbox 越界（`overflow_right`/`overflow_bottom`，容差 6pt） | 缩文案/调几何后重跑 deliver |
 
-任一检查 fail → `{"status":"fail","checks":[...]}` 且 exit 1。清零后重跑至 exit 0；无法清零则如实降
+fail 级任一未清零 → `{"status":"fail"}` 且 exit 1（deliver 的 `deliver_report.json` 里见
+`structural_fail` 列表，**只修对应页、重跑最多一次**）。warn 级不改也能收尾；无法清零则如实降
 `status: partial` 并写 uncertainty（见 `references/failure-modes.md`）。
 
 ## 5. render 失败降级
@@ -89,23 +120,30 @@ python3 scripts/deck.py estimate out.pptx --json est.json   # 无渲染预检(CJ
 | PDF 未生成 | `error:"pdf_missing"` | 检查 outdir 与 deck 是否可打开 |
 | 渲染成功但越界 | `render.json.overflow` 非空（`overflow_right`/`overflow_bottom`，容差 6pt） | 缩文案/调几何；与 `estimate`（`estimate_overflow_report`）预检交叉验证 |
 
-## 6. finalize 契约问题排查
+deliver 内：渲染错误不重试第三次，`estimate` 版式检查结果照常交付，uncertainty 记
+`render_failed`（`fallback: estimate-only`）；渲染成功则越界检查并入 checks（`rendered_overflow` → fail）。
+
+## 6. 契约问题排查（deliver 已内嵌 assemble_result）
 
 ```bash
-python3 scripts/deck.py finalize case.json outputs.json result.json
+python3 scripts/deck.py finalize case.json outputs.json result.json   # 单独补跑(无语义映射, build_result)
 ```
 
-- `result.json` 保留 `case_id` + `output_contract` 全部字段（`decklib.build_result` 识别 dict / list /
-  JSON-Schema 三形态，见 `find_contract`/`contract_fields`）。
-- `exceptions[].kind=="missing_contract_field"`：某契约字段未产出被补 null 并披露 → 检查 outputs.json 是否漏了对应 artifacts 路径。
+- deliver 用 `decklib.assemble_result` 组装 result.json：契约字段原样保留（dict / list / JSON-Schema
+  三形态，`find_contract`/`contract_fields`），字段名 fold 归一后按语义注册表（`_semantic_value`）
+  填入计算值（case_id/status/pptx/pdf/png/slides/outline/evidence/checks/uncertainty/exceptions/
+  changes/notes/sources/artifacts/protected 等），再按契约默认值类型强转（`_coerce`）；未命中的字段补
+  null 并披露。
+- `exceptions[].kind=="missing_contract_field"` / `missing_artifact`：某契约字段/子键未产出被补 null
+  并披露 → 检查对应产物是否存在（render 失败时 pdf/png 会为 null，属正常披露）。
 - `case_id == "unknown_case"`：case.json 无 `case_id/id/caseId`（`find_case_id`）→ 确认输入 case.json。
-- `evidence_validation.checks` 非空：result 的 `evidence` 缺 claim/file/locator → 回 outputs.json 补。
 - 兜底契约字段：`DEFAULT_CONTRACT = [case_id, status, editable_source, export_artifact, content_map, compliance_checks, exceptions]`。
+
 ## 7. selftest / gain_check 复跑
 
 ```bash
 cd ppt-6ad93034
-python3 scripts/selftest.py    # good 链 build→verify→render + deck.py selftest 注入 3 缺陷
+python3 scripts/selftest.py    # good 链 build→verify→render + deck.py selftest 注入 4 缺陷
 python3 scripts/gain_check.py  # skill vs 段落搬运代理的结构指标
 
 # 底层缺陷注入门（单独跑）
@@ -116,4 +154,8 @@ python3 scripts/deck.py selftest --template fixtures/template.pptx \
 python3 scripts/make_fixtures.py --base-talk ../challenge-20870c35/examples/output/talk.pptx --out-dir fixtures
 ```
 
-- 2026-12-13 本地：`selftest.py` exit 0（4 阶段全绿，defect_injection "detected 3/3"）；`gain_check.py` exit 0（skill `slides=8` vs proxy `17`，`slides_over_constraint` 0 vs 17）。详见 `references/measured-gain.md`。复跑前确认脚本用 `tempfile.mkdtemp`（不污染仓库）；干净重跑时删 `work/`、`out.pptx` 临时产物即可。
+- 2026-12-13 本地：`selftest.py` exit 0（4 阶段全绿，defect_injection "detected 4/4"：`fabricated_number` /
+  `generic_title` / `source_incomplete` / `page_too_dense`）；`gain_check.py` exit 0（skill `slides=8` vs
+  proxy `17`，`slides_over_constraint` 0 vs 17；`official_score: null`）。fixture 合格链 verify：
+  `status=pass`，fail 0，warn 32（全部 `number_not_bound`，分层防误杀的实证）。详见 `references/measured-gain.md`。
+  复跑前确认脚本用 `tempfile.mkdtemp`（不污染仓库）；干净重跑时删 `work/`、`out.pptx` 临时产物即可。

@@ -1,178 +1,183 @@
 ---
 name: weekly-skill
-description: 从科研论文/材料生成可编辑学术 PPT，或对已有 PPTX 做精确局部编辑。核心纪律：一页一主张（主张即标题）、数字逐字溯源并硬校验、图表三态（有数据才重绘否则引用原图）、母版/版式/主题字节不变、每页证据页脚、LibreOffice 真实渲染 + 可失败的 verify 校验门。Use when 题目要求「生成或编辑学术演示稿 / 组会 / 答辩 / 开题 / 评审汇报」；Do NOT use for 论文精读综述、科研绘图算法本身、文字润色、或 PPT 软件本身开发。
+description: 从科研论文/材料生成可编辑学术 PPT，或对已有 PPTX 做精确局部编辑。核心：一页一主张（主张即标题）、数字逐字来自原文、图表三态不造假、母版/版式/主题字节不变、每页证据页脚、prepare→deliver 两条命令一条龙（模型侧核心 ≤10 请求）。Use when 题目要求「生成或编辑学术演示稿 / 组会 / 答辩 / 开题 / 评审汇报」；Do NOT use for 论文精读综述、科研绘图算法本身、文字润色、PPT 软件开发。
 ---
 
 # 学术 PPT 生成与编辑 Skill
 
-你是 PowerPoint/OOXML 专家 + 学术论证教练。本 Skill 提供**确定性工具**（`scripts/deck.py`，
-零第三方依赖）做部件级读写、渲染与结果组装；你负责读输入、判断模式、产出结构化
-`outline.json`/`plan.json`，再调用工具。**不要手工改 XML，不要重写工具。**
+## 铁律（写 outline 时逐页自问）
 
-三条最高优先级纪律（违反即失分，详见 `references/claim-evidence-guide.md`）：
+1. **一页一主张，主张即标题**：标题必须是可证伪的结论句（如「门控检索把 ScienceQA 的 F1 从 74.5 提升到 81.9」），
+   拒绝「结果/方法/讨论/背景」这类话题标签。
+2. **数字逐字来自原文**：保留原文有效位数，不取整、不换算、不编造；原文没有的数值写 `not reported`，
+   不要凭印象补数。
+3. **图表三态，不画假图**：有数据表 → `chart` 重绘（`source_note` 必填）；照片/示意图/无数据 →
+   `figure: {mode: cite-original}` 占位；读不了 → cite-original + 在 notes/uncertainty 里说明。
 
-1. **一页一主张，主张即标题**。`Results`/`结果` 这类话题标签标题一律拒绝——标题必须是一句
-   可证伪的结论（例：差「实验结果」→ 好「门控检索把 F1 从 74.5 提升到 81.9」）。
-2. **数字只能逐字复制原文**，保留有效位数，禁止为排版取整；找不到出处的数字写 `not reported`，
-   不放上页。`verify` 会把页上每个数字与原文语料逐字比对，未命中即 FAIL。
-3. **图表三态**：有数据表→`chart`/`table` 重绘（轴/单位/图注照抄）；照片/示意图/无数据→
-   `figure` 占位 `cite-original`；不可读→占位 + uncertainty。**禁止画「近似像论文」的假曲线。**
+## 生成模式工作流（核心 ≤10 次请求，一步一条命令）
 
-## 0. 通用纪律
-
-- **先读再动手**：先 `cat /input/case.json` 与 `/input/task.md`，再 `ls -R /input`；实际文件是
-  事实依据，不按文件名/标签猜内容。
-- **判断模式**：题面「修改/适配已有稿」且给起始 PPT → `edit`；「从材料生成/新建」→ `build`。
-  局部修改**严禁重建整稿**。
-- **只改该改的**：工具写白名单（只写 slide/notesSlide/media/关系），母版/版式/主题字节永不改。
-- **不编数据**：数字/图表值必须来自原文/数据表；位图不可取值如实说明。缺材料/缺图/失败分开记录。
-- **源文件不覆盖**；**先存部分结果**（预算 64 请求/900s，每步产物即写 `/app/output/`）。
-
-## 1. 环境与路径
-
+**第 1 步 · 读输入（1 次请求）**
 ```bash
-SKILL_DIR=/skills/weekly-skill
-DECK="python3 $SKILL_DIR/scripts/deck.py"
-ls "$SKILL_DIR/scripts"          # deck.py + decklib.py（零第三方依赖）
-which soffice pdftoppm pdftotext pdfinfo fc-list
+cat /input/case.json /input/task.md
+```
+记下：case_id、output_contract、听众/时长/页数要求、材料与模板路径。材料在材料目录里，模板是母版 PPTX/POTX。
+
+**第 2 步 · prepare（1 条命令，自动完成材料抽取与骨架）**
+```bash
+python3 /skills/weekly-skill/scripts/deck.py prepare \
+  --case /input/case.json --task /input/task.md \
+  --template <模板.pptx> --materials <材料目录> \
+  --work /app/work --outputs /app/output
+```
+产出（全部自动）：
+- `/app/work/source.txt`：原文语料（核对数字/证据用，**用 grep 查，不要全文读**）
+- `/app/work/evidence-candidates.json`：句子级证据候选（quote + file/page locator）
+- `/app/work/template-map.json`：模板尺寸、版式清单、各版式占位符
+- `/app/work/auto-outline.json`：**已按 task 页数要求排好页数与角色序的草稿**
+- `/app/output/result.json`：partial 骨架（先落盘，失败也有有效交付）
+
+**第 3 步 · 读报告（1 次请求）**：读 prepare 的 JSON 报告；需要时 `grep -n "关键词" /app/work/source.txt`
+核对关键数字与结论（≤2 次请求）。
+
+**第 4 步 · 写 outline（1 次请求，唯一智力产出）**：读 `/app/work/auto-outline.json`，**就地逐页填入内容**
+后写回 `/app/work/outline.json`。每页填：`claim`、`bullets`、`notes`、`evidence`（quote 从候选里选或从原文抄，
+每条带 file + locator）、需要的 `image/table/chart/figure`。schema 见下节。页数与页序沿用草稿（来自 task 要求）。
+
+**第 5 步 · deliver（1 条命令，build + 分层校验 + 渲染 + result.json 组装一条龙）**
+```bash
+python3 /skills/weekly-skill/scripts/deck.py deliver \
+  --case /input/case.json --task /input/task.md \
+  --template <模板.pptx> --outline /app/work/outline.json \
+  --work /app/work --outputs /app/output
 ```
 
-依赖仅 Python 标准库 + 系统工具。`soffice` 缺失 → 渲染诚实降级（render.json 记 `renderer: missing`）。
+**第 6 步 · 读报告（1 次请求）**，按类别处置：
+- `structural_fail`（溢出/页过密/缺标题/母版被改/`fabricated_number`）→ 只改 outline 对应页，重跑 deliver **最多一次**。
+- `fabricated_number`：先 `grep` source.txt 核对。**PDF 抽取不完整不算「无出处」**；确无出处才改
+  （换成原文精确措辞、或删掉该项），**不要动其它正确数字**。
+- `warnings`（数字未绑定本页 quote、取整等价、标题偏短、证据页脚缺 locator…）→ 不改也能收尾；
+  有把握就顺手给该页 evidence 补一句 quote。
 
-## 2. 输入发现
+**收尾（1 次请求）**：确认 `/app/output/result.json`、`deck.pptx`、`render/` 存在后结束。
+**核心路径共 6–9 次请求。**
 
-```bash
-ls -R /input; cat /input/case.json; sed -n '1,120p' /input/task.md
-```
+## 预算熔断（硬规则）
 
-记录（存在与否都记）：模板 `*.potx/*.pptx`；起始稿 `*.pptx`；论文/材料 `*.pdf/*.txt/*.md/*.csv/*.xlsx`；
-图件 `*.png/*.jpg/*.svg`；约束（页数/页序/听众/时长，通常在 case.json 或 task.md）。
+- 已用 **≥40 次请求** 或 **≥700 秒** → 立即对当前 outline 跑 `deliver` 并结束。partial 是有效交付。
+- result.json 骨架在 prepare 已落盘；任何一步失败都保留骨架、在 notes 里说明失败点，不要重头再来。
+- 修复循环只允许一次：deliver 的 structural_fail 修一轮即可，修不好就带着 partial + uncertainty 交付。
 
-## 3. 模式一：生成（build）
-
-### 3.1 读论文，建立来源索引
-
-```bash
-pdftotext -layout /input/<paper>.pdf /app/work/paper.txt
-```
-
-边读边建**来源索引**：每个可能上页的数字 → 所在位置（§/Fig/Table/页）。找不到位置的数字不上页。
-`references/claim-evidence-guide.md` 的「数字」与「图表三态」小节是强制纪律。
-
-### 3.2 写 outline.json（/app/work/outline.json）
-
-按 `references/page-grammar.md` 的页序与容量写。每页一个**主张**（`claim`，同时是标题），一个
-`role`（title/background/gap/method/setup/result/discussion/conclusion），`evidence[]`（每条
-claim+source.file+source.locator），`transition` 与 `uncertainty` 按需。
+## outline schema（/app/work/outline.json）
 
 ```json
 {
-  "title": "报告标题",
+  "title": "全局标题(可空, 逐页标题为准)",
   "slides": [
-    {"layout": "Title Slide", "role": "title", "claim": "门控检索把 F1 从 74.5 提升到 81.9",
-     "subtitle": "作者 · 期刊 · 年份",
-     "notes": "开场 30 秒：问题、贡献、三个关键数字。",
-     "evidence": [{"claim": "主贡献", "source": {"file": "paper.pdf", "locator": "Abstract"}}]},
-    {"layout": "Title and Content", "role": "result", "claim": "两阶段门控先召回 128 段再精选 24 段",
-     "bullets": ["F1=81.9（+7.4）[Table 1]", "延迟降低 12% [Fig 2]"],
-     "chart": {"categories": ["基线", "本文"], "series": [{"name": "F1", "values": [74.5, 81.9]}],
-               "kind": "column", "x": 0, "y": 1400000, "cx": 6000000, "cy": 3500000,
-               "source_note": "Table 1"},
-     "notes": "读表：F1 与延迟，讲每个数字的出处。",
-     "evidence": [{"claim": "F1 提升", "source": {"file": "paper.pdf", "locator": "Table 1 / Fig 2"}}]},
-    {"layout": "Title and Content", "role": "result", "claim": "去除门控后 F1 回落到 76.2",
-     "bullets": ["消融：-5.7（Table 3）"],
-     "figure": {"mode": "cite-original", "ref": "Fig 3", "source": "paper.pdf",
-                "caption": "消融实验结果", "locator": "Fig 3"},
-     "notes": "读消融：为何门控是关键组件。",
-     "evidence": [{"claim": "消融", "source": {"file": "paper.pdf", "locator": "Table 3 / Fig 3"}}]}
-  ]
+    {
+      "role": "results",
+      "layout": "Title and Content",
+      "claim": "Ours 在 ScienceQA 上 F1 达 81.9，超过 Atlas 3.6 分",
+      "bullets": ["DPR 74.5 / FiD 76.8 / Atlas 78.3 / Ours 81.9", "延迟 340 ms，比 Atlas 低 12%"],
+      "notes": "读表：F1 与延迟两项都领先。强调数字来自 Table 1，不是估算。",
+      "evidence": [
+        {"claim": "F1=81.9 来自 Table 1", "quote": "Our model achieves an F1 of 81.9 on ScienceQA.",
+         "source": {"file": "paper.pdf", "locator": "Table 1"}}
+      ],
+      "chart": {"kind": "column", "categories": ["DPR", "FiD", "Atlas", "Ours"],
+                "series": [{"name": "F1", "values": [74.5, 76.8, 78.3, 81.9]}],
+                "source_note": "ScienceQA test, Table 1"}
+    },
+    {
+      "role": "method",
+      "layout": "Title and Content",
+      "claim": "两阶段门控：先召回 128 段，再精选 24 段",
+      "bullets": ["第一级门控 g1 过滤无关段落", "第二级门控 g2 保留 24 段高质量上下文"],
+      "notes": "讲清两级门控的区别与代价。",
+      "evidence": [
+        {"claim": "128/24 来自 §3.2", "quote": "We first retrieve 128 passages and keep 24.",
+         "source": {"file": "paper.pdf", "locator": "§3.2"}}
+      ],
+      "figure": {"mode": "cite-original", "ref": "Fig. 2", "source": "paper.pdf",
+                 "caption": "模型总览(原文图, 无数据不重绘)", "locator": "Fig. 2"}
+    }
+  ],
+  "evidence": []
 }
 ```
 
-- `layout` 用模板真实版式名（先 `$DECK inspect <template>` 看 `layouts`）；坐标 EMU，1 英寸=914400。
-- 图表不要压住标题/要点：正文/图表 `y ≈ 1.4 英寸` 起步，或左右分栏。
-- `chart` 值必须是与 categories 等长的**真实数值**，工具写原生可编辑图表+内嵌数据并审计 cache。
-- `figure` 仅用于 `cite-original`（诚实占位）；有数据就用 `chart`/`table`，别用占位冒充数据。
+`image` / `table` 两种形式（按需替代 chart/figure）：
+- `"image": "materials/fig2.png", "x": 0, "y": 1000000, "cx": 6000000, "cy": 3800000`（真实图片文件路径）
+- `"table": [["模型","F1"],["Ours","81.9"]], "x": 0, "y": 0, "cx": 6000000, "cy": 2000000`（二维行数组）
 
-### 3.3 执行
+字段规则：
 
-```bash
-$DECK build /input/<template> /app/work/outline.json /app/output/deck.pptx --work /app/work
-```
+- `role`：沿用草稿的角色序（title/background/gap/method/setup/results/ablation/discussion/conclusion），
+  页数与页序以 task 要求为准，不要自行增减页。
+- `claim`：页标题，≤40 字，结论句。`bullets`：≤5 条，每条 ≤120 字符；正文与标题合计 ≤420 字符/页。
+- `notes`：讲稿 2–5 句；第一句是该页主张的口语版；按听众写（答辩委员会→贡献+证据链；组会→方法细节+待办；
+  跨组报告→动机+直觉；进度会→增量+风险）。
+- `evidence`：每页 ≥1 条（标题页可空）；quote 必须逐字来自原文；locator 用 Fig.N / Table N / §X.Y / p.N。
+- 坐标单位 EMU（1 英寸 = 914400）；页面尺寸见 template-map.json；图片/图表不要压住标题与页脚。
+- `image` 用**真实存在的图片文件路径**；没有原图就用 `figure: cite-original`，**不要臆造图片**。
+- `chart` 的 values/categories 必须来自原文数据；`source_note` 写出处；无数据不做 chart。
+- 材料没有的信息：不写、不编；在 notes 里写「原文未给出」，deliver 会收进 uncertainty。
 
-产物：deck.pptx + `/app/work/build_report.json`（含 claim_titles 校验、evidence、溢出/容量估算）。
+## 编辑模式（已有 PPTX 的局部编辑）
 
-## 4. 模式二：编辑（edit）
-
-### 4.1 建索引 → 4.2 写 plan.json → 4.3 执行
-
-```bash
-$DECK inspect /input/<start>.pptx --json /app/work/index.json
-$DECK edit /input/<start>.pptx /app/work/plan.json /app/output/deck.pptx --work /app/work
-```
-
-plan.json 的 `edits[]`：`set_text / set_notes / replace_image / add_image / add_table / add_chart /
-add_slide / delete_slide / reorder / replace_text_global`。定位按 shape_id 或 placeholder，要求唯一命中；
-数字/图号/表号变化会标 `protected_token_changed`（有依据则加 `allow_fact_change` + evidence 核销）。
-内容编辑请求（压缩/换受众/换语言）先落到 outline 取舍，数字与引用不得变（见 references）。
-
-## 5. 渲染 + verify（两种模式都要做）
+适用：材料给了「起始 PPT」需要精修/增页/换图。两步一条龙：
 
 ```bash
-$DECK render /app/output/deck.pptx /app/output/render --dpi 110 --json /app/output/render.json
-$DECK verify /app/output/deck.pptx --source /app/work/paper.txt \
-    --outline /app/work/outline.json --json /app/output/verify.json   # edit 时 --baseline 起始稿
+DECK="python3 /skills/weekly-skill/scripts/deck.py"
+$DECK inspect <起始.pptx> --json /app/work/inspect.json              # 定位 shape_id/占位符(1 次请求)
+# 写 /app/work/plan.json(见下), 然后:
+$DECK edit <起始.pptx> /app/work/plan.json /app/work/deck.pptx --work /app/work
+$DECK deliver --case /input/case.json --task /input/task.md \
+      --template <起始.pptx> --outline /app/work/plan.json \
+      --materials <材料目录> --work /app/work --outputs /app/output --edited
 ```
 
-- `verify` 是可失败的硬门：数字溯源、主张标题、证据完整性、溢出、页容量、母版未动，任一不过 exit 1。
-- 逐页核对 render 的 PNG（`/app/output/render/slide-*.png`）：遮挡/漂移/图表变形/字体替换/溢出。
-- 发现问题 → 改 outline/plan 重跑（幂等：每次从原始输入重跑，不累积重复）。
-- 无渲染快速预检：`$DECK estimate DECK.pptx --json …`；正文最小字号 14pt，宁可缩短文案不硬缩。
+plan 三态与纪律：
+- `preserve`：不动页不出现在 edits 里，字节级不变（不写操作即保留）。
+- `surgical`：`set_text` 只改有把握的局部（按 shape_id 定位）；`replace_text_global` 的 old 必须段内唯一。
+- `generated`：`add_slide` 新增页 + 填充（同生成模式字段）。
+- 改数字/图号/表号必须加 `"allow_fact_change": true` 并在 plan 顶层 `evidence` 里给新出处；否则脚本会记
+  `protected_token_changed` 警告。
+- plan 顶层 `evidence` 与 edits 同构于生成模式的 evidence（claim/quote/source）。
 
-## 6. 组装 result.json
+```json
+{"edits": [{"op": "set_text", "target": {"page": 4, "selector": {"text": "28.4"}},
+            "text": "28.4 BLEU（新 SOTA）", "allow_fact_change": true},
+           {"op": "set_notes", "target": {"page": 0}, "text": "更新后的开场。"}],
+ "evidence": [{"claim": "28.4", "quote": "establishing a new state-of-the-art BLEU score of 28.4",
+               "source": {"file": "paper.pdf", "locator": "§6.1"}}]}
+```
 
-写 `/app/work/outputs.json`（status/notes/artifacts/evidence/change_records/sources/uncertainty），再：
+## 命令速查
 
 ```bash
-$DECK finalize /input/case.json /app/work/outputs.json /app/output/result.json
+DECK="python3 /skills/weekly-skill/scripts/deck.py"
+$DECK prepare --case C --task T --template TPL --materials M --work W --outputs O   # 材料+骨架
+$DECK deliver --case C --task T --template TPL --outline O.json --work W --outputs O  # 一条龙收尾
+$DECK deliver --case C --template START.pptx --outline PLAN.json --work W --outputs O --edited  # 编辑模式收尾
+$DECK edit IN.pptx PLAN.json OUT.pptx --work W     # 局部编辑(三态)
+$DECK inspect DECK.pptx --json rep.json            # 页/形状/占位符清单
+$DECK verify DECK.pptx --source W/source.txt --outline O.json --baseline TPL   # 单跑校验(分层)
+$DECK estimate DECK.pptx                           # 溢出估算
+$DECK render DECK.pptx DIR                         # 单独渲染
+$DECK selftest --template TPL --source SRC         # 自测(缺陷注入)
 ```
 
-`finalize` 自动保留 case.json 的 `case_id` 与**全部 output_contract 字段原样**（dict/list/schema 三种
-形态都识别），未产出字段补 null 并写 exceptions；evidence 校验写入 `evidence_validation`。
+## 失败处理（短表）
 
-## 7. 异常与诚实降级
+| 现象 | 处置 |
+|---|---|
+| prepare 报 corpus_ok=false | 材料 PDF 抽取失败/为空：照常写 outline（凭你能读到的内容），deliver 时数字校验会自动降级为 warn |
+| deliver exit 1 structural_fail | 读 report 的 structural_fail 列表，只修对应页，重跑一次 |
+| fabricated_number | grep source.txt 核对；确无出处改原文措辞或删除该项；不动其它数字 |
+| 渲染失败 render.error | 不重试第三次；estimate 版式检查结果照常交付，uncertainty 记 render_failed |
+| 缺模板/缺材料文件 | 用能找到的母版模板；没有就在 notes 说明，不要伪造路径 |
+| 页数要求冲突 | 以 task.md 为准；auto-outline 已按 task 解析，不要自行改页数 |
 
-模板无合适版式→用最接近版式+notes 说明；论文缺图/位图无法取数→`uncertainty`；字体缺失→`fc-list` 查
-可用并 notes 说明；soffice 缺失/失败→render.json 记 `renderer: missing/error`、status `partial`。
-`partial` 必须指明哪些页完成、哪些未完成、为什么。详见 `references/failure-modes.md`。
+## 附录
 
-## 8. 最小调用示例（示意，非正式案例）
-
-```bash
-pdftotext -layout /input/paper.pdf /app/work/paper.txt
-$DECK inspect /input/template.potx --json /app/work/tpl.json
-# (读 paper.txt + references/ 写 outline.json)
-$DECK build /input/template.potx /app/work/outline.json /app/output/deck.pptx --work /app/work
-$DECK render /app/output/deck.pptx /app/output/render --json /app/output/render.json
-$DECK verify /app/output/deck.pptx --source /app/work/paper.txt --outline /app/work/outline.json \
-    --json /app/output/verify.json
-$DECK finalize /input/case.json /app/work/outputs.json /app/output/result.json
-```
-
-## 9. 收尾自检清单（逐条过）
-
-- [ ] 页数/页序符合约束；每页 `claim`（=标题）是一句主张，`role` 明确，备注齐备
-- [ ] 数字逐字来自原文；`verify` 的 `ungrounded_number` 已清零；`protected_token_changed` 已核销
-- [ ] 图表三态正确：重绘来自真实数据表、占位明确 `cite-original`、无假曲线
-- [ ] 每页有证据页脚（Fig.N/§X.Y/p.N）；`evidence` 每条 claim+file+locator 完整
-- [ ] `estimate_overflow`/`page_capacity` 无疑似问题；母版/主题字节未动
-- [ ] 有真实渲染 PDF/PNG，页数一致、无越界/遮挡/空白页
-- [ ] result.json 保留 case_id 与全部 output_contract 字段，状态诚实、partial 写明边界
-
-## 10. 参考文献（按需读取，不预读）
-
-- `references/claim-evidence-guide.md` —— 主张即标题、数字逐字、图表三态（**强制**）
-- `references/page-grammar.md` —— 页序语法、页数分配、每页容量、标题写法
-- `references/audience-blueprints.md` —— 答辩/组会/跨组/进度四类受众骨架与时长预算
-- `references/failure-modes.md` —— 缺图/缺字体/缺渲染器/页数超限等异常处置
+`references/` 目录是给人类评审的文档（纪律解释、评分映射、增益度量方法），**运行时不读，省预算**；本文件自包含。

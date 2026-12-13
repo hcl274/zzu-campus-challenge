@@ -6,11 +6,14 @@
 本方案不是新的「文本→幻灯片生成方法」，而是把两类工作做成**确定性工具 + 审计层**：
 
 1. **编辑隔离**：OOXML 部件级白名单写入，母版/版式/主题字节不变，逐部件指纹可证；
-2. **审计/可核验层**：数字级证据绑定、主张标题校验、证据完整性、无渲染溢出预检、
-   可失败的 `verify` 门、可复跑 diff。
+2. **审计/可核验层**：fail/warn 分层数字溯源、主张标题校验、证据完整性、无渲染溢出预检、
+   可失败的 `verify` 门、可复跑 diff；
+3. **编排省预算**：`prepare`（语料+证据候选+auto-outline+result 骨架先落盘）→ 写 outline →
+   `deliver`（build+分层校验+渲染+契约语义映射一条龙），模型侧核心 ≤10 次请求，带预算熔断
+   （≥40 请求或 ≥700s 立即 deliver）。
 
 生成侧的取舍（页序、每条 bullet 写什么）由上层 Agent 依据 `SKILL.md` 与 `references/` 纪律
-产出 `outline.json`/`plan.json`；本仓库工具只负责忠实落盘与硬校验。因此它与「生成方法」类
+产出 `outline.json`/`plan.json`；本仓库工具只负责忠实落盘与分层校验。因此它与「生成方法」类
 工作是**正交**关系，不是替代关系。
 
 ## 主张的新增价值（每条都有真实机制对应，不夸大）
@@ -21,10 +24,15 @@
    `protected_digest`；`diff` 输出 `protected_unchanged`。
 3. **原生可编辑图表 + 数据绑定**：`Deck.add_chart` 生成 `c:chart` + 内嵌 xlsx，数值必须为有限数且
    维度一致；`audit_chart_cache` 用于 chart cache 与 workbook 一致性校验（是否接线见 rubric-mapping 标注）。
-4. **可失败的 verify 门**：`verify --source/--outline/--evidence/--baseline`，任一检查不过 exit 1；
-   `scripts/selftest.py` 注入 3 类缺陷证明门是真门。
-5. **数字级证据绑定**：`verify_numbers` 把页上每个数字逐字定位到 source 语料；
-   `guard_protected_tokens` 拦截编辑中数字/图号/表号的无依据增删。
+4. **可失败的分层 verify 门**：`verify --source/--outline/--baseline`，fail 级（fabricated_number、
+   溢出、页过密、缺标题、母版被改、渲染越界）任一不过 exit 1，内容类一律 warn 防误杀；
+   `scripts/selftest.py` + `deck.py selftest` 注入 4 类缺陷证明门是真门。
+5. **数字级证据绑定（分层防误杀）**：`verify_numbers_layered` 把页上小数/百分数/带单位整数分层
+   判定（bound/grounded_elsewhere/rounded/fabricated/unverifiable），只有全语料
+   （paper+task.md+case.json）都找不到的才 fail；`guard_protected_tokens` 拦截编辑中数字/图号/表号的
+   无依据增删。
+6. **契约语义映射**：`assemble_result` 对 output_contract 字段 fold 归一 → 语义注册表填计算值 →
+   按契约默认值/JSON-Schema 强转类型；未命中补 null 并披露，模型零手工组 JSON。
 
 ## 与现有方案对照
 
@@ -49,8 +57,11 @@
 ## 本地证据可核验入口（对应上面的主张）
 
 - 母版不变：`python3 scripts/deck.py diff BEFORE.pptx AFTER.pptx --json d.json` → `protected_unchanged`。
-- 数字门真门：`python3 scripts/selftest.py`（defect_injection "detected 3/3"）。
+- 数字门真门：`python3 scripts/selftest.py`（defect_injection "detected 4/4"）；
+  `python3 scripts/deck.py selftest --template fixtures/template.pptx --source fixtures/caseA/materials/paper.txt`
+  （4 缺陷全部检出）。
 - 数字溯源/页数约束：`python3 scripts/gain_check.py`（见 `references/measured-gain.md`）。
+- 分层数字语义：`scripts/decklib.py` `verify_numbers_layered`（fail 只留给 fabricated，warn 不阻断）。
 - 图表/数据绑定：`scripts/decklib.py` `build_chart_part` / `build_chart_xlsx` / `audit_chart_cache`。
 
 ## 结论

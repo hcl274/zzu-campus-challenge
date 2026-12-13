@@ -4,6 +4,8 @@
 
 ## 默认页序（adapt，不照搬）
 
+工具 `build_auto_outline` 的角色序（9 角色标准叙事）：
+
 | # | role | 叙事任务 | 页面元素 | 备注 |
 |---|---|---|---|---|
 | 1 | title | 这篇工作解决什么问题 | 标题、作者、场合 | 30 秒钩子 |
@@ -11,21 +13,27 @@
 | 3 | gap | 现有工作缺什么 | 缺口 + 本文主张 | 与第 2 页形成转折 |
 | 4 | method | 我们怎么做 | 方法步骤 + 框架图 | 图优先 |
 | 5 | setup | 数据、基线、指标、算力 | 表格或要点 | 便于复现 |
-| 6..k | result | 一条结论 + 支撑它的图/表 | 图右文左或表格 | 每页只放一个主结论 |
-| k+1 | discussion | 限制、适用边界、代价 | 2–3 条 | 主动暴露限制更可信 |
-| last | conclusion | 带走的三句话 | 3 条 | 与 gap 呼应 |
+| 6 | results | 一条结论 + 支撑它的图/表 | 图右文左或表格 | 每页只放一个主结论 |
+| 7 | ablation | 消融/诊断证据 | chart/table | 说明每个设计决策的代价 |
+| 8 | discussion | 限制、适用边界、代价 | 2–3 条 | 主动暴露限制更可信 |
+| 9 | conclusion | 带走的三句话 | 3 条 | 与 gap 呼应 |
 
-## 页数分配（目标页数 N）
+## 页数分配（目标页数 N，与 `role_sequence` 一致）
 
-- N ≤ 6：title + background + gap + method + 1 result + conclusion
-- N = 7–8：再加 setup
-- N = 9–12：每多 1 页加一个 result（必要时最后一张 result 换成表格页）
-- N ≥ 13：可加 section 过渡页与「证据附录（Backup，不计入正式时长）」
+- N = 1：仅 title。
+- N = 8（标准）：上述 9 角色**去掉 setup**（结果 + 消融双结果页）。
+- N = 9：完整 9 角色（含 setup）。
+- N > 9：完整 9 角色，每多 1 页在 conclusion 前循环插入 `results → discussion → background`。
+- N ≤ 7：先去掉 `setup` 与 `ablation`，再按 `discussion → background → gap` 顺序删；
+  仍过多则继续删倒数第二项。
+
+auto-outline 已按 task.md 的页数要求排好页数与角色序；**不要自行增减页**。
 
 ## 每页容量
 
 - 标题：≤ 40 中文字（英文 ≤ 80 字符），1–2 行
-- 要点：2–4 条，每条 ≤ 190 字符；**每页文字总量 ≤ 420 字符**（工具 `page_capacity` 会检查）
+- 要点：≤ 5 条，每条 ≤ 120 字符；**标题 + 正文每页可见文字总量 ≤ 420 字符**（工具
+  `page_capacity_report` 检查，超限报 `page_too_dense`）
 - 图：最多 1 张主图（宽高比不变、不裁切），图注写「编号 + 原文页码」
 - 表：≤ 7 行 × 6 列，超出只留关键列并在 notes 说明
 
@@ -48,4 +56,5 @@
 
 - `role` 写进 `outline.json` 每页的 `role` 字段；`claim` 即标题。
 - 每页 `transition`（一句「为什么下一页」）与 `uncertainty`（原文没说的）写进 notes 或 evidence。
-- 工具 `build` 会输出 `claim_titles` 校验：标题是话题标签或过短 → 报 `generic_title`/`title_too_short`。
+- `deliver` 的分层校验会跑 `check_claim_titles`：`title_missing` → fail；话题标签 `generic_title`、
+  过短（<8 字符）`title_too_short` → warn（改了更好，不改也能收尾）。
