@@ -24,3 +24,6 @@
 {"role": "tool", "content": "git push -> f20d72f；raw.githubusercontent 匿名 curl HTTP 200；submission 9 个 UTF-8 文件约 117KB，满足上限。"}
 {"role": "user", "content": "整理提交材料，保存日志并执行官方预检，并提交。"}
 {"role": "assistant", "content": "核对 playground submit 用法与 trace 要求；无原生 session 日志，按 format2 导出真实 conversation-record；准备 --skill submission 与 outputs；先 trace validate + submit --dry-run 预检，再正式提交。"}
+{"role": "user", "content": "查询提交状态。"}
+{"role": "tool", "content": "GET /api/attempts/158278 -> changelog「未进入沙盒测评 · 格式不匹配(不扣次数)：outputs/ 缺少顶层 SKILL.md；results/ 缺少顶层 SKILL.md」。"}
+{"role": "assistant", "content": "定位：Harbor Skill 提交要求 SKILL.md 位于 outputs/ 顶层（resources 同层），之前误用 --skill 打包到 skills/。修正为 --outputs submission（SKILL.md + src/ + GITHUB_URL.txt 均在顶层），重新预检并提交。"}
