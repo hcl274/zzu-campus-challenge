@@ -377,13 +377,100 @@ def _resolve_overlaps(ids, by_id, positions, sizes, style, passes=10):
     return positions
 
 
+def _compartment_layout(nodes, edges, style):
+    """Biological pathway layout: horizontal compartment bands (e.g. membrane,
+    cytosol, nucleus); layered flow within each band; A* routing across bands.
+
+    Returns (positions, anchors, routes, compartments, w, h, warnings) where
+    compartments = [{"id", "label", "y", "h"}].
+    """
+    ids = {n["id"] for n in nodes}
+    by_id = {n["id"]: n for n in nodes}
+    sizes = {nid: _base_node_size(by_id[nid], style) for nid in ids}
+    comp_order, comp_of = [], {}
+    for n in nodes:
+        c = n.get("compartment") or "default"
+        if c not in comp_order:
+            comp_order.append(c)
+        comp_of[n["id"]] = c
+    dir_edges = [e for e in edges if e["directed"] and e["type"] != "feedback"]
+    adj = defaultdict(list); indeg = {nid: 0 for nid in ids}
+    for e in dir_edges:
+        if e["source"] in ids and e["target"] in ids:
+            adj[e["source"]].append(e["target"]); indeg[e["target"]] += 1
+    layer = {nid: 0 for nid in ids}
+    q = deque([nid for nid in ids if indeg[nid] == 0]); seen = set()
+    while q:
+        u = q.popleft(); seen.add(u)
+        for v in adj[u]:
+            indeg[v] -= 1
+            layer[v] = max(layer[v], layer[u] + 1)
+            if indeg[v] == 0:
+                q.append(v)
+    warns = [nid for nid in ids if nid not in seen]
+    maxl = max(layer.values()) + 1 if layer else 0
+    for nid in warns:
+        layer[nid] = maxl
+    margin = style.get("canvas_margin", 44)
+    gx = style.get("grid_x", 190)
+    band_gap = style.get("lane_gap", 34)
+    comp_members = defaultdict(list)
+    for nid in ids:
+        comp_members[comp_of[nid]].append(nid)
+    input_order = {n["id"]: i for i, n in enumerate(nodes)}
+    comp_members = {c: sorted(v, key=lambda x: (layer[x], input_order.get(x, 0)))
+                    for c, v in comp_members.items()}
+    positions, anchors, routes, compartments = {}, {}, {}, []
+    y = margin
+    for c in comp_order:
+        members = comp_members.get(c, [])
+        band_h = max((sizes[nid][1] for nid in members), default=40) + 26
+        if len(comp_order) > 1:
+            compartments.append({"id": c, "label": c, "y": y, "h": band_h})
+        # layered x placement inside the band
+        columns = defaultdict(list)
+        for nid in members:
+            columns[layer[nid]].append(nid)
+        x_cur = margin
+        for lvl in sorted(columns):
+            col = sorted(columns[lvl], key=lambda nid: input_order.get(nid, 0))
+            x = margin + lvl * gx
+            yy = y + 14
+            for nid in col:
+                w, h = sizes[nid]
+                positions[nid] = (x, yy, w, h)
+                yy += h + style.get("node_v_gap", 30)
+        y += band_h + band_gap
+    positions = _resolve_overlaps(list(ids), by_id, positions, sizes, style)
+    obstacles = [(x, y, w, h) for (x, y, w, h) in positions.values()]
+    for e in edges:
+        if e["source"] in positions and e["target"] in positions:
+            sx, sy, sw, sh = positions[e["source"]]
+            tx, ty, tw, th = positions[e["target"]]
+            if e["type"] == "feedback":
+                a, b = (sx + sw / 2, sy + sh), (tx + tw / 2, ty)
+                routes[e["id"]] = _orthogonal_route(a, b, "bottom", "top", style, obstacles)
+            else:
+                a = (sx + sw, sy + sh / 2)
+                b = (tx, ty + th / 2)
+                routes[e["id"]] = _orthogonal_route(a, b, "right", "left", style, obstacles)
+    width = max((x + w) for (x, y, w, h) in positions.values()) + margin if positions else margin * 2
+    height = max((y + h) for (x, y, w, h) in positions.values()) + margin if positions else margin * 2
+    return positions, anchors, routes, compartments, int(width), int(height), warns
+
+
 def layout_diagram(nodes, edges, style=None, kind=None):
     """Assign geometry. Returns (positions, anchors, routes, canvas, warnings)."""
     style = style or {}
     s = dict(STYLE_DEFAULT); s.update(style)
+    comps = None
     if kind == "apparatus":
         positions, anchors, routes, w, h, warns = _apparatus_layout(nodes, edges, s)
+    elif kind in ("flow",) and any(n.get("compartment") for n in nodes):
+        positions, anchors, routes, comps, w, h, warns = _compartment_layout(nodes, edges, s)
     else:
         positions, anchors, routes, w, h, warns = _route_layout(nodes, edges, s)
     canvas = {"width": max(240, w + 30), "height": max(160, h + 30), "kind": kind}
+    if comps:
+        canvas["compartments"] = comps
     return positions, anchors, routes, canvas, warns

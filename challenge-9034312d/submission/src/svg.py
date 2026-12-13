@@ -219,8 +219,21 @@ def generate_svg(nodes, edges, positions, anchors, routes, canvas, style=None,
                             ensure_ascii=False)
     parts.append(f'<metadata id="model-embed" data-kind="{_esc(kind)}">{_esc(model_json)}</metadata>')
 
+    # compartment bands (horizontal regions for biological pathway diagrams)
+    compartments = canvas.get("compartments") if isinstance(canvas, dict) else None
+    if compartments:
+        parts.append('<g id="layer-lanes">')
+        for c in compartments:
+            parts.append(
+                f'<g id="compartment-{_esc(c["id"])}" data-compartment-id="{_esc(c["id"])}">'
+                f'<rect x="10" y="{c["y"]:.1f}" width="{max(0, canvas["width"] - 20):.1f}" '
+                f'height="{c["h"]:.1f}" fill="#f7f9fb" stroke="#d0d7df" stroke-dasharray="4 4"/>'
+                f'<text x="14" y="{c["y"] + 16:.1f}" '
+                f'font-family="{_esc(font)}" font-size="11" fill="#666">{_esc(c["label"])}</text>'
+                f'</g>')
+        parts.append('</g>')
     # lanes (vertical phase bands for route diagrams)
-    if lanes:
+    elif lanes:
         parts.append('<g id="layer-lanes">')
         for ln in lanes:
             parts.append(
@@ -584,3 +597,49 @@ def diff_svg(before_text, after_text):
         "added": sorted(k for k in b if k not in a),
         "removed": sorted(k for k in a if k not in b),
     }
+
+
+def edit_diff_svg(before_text, after_text):
+    """Per-element edit evidence: one entry per element id (incl. layers).
+
+    changed=false entries are the source-preservation evidence; changed=true
+    entries carry before/after values. Embed the whole list in result.json.
+    """
+    def inventory(text):
+        try:
+            root = parse_svg(text)
+        except Exception:
+            return {}
+        inv = {}
+        for el in root.iter(_tag("g")):
+            if el.get("id"):
+                shape = el.find(_tag("rect"))
+                if shape is None:
+                    shape = el.find(_tag("polygon"))
+                inv[el.get("id")] = {
+                    "transform": el.get("transform"),
+                    "label": el.get("data-label"),
+                    "type": el.get("data-type"),
+                    "flow_type": el.get("data-flow-type"),
+                    "fill": shape.get("fill") if shape is not None else None,
+                    "stroke": shape.get("stroke") if shape is not None else None,
+                }
+        return inv
+    a, b = inventory(before_text), inventory(after_text)
+    entries = []
+    for elid in sorted(set(a) | set(b)):
+        if elid in a and elid in b:
+            changed = a[elid] != b[elid]
+            entries.append({"element_id": elid, "changed": changed,
+                            "before": a[elid] if changed else None,
+                            "after": b[elid] if changed else None})
+        elif elid in a:
+            entries.append({"element_id": elid, "changed": True, "before": a[elid],
+                            "after": None, "removed": True})
+        else:
+            entries.append({"element_id": elid, "changed": True, "before": None,
+                            "after": b[elid], "added": True})
+    unchanged = sum(1 for e in entries if not e["changed"])
+    return {"entries": entries,
+            "unchanged_count": unchanged,
+            "changed_count": len(entries) - unchanged}

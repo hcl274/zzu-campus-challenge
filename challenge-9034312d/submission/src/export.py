@@ -204,6 +204,20 @@ def verify_png(path):
         from PIL import Image
         with Image.open(path) as im:
             info["width"], info["height"] = im.size
+            if "dpi" in im.info:
+                info["dpi"] = list(im.info["dpi"])[:2]
+    except Exception:
+        pass
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            small = im.convert("RGB").resize((160, 160))
+            px = list(small.getdata())
+            total = len(px) or 1
+            # background colour: the corner pixel
+            bg = px[0]
+            nonbg = sum(1 for p in px if abs(p[0] - bg[0]) + abs(p[1] - bg[1]) + abs(p[2] - bg[2]) > 24)
+            info["nonbg_ratio"] = round(nonbg / total, 4)
     except Exception:
         pass
     return info
@@ -221,6 +235,17 @@ def verify_pdf(path):
             for line in out.splitlines():
                 if line.startswith("Pages:"):
                     info["pages"] = int(line.split(":")[1].strip())
+    if _which("pdffonts"):
+        rc, out, err = _run(["pdffonts", path])
+        if rc == 0:
+            lines = [l for l in out.splitlines() if l.strip() and not l.startswith("name")]
+            fonts = []
+            for l in lines[1:]:
+                parts = l.split()
+                if len(parts) >= 5:
+                    fonts.append({"name": parts[0], "type": parts[1], "emb": parts[2]})
+            info["fonts"] = fonts
+            info["fonts_embedded"] = all(f["emb"] == "yes" for f in fonts) if fonts else None
     return info
 
 

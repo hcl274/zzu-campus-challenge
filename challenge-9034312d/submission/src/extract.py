@@ -98,6 +98,7 @@ def normalize_nodes(raw_nodes, kind):
             style=n.get("style") or {},
             uncertainty=n.get("uncertainty") or n.get("note"),
             milestone=n.get("milestone"),
+            compartment=n.get("compartment"),
         ))
     if not nodes:
         issues.append({"level": "error", "msg": "no valid nodes"})

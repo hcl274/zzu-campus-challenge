@@ -144,9 +144,10 @@ def new_port(port_id, side, label=None, kind=None, sources=None, direction=None)
 
 def new_node(node_id, label, category=None, ports=None, qty=None, attrs=None,
              stage=None, inputs=None, outputs=None, sources=None, style=None,
-             uncertainty=None, milestone=None):
+             uncertainty=None, milestone=None, compartment=None):
     """Normalized node.  ``ports`` make it an apparatus part; ``stage`` and
-    ``inputs``/``outputs`` make it a route step."""
+    ``inputs``/``outputs`` make it a route step; ``compartment`` places a
+    biological entity inside a membrane/cytosol/nucleus band."""
     return {
         "id": node_id,
         "label": str(label).strip(),
@@ -155,6 +156,7 @@ def new_node(node_id, label, category=None, ports=None, qty=None, attrs=None,
         "qty": qty if qty is not None else 1,
         "attrs": attrs or {},          # {name: {value, unit, source}}
         "stage": stage or None,
+        "compartment": compartment or None,
         "inputs": inputs or [],
         "outputs": outputs or [],
         "milestone": bool(milestone),
