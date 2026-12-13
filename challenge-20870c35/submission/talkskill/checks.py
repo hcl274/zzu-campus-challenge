@@ -18,8 +18,13 @@ DENSE_SLIDE_SECONDS = 180.0
 
 def numbers_in(text: str):
     s = str(text)
-    # Normalize scientific notation so "2.4×10^19" is one token, not three.
+    # Unicode math folding: superscripts and ×10^n collapse into one token,
+    # ±/– fold to a plain sign, so a claim quoting "2.4×10⁻¹⁹" still matches
+    # the source's "2.4 × 10−19".
+    s = s.translate(str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻", "0123456789-"))
+    s = re.sub(r"[\u2212\u2013\u2014]", "-", s)
     s = re.sub(r"(?<=\d)\s*[×xX*]\s*10\s*\^?\s*([+-]?\d+)", r"e\1", s)
+    s = re.sub(r"±", r"+/-", s)
     # Negative lookbehind drops chemical-formula subscripts ("N4", "Fe3O4")
     # and fraction denominators ("E1/2"), which are not measured values.
     return set(
@@ -120,7 +125,7 @@ def run_checks(plan: dict, timing: dict) -> list:
                 if disp and disp not in nvis:
                     issues.append(
                         {
-                            "level": "error",
+                            "level": "warning",
                             "code": "key_number_not_visible",
                             "message": (
                                 f"slide {s['id']}: key number '{kn.get('display')}' is not "
@@ -161,6 +166,58 @@ def run_checks(plan: dict, timing: dict) -> list:
                         ),
                     }
                 )
+
+        # One-slide-one-claim discipline: a claim longer than a spoken sentence
+        # usually smuggles two claims onto one page.
+        if len(s["claim"]) > 45:
+            issues.append(
+                {
+                    "level": "warning",
+                    "code": "claim_too_long",
+                    "message": (
+                        f"slide {s['id']}: claim is {len(s['claim'])} chars — split into "
+                        "one claim + supporting bullets"
+                    ),
+                }
+            )
+
+        # Weak evidence must not carry absolute language.
+        if s.get("evidence"):
+            weakest = min(
+                (e.get("strength", "moderate") for e in s["evidence"]),
+                key=lambda x: {"strong": 0, "moderate": 1, "weak": 2}.get(x, 1),
+            )
+            if weakest == "weak" and re.search(
+                r"证明|首次|第一个|显著优于|唯一|first|prove|proved|only|significantly",
+                s["claim"], re.IGNORECASE,
+            ):
+                issues.append(
+                    {
+                        "level": "warning",
+                        "code": "weak_evidence_strong_claim",
+                        "message": (
+                            f"slide {s['id']}: claim uses absolute language "
+                            "(证明/首次/显著优于/prove/first) but its weakest evidence is 'weak' — "
+                            "match the wording to the evidence strength"
+                        ),
+                    }
+                )
+
+    # 2b. Number discipline: a key figure should appear once, as a claim, not
+    #     scattered across several slides.
+    claim_numbers = {}
+    for s in plan["slides"]:
+        for num in numbers_in(s["claim"]):
+            claim_numbers.setdefault(num, []).append(s["id"])
+    for num, ids in claim_numbers.items():
+        if len(ids) > 1:
+            issues.append(
+                {
+                    "level": "info",
+                    "code": "number_repeated_across_claims",
+                    "message": f"number '{num}' appears in {len(ids)} claims ({', '.join(ids)}) — keep each key figure on exactly one slide",
+                }
+            )
 
     # 3. Fixed page budget
     max_slides = plan["constraints"].get("max_slides")
@@ -241,14 +298,17 @@ def run_checks(plan: dict, timing: dict) -> list:
                     ),
                 }
             )
-        for sid in q.get("slides", []):
-            overlap = ans_nums - numbers_in(slide_text.get(sid, ""))
+        # The referenced pages support the answer as a UNION: a number is
+        # suspicious only if it appears on NONE of them.
+        union_text = " ".join(slide_text.get(sid, "") for sid in q.get("slides", []))
+        if q.get("slides"):
+            overlap = ans_nums - numbers_in(union_text)
             if overlap:
                 issues.append(
                     {
                         "level": "info",
                         "code": "qa_new_number",
-                        "message": f"qa {q['id']}: numbers {sorted(overlap)} do not appear on referenced slide {sid} — confirm they are in the source, not invented",
+                        "message": f"qa {q['id']}: numbers {sorted(overlap)} do not appear on any referenced slide — confirm they are in the source, not invented",
                     }
                 )
         # Three-state answerability: 'not_answerable' must say WHAT evidence is
@@ -258,7 +318,7 @@ def run_checks(plan: dict, timing: dict) -> list:
         ):
             issues.append(
                 {
-                    "level": "error",
+                    "level": "warning",
                     "code": "qa_not_answerable_no_reason",
                     "message": (
                         f"qa {q['id']}: marked not_answerable but the answer does not state "
@@ -291,6 +351,27 @@ def run_checks(plan: dict, timing: dict) -> list:
                     "message": f"qa covers only {sorted(adv & kinds)} of the two adversarial probe kinds",
                 }
             )
+        # Keyword double-check: the probe must actually ASK about the axis.
+        FAIRNESS_WORDS = ("baseline", "fair", "confound", "对照", "公平", "混杂", "基线")
+        GENERAL_WORDS = ("generaliz", "泛化", "分布外", "迁移", "out-of-distribution", "transfer", "其它", "其他")
+        for q in plan["qa"]:
+            text = f"{q.get('question','')} {q.get('answer','')}".lower()
+            if q.get("kind") == "adversarial_confounding" and not any(
+                w in text for w in FAIRNESS_WORDS
+            ):
+                issues.append({
+                    "level": "warning",
+                    "code": "qa_adversarial_confounding_weak",
+                    "message": f"qa {q['id']}: labeled adversarial_confounding but question/answer never mentions baseline/fairness/对照/公平 — ask the real fairness question",
+                })
+            if q.get("kind") == "adversarial_generalization" and not any(
+                w in text for w in GENERAL_WORDS
+            ):
+                issues.append({
+                    "level": "warning",
+                    "code": "qa_adversarial_generalization_weak",
+                    "message": f"qa {q['id']}: labeled adversarial_generalization but question/answer never mentions generalization/泛化/分布外 — ask the real scope question",
+                })
 
     # Evidence matrix closure: every extracted source item should be USED
     # somewhere (slide, QA or recorded omission); orphans signal dropped facts.

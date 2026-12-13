@@ -31,7 +31,8 @@ GREEN = "1E7145"
 GREEN_LIGHT = "E2EFDA"
 WHITE = "FFFFFF"
 
-FONT_FLOOR = 13
+FONT_FLOOR = 10
+FONT_LADDER = [18, 16, 14, 12, 11, 10]
 REF_W, REF_H = 13.333, 7.5
 
 
@@ -74,6 +75,7 @@ def _add_box(slide, cx, cy, left, top, width, height, lines, align=None, space_a
     for i, line in enumerate(lines):
         p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
         p.space_after = Pt(space_after)
+        p.line_spacing = 1.32
         if align is not None:
             p.alignment = align
         if isinstance(line, dict):
@@ -101,7 +103,7 @@ def _line_width_pt(text, size):
 
 
 def _fit_size(lines, box_width_in, base):
-    """Largest size from base down to FONT_FLOOR that fits the box width."""
+    """Largest ladder size from base down to FONT_FLOOR that fits the width."""
     box_pt = max(1.0, box_width_in - 0.25) * 72
     texts = []
     for line in lines:
@@ -109,11 +111,11 @@ def _fit_size(lines, box_width_in, base):
             texts.append("".join(r[0] for r in line["runs"]))
         else:
             texts.append(line[0])
-    size = base
-    while size > FONT_FLOOR:
+    for size in FONT_LADDER:
+        if size > base:
+            continue
         if all(_line_width_pt(t, size) <= box_pt for t in texts):
             return size
-        size -= 1
     return FONT_FLOOR
 
 

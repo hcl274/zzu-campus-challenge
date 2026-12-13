@@ -49,3 +49,52 @@
 - 沙箱环境多次重置（python-pptx 需要重装、/tmp 清空），与平台 worker 环境无关；
   worker 缺失 python-pptx 时 run.py 降级为文本交付，不崩溃。
 - 未提交平台；正式提交动作单独记录。
+
+## 2026-12-13 v3（PLAN_v3 实施轮：autopilot + 闸门分级 + 产物内嵌报告）
+
+目标：止血 v2 的 -4 回归并上探榜首（见 PLAN_v3.md 的 7 个实施项）。
+
+### 主要改动
+
+1. **`talkskill/autopilot.py`（新增，约 470 行）**：确定性 IR 兜底。材料 → 句子切分
+   （arXiv 清洗：作者块/致谢/页眉/许可证/arXiv 尾缀/分节编号；中英双标记分类）→
+   标题/问题/方法/结果/局限/贡献抽取 → 8 页种子 plan（证据 quote 逐字、
+   key_numbers、6 条自动 QA 含敌意探针、局限页、`human_confirm` 判断字段清单）。
+   `run.py` 无 plan 或 plan 损坏时自动兜底并写 `/app/work/plan.json`，rc=0。
+2. **闸门分级（P0-3）**：`key_number_not_visible`/`deck_key_number_missing`/
+   `qa_not_answerable_no_reason` 降为 warning（模型输入依赖）；材料真值闸门
+   （quote 逐字、claim 数字在 quote 内、文件/模板存在、页数上限、超时、非有限时长）
+   保留 error。
+3. **产物内嵌报告（P1-1）**：`write_deliverable` → `deliverable.md` 单文件可复核
+   报告；`render.verify_pdf` 用 pdftotext 回读 talk.pdf 核对 claim 探头与 CJK 字形，
+   写入 `result.render_verification`。
+4. **新检查（P1-2）**：`claim_too_long`(>45)/`number_repeated_across_claims`/
+   `weak_evidence_strong_claim`/`qa_adversarial_confounding_weak`/
+   `qa_adversarial_generalization_weak`；`qa_new_number` 改为引用页并集。
+5. **数字 Unicode 归一（P1-3）**：上标 ⁰-⁹/⁻→ASCII、±→+/-、×10^n→e、千分位去逗号，
+   用于数字-引文/可见文本匹配。
+6. **版式（P1-2）**：字号阶梯延伸 18→16→14→12→11→10pt、行高 1.32；听众画像增补
+   `section_time_ratios`/`recommended_sec_per_slide`/`cut_first_when_short`。
+
+### autopilot 调参实录（真实论文迭代）
+
+- Attention：前 5 轮修句子切分（arXiv 作者块吞掉标题与摘要首句、致谢句入选、
+  "2 BLEU" 截断、图注句入选）→ 8 页 / 0 error / 3 warning（claim 超长提示，留给
+  模型精修）；PDF 回读 8/8。
+- Chinchilla：修「citation-led 句」与「仅年份句」排除、数学式 "=" 仅限 CJK 标记 →
+  8 页 / 0 error，结果页为真实指标句。
+- 中文合成材料：markdown 页眉/列表标记清洗、段落接合拆分 → 6 页 / 0 error /
+  0 warning，status=success。
+
+### 测试证据
+
+- 5 套测试全绿：run_tests（8 组）、test_v2、test_gain_check（5/5 vs 基线 0/5）、
+  test_adapt、**test_autopilot（新增：无 plan / 损坏 plan / sloppy plan 三组）**。
+- 三份材料 autopilot 全链路（Attention/Chinchilla/中文合成）如上。
+- 构建字节级确定性保持（zip 归一化 + 双跑 sha256，deck.deterministic_method=bytes）。
+
+### 风险与边界
+
+- autopilot 种子是「有下界的编辑起点」：claim 可能超长（诚实报 warning）、结果句
+  抽取依赖指标词表；模型改判断字段时数字仍须逐字来自材料（闸门不变）。
+- 本轮只推 GitHub，未提交平台；提交动作由用户另行确认。

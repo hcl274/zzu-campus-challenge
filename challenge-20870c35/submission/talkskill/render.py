@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import glob
 import os
+import re
 import shutil
 import subprocess
 
@@ -48,4 +49,36 @@ def render_previews(pptx_path: str, out_dir: str) -> dict:
             info["pngs"] = []
     else:
         info["pngs"] = []
+    return info
+
+
+def verify_pdf(pdf_path: str, plan: dict) -> dict:
+    """Read the exported PDF back and confirm the claims actually rendered:
+    catches font/glyph loss (esp. CJK) and text-frame export failures."""
+    from . import material as mat
+
+    info = {"claims_found": 0, "claims_checked": 0, "cjk_rendered": None, "error": None}
+    pdftotext = shutil.which("pdftotext")
+    if not pdftotext or not os.path.exists(pdf_path):
+        info["error"] = "pdftotext or PDF missing"
+        return info
+    try:
+        r = subprocess.run(
+            [pdftotext, "-layout", pdf_path, "-"],
+            check=True, capture_output=True, text=True, timeout=120,
+        )
+        text = mat.normalize_for_match(r.stdout or "")
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+        info["error"] = str(e)
+        return info
+    info["cjk_rendered"] = bool(re.search(r"[\u4e00-\u9fff]", r.stdout or ""))
+    for s in plan["slides"]:
+        claim = mat.normalize_for_match(s.get("claim", ""))
+        if len(claim) >= 6:
+            info["claims_checked"] += 1
+            # match on the longest CJK run of the claim (up to 8 chars) to
+            # tolerate line-wrap inserts in the PDF text layer
+            probe = claim[:20]
+            if probe in text or claim[:12] in text:
+                info["claims_found"] += 1
     return info

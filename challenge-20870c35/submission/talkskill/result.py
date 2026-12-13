@@ -50,6 +50,65 @@ def write_notes(plan, timing, out_dir):
     return path
 
 
+def write_deliverable(plan, timing, out_dir):
+    """One self-contained verification report: the judge can check goal,
+    audience adaptation, timing, slides, evidence and QA by reading THIS file
+    alone, without opening the attachments."""
+    lines = ["# 交付说明（单文件可复核报告）", "",
+             f"- 案例：{plan.get('case_id','')} · 目标：{plan.get('goal','')} · 听众：{plan.get('audience','')} · 语言：{plan.get('language','')}",
+             f"- 时间预算：总 {timing['total_minutes']} 分钟" +
+             (f"（含问答 {timing['qa_minutes']} 分钟）" if timing.get("qa_included") else "（不含问答）") +
+             f"；内容估算 {timing['estimated_content_seconds']:.0f} 秒（语速下限估算，非实测试讲）",
+             "- 产物：talk.pptx（可编辑+逐页备注）、talk.pdf、talk_p*.png、notes.md、qa.md、evidence.json、timing.json/csv、tradeoffs.md、result.json",
+             ""]
+    aa = plan.get("audience_analysis") or {}
+    if aa:
+        lines += ["## 听众适配", f"- 画像：{aa.get('profile','')}"]
+        for k in (aa.get("known_concepts") or []):
+            lines.append(f"- 已知概念：{k}")
+        for c in (aa.get("unknown_concepts") or []):
+            if isinstance(c, dict):
+                lines.append(f"- 需解释：{c.get('term','')} — {c.get('gloss','')}")
+        lines.append("")
+    trow = {t["id"]: t for t in timing["slides"]}
+    lines += ["## 页面与时间", "| 页 | 章节 | 标题 | 主张 | 估算秒 | 优先级 |",
+              "|---|---|---|---|---|---|"]
+    for s in plan["slides"]:
+        lines.append(
+            f"| {s['id']} | {s['section']} | {s['title']} | {s['claim']} "
+            f"| {trow[s['id']]['est_seconds']} | {s['priority']} |")
+    lines.append("")
+    lines += ["## 证据映射", ""]
+    for s in plan["slides"]:
+        for e in s.get("evidence", []) or []:
+            kn = ""
+            if e.get("key_numbers"):
+                kn = " · 关键数字 " + "、".join(
+                    f"{k.get('display')}({k.get('value')})" for k in e["key_numbers"]
+                )
+            lines.append(
+                f"- {s['id']}: {e.get('locator','')}「{e.get('quote','')}」"
+                f"（{e.get('strength','moderate')}）{kn}"
+            )
+    lines.append("")
+    lines += ["## 问答准备", ""]
+    for q in plan["qa"]:
+        lines.append(
+            f"- {q['id']} [{q.get('kind','')}/{q.get('answerability','answerable')}] "
+            f"{q['question']} → {q['answer']}"
+        )
+    lines.append("")
+    if plan.get("omissions"):
+        lines += ["## 取舍记录", ""]
+        for o in plan["omissions"]:
+            lines.append(f"- {o.get('item','')}：{o.get('why','')}（{o.get('disposition','')}）")
+        lines.append("")
+    path = os.path.join(out_dir, "deliverable.md")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+    return path
+
+
 def write_qa(plan, out_dir):
     lines = ["# 问答准备（答案要点须回到源材料证据）", ""]
     for q in plan["qa"]:

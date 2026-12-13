@@ -1,80 +1,370 @@
 {
-  "peer": {
-    "id": "peer",
-    "name": "Peer researchers (same field)",
-    "name_zh": "专业同行",
-    "prior_knowledge": "Shares the paper's core methods, literature, and conventions.",
-    "familiar_terms": ["core terminology", "standard methods", "field-specific abbreviations"],
-    "likely_gaps": ["newly introduced technique", "dataset-specific details"],
-    "concerns": ["method novelty", "evidence strength", "reproducibility", "comparison to prior work"],
-    "qa_pressure": "high",
-    "jargon_policy": "retain",
-    "evidence_detail": "high",
-    "depth": {"intro": 0.08, "background": 0.10, "problem": 0.12, "method": 0.30, "results": 0.30, "conclusion": 0.10}
+ "peer": {
+  "id": "peer",
+  "name": "Peer researchers (same field)",
+  "name_zh": "专业同行",
+  "prior_knowledge": "Shares the paper's core methods, literature, and conventions.",
+  "familiar_terms": [
+   "core terminology",
+   "standard methods",
+   "field-specific abbreviations"
+  ],
+  "likely_gaps": [
+   "newly introduced technique",
+   "dataset-specific details"
+  ],
+  "concerns": [
+   "method novelty",
+   "evidence strength",
+   "reproducibility",
+   "comparison to prior work"
+  ],
+  "qa_pressure": "high",
+  "jargon_policy": "retain",
+  "evidence_detail": "high",
+  "depth": {
+   "intro": 0.08,
+   "background": 0.1,
+   "problem": 0.12,
+   "method": 0.3,
+   "results": 0.3,
+   "conclusion": 0.1
   },
-  "interdisciplinary": {
-    "id": "interdisciplinary",
-    "name": "Interdisciplinary / cross-field researchers",
-    "name_zh": "跨学科研究者",
-    "prior_knowledge": "Scientific literacy but unfamiliar with this subfield's terms and methods.",
-    "familiar_terms": ["general scientific method", "statistical common sense"],
-    "likely_gaps": ["domain terminology", "field-specific assumptions", "why the problem matters"],
-    "concerns": ["why the problem matters", "transferable insights", "limitations and scope"],
-    "qa_pressure": "medium",
-    "jargon_policy": "explain-all",
-    "evidence_detail": "medium",
-    "depth": {"intro": 0.08, "background": 0.25, "problem": 0.15, "method": 0.15, "results": 0.25, "conclusion": 0.12}
+  "section_time_ratios": {
+   "intro": [
+    0.03,
+    0.13
+   ],
+   "background": [
+    0.05,
+    0.15
+   ],
+   "problem": [
+    0.07,
+    0.17
+   ],
+   "method": [
+    0.25,
+    0.35
+   ],
+   "results": [
+    0.25,
+    0.35
+   ],
+   "conclusion": [
+    0.05,
+    0.15
+   ]
   },
-  "group": {
-    "id": "group",
-    "name": "Lab group meeting",
-    "name_zh": "组会成员",
-    "prior_knowledge": "Knows the lab's project context; wants progress and next steps.",
-    "familiar_terms": ["lab-specific terms", "ongoing project context"],
-    "likely_gaps": ["external background", "unfamiliar datasets"],
-    "concerns": ["progress", "obstacles and risks", "what is done vs. what is next"],
-    "qa_pressure": "medium",
-    "jargon_policy": "moderate",
-    "evidence_detail": "medium",
-    "depth": {"intro": 0.06, "background": 0.10, "problem": 0.10, "method": 0.25, "results": 0.35, "conclusion": 0.14}
+  "recommended_sec_per_slide": [
+   50,
+   80
+  ],
+  "cut_first_when_short": "method细节可压至论证链条，先砍背景铺垫"
+ },
+ "interdisciplinary": {
+  "id": "interdisciplinary",
+  "name": "Interdisciplinary / cross-field researchers",
+  "name_zh": "跨学科研究者",
+  "prior_knowledge": "Scientific literacy but unfamiliar with this subfield's terms and methods.",
+  "familiar_terms": [
+   "general scientific method",
+   "statistical common sense"
+  ],
+  "likely_gaps": [
+   "domain terminology",
+   "field-specific assumptions",
+   "why the problem matters"
+  ],
+  "concerns": [
+   "why the problem matters",
+   "transferable insights",
+   "limitations and scope"
+  ],
+  "qa_pressure": "medium",
+  "jargon_policy": "explain-all",
+  "evidence_detail": "medium",
+  "depth": {
+   "intro": 0.08,
+   "background": 0.25,
+   "problem": 0.15,
+   "method": 0.15,
+   "results": 0.25,
+   "conclusion": 0.12
   },
-  "committee": {
-    "id": "committee",
-    "name": "Review committee / defense",
-    "name_zh": "评审/答辩专家",
-    "prior_knowledge": "Expert evaluators; will probe contributions, evidence, and boundaries.",
-    "familiar_terms": ["field terminology", "evaluation criteria"],
-    "likely_gaps": ["implementation minutiae that do not affect the verdict"],
-    "concerns": ["contribution and novelty", "evidence strength", "limitations", "applicability"],
-    "qa_pressure": "very-high",
-    "jargon_policy": "retain",
-    "evidence_detail": "high",
-    "depth": {"intro": 0.06, "background": 0.10, "problem": 0.10, "method": 0.20, "results": 0.28, "conclusion": 0.26}
+  "section_time_ratios": {
+   "intro": [
+    0.03,
+    0.13
+   ],
+   "background": [
+    0.2,
+    0.3
+   ],
+   "problem": [
+    0.1,
+    0.2
+   ],
+   "method": [
+    0.1,
+    0.2
+   ],
+   "results": [
+    0.2,
+    0.3
+   ],
+   "conclusion": [
+    0.07,
+    0.17
+   ]
   },
-  "student": {
-    "id": "student",
-    "name": "Students / teaching audience",
-    "name_zh": "学生/教学听众",
-    "prior_knowledge": "Introductory level; needs motivation and scaffolding.",
-    "familiar_terms": ["textbook basics"],
-    "likely_gaps": ["advanced methods", "research frontier", "specialized terminology"],
-    "concerns": ["big picture", "intuition", "why the result matters"],
-    "qa_pressure": "low",
-    "jargon_policy": "explain-all",
-    "evidence_detail": "low",
-    "depth": {"intro": 0.10, "background": 0.30, "problem": 0.15, "method": 0.15, "results": 0.20, "conclusion": 0.10}
+  "recommended_sec_per_slide": [
+   60,
+   90
+  ],
+  "cut_first_when_short": "先砍方法实现细节，保留问题动机与结论直观"
+ },
+ "group": {
+  "id": "group",
+  "name": "Lab group meeting",
+  "name_zh": "组会成员",
+  "prior_knowledge": "Knows the lab's project context; wants progress and next steps.",
+  "familiar_terms": [
+   "lab-specific terms",
+   "ongoing project context"
+  ],
+  "likely_gaps": [
+   "external background",
+   "unfamiliar datasets"
+  ],
+  "concerns": [
+   "progress",
+   "obstacles and risks",
+   "what is done vs. what is next"
+  ],
+  "qa_pressure": "medium",
+  "jargon_policy": "moderate",
+  "evidence_detail": "medium",
+  "depth": {
+   "intro": 0.06,
+   "background": 0.1,
+   "problem": 0.1,
+   "method": 0.25,
+   "results": 0.35,
+   "conclusion": 0.14
   },
-  "industry": {
-    "id": "industry",
-    "name": "Industry / applied stakeholders",
-    "name_zh": "产业/应用听众",
-    "prior_knowledge": "Domain practice, not necessarily the academic literature.",
-    "familiar_terms": ["product/application terms"],
-    "likely_gaps": ["academic theory", "derivation detail"],
-    "concerns": ["practical impact", "cost and feasibility", "robustness at scale"],
-    "qa_pressure": "medium",
-    "jargon_policy": "explain-all",
-    "evidence_detail": "low",
-    "depth": {"intro": 0.08, "background": 0.15, "problem": 0.15, "method": 0.10, "results": 0.32, "conclusion": 0.20}
-  }
+  "section_time_ratios": {
+   "intro": [
+    0.02,
+    0.11
+   ],
+   "background": [
+    0.05,
+    0.15
+   ],
+   "problem": [
+    0.05,
+    0.15
+   ],
+   "method": [
+    0.2,
+    0.3
+   ],
+   "results": [
+    0.3,
+    0.4
+   ],
+   "conclusion": [
+    0.09,
+    0.19
+   ]
+  },
+  "recommended_sec_per_slide": [
+   60,
+   90
+  ],
+  "cut_first_when_short": "先砍次要结果页与表征细节，保留进度与风险"
+ },
+ "committee": {
+  "id": "committee",
+  "name": "Review committee / defense",
+  "name_zh": "评审/答辩专家",
+  "prior_knowledge": "Expert evaluators; will probe contributions, evidence, and boundaries.",
+  "familiar_terms": [
+   "field terminology",
+   "evaluation criteria"
+  ],
+  "likely_gaps": [
+   "implementation minutiae that do not affect the verdict"
+  ],
+  "concerns": [
+   "contribution and novelty",
+   "evidence strength",
+   "limitations",
+   "applicability"
+  ],
+  "qa_pressure": "very-high",
+  "jargon_policy": "retain",
+  "evidence_detail": "high",
+  "depth": {
+   "intro": 0.06,
+   "background": 0.1,
+   "problem": 0.1,
+   "method": 0.2,
+   "results": 0.28,
+   "conclusion": 0.26
+  },
+  "section_time_ratios": {
+   "intro": [
+    0.02,
+    0.11
+   ],
+   "background": [
+    0.05,
+    0.15
+   ],
+   "problem": [
+    0.05,
+    0.15
+   ],
+   "method": [
+    0.15,
+    0.25
+   ],
+   "results": [
+    0.23,
+    0.33
+   ],
+   "conclusion": [
+    0.21,
+    0.31
+   ]
+  },
+  "recommended_sec_per_slide": [
+   45,
+   75
+  ],
+  "cut_first_when_short": "先砍重复性证据页，保留创新点、边界与证据强度"
+ },
+ "student": {
+  "id": "student",
+  "name": "Students / teaching audience",
+  "name_zh": "学生/教学听众",
+  "prior_knowledge": "Introductory level; needs motivation and scaffolding.",
+  "familiar_terms": [
+   "textbook basics"
+  ],
+  "likely_gaps": [
+   "advanced methods",
+   "research frontier",
+   "specialized terminology"
+  ],
+  "concerns": [
+   "big picture",
+   "intuition",
+   "why the result matters"
+  ],
+  "qa_pressure": "low",
+  "jargon_policy": "explain-all",
+  "evidence_detail": "low",
+  "depth": {
+   "intro": 0.1,
+   "background": 0.3,
+   "problem": 0.15,
+   "method": 0.15,
+   "results": 0.2,
+   "conclusion": 0.1
+  },
+  "section_time_ratios": {
+   "intro": [
+    0.05,
+    0.15
+   ],
+   "background": [
+    0.25,
+    0.35
+   ],
+   "problem": [
+    0.1,
+    0.2
+   ],
+   "method": [
+    0.1,
+    0.2
+   ],
+   "results": [
+    0.15,
+    0.25
+   ],
+   "conclusion": [
+    0.05,
+    0.15
+   ]
+  },
+  "recommended_sec_per_slide": [
+   45,
+   70
+  ],
+  "cut_first_when_short": "先砍前沿对比，保留概念阶梯与完整推导链"
+ },
+ "industry": {
+  "id": "industry",
+  "name": "Industry / applied stakeholders",
+  "name_zh": "产业/应用听众",
+  "prior_knowledge": "Domain practice, not necessarily the academic literature.",
+  "familiar_terms": [
+   "product/application terms"
+  ],
+  "likely_gaps": [
+   "academic theory",
+   "derivation detail"
+  ],
+  "concerns": [
+   "practical impact",
+   "cost and feasibility",
+   "robustness at scale"
+  ],
+  "qa_pressure": "medium",
+  "jargon_policy": "explain-all",
+  "evidence_detail": "low",
+  "depth": {
+   "intro": 0.08,
+   "background": 0.15,
+   "problem": 0.15,
+   "method": 0.1,
+   "results": 0.32,
+   "conclusion": 0.2
+  },
+  "section_time_ratios": {
+   "intro": [
+    0.03,
+    0.13
+   ],
+   "background": [
+    0.1,
+    0.2
+   ],
+   "problem": [
+    0.1,
+    0.2
+   ],
+   "method": [
+    0.05,
+    0.15
+   ],
+   "results": [
+    0.27,
+    0.37
+   ],
+   "conclusion": [
+    0.15,
+    0.25
+   ]
+  },
+  "recommended_sec_per_slide": [
+   50,
+   80
+  ],
+  "cut_first_when_short": "先砍理论与公式，保留成本、性能与应用边界"
+ }
 }

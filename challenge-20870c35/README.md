@@ -16,10 +16,11 @@ Agent 负责语义判断（读题、抽证据、取舍、写 plan.json），确�
      → 问答(含敌意探针) → 渲染检查(亲眼看成品) → result.json(契约镜像)
 ```
 
-## 关键能力（v2 强化）
+## 关键能力（v3 强化）
 
+0. **Autopilot 确定性兜底**：不带 `--plan`（或 plan 损坏）时从材料直接确定性抽取种子计划并构建完整产物（claim/bullets/key_numbers/6 条 QA/局限页自动生成，判断字段标 `human_confirm`）；**模型零产出仍有完整可交付汇报**，模型时间只花在改判断字段。
 1. **产物优先主循环**：构建 → 读 checks.issues → **逐页打开渲染 PNG 亲眼看** → 修 plan → 重建（≤3 轮），把溢出/对比度/重复标题在交付前消灭。
-2. **真实模板继承 + 分节版式**：遍历所有 slide master 选版式（partname 消歧）；标题/议程/证据/KPI 卡片/对比/局限/结论七种版式；抗溢出字号阶梯（18→13pt 地板）+ 溢出如实上报；zip 归一化保证**字节级确定性重建**。
+2. **真实模板继承 + 分节版式**：遍历所有 slide master 选版式（partname 消歧）；标题/议程/证据/KPI 卡片/对比/局限/结论七种版式；抗溢出字号阶梯（18→16→14→12→11→10pt 地板，行高 1.32）+ 溢出如实上报；zip 归一化保证**字节级确定性重建**。
 3. **关键数字三重闸门**：`key_numbers.display` 必须逐字来自材料 → 逐字出现在页内可见文本（构建时检查）→ 成品回读复核（`key_number_not_visible` / `deck_key_number_missing`）。
 4. **证据矩阵闭合**：`page→sources` 与 `source→uses` 双向对账；被提取却未被引用的来源条目报 `source_item_unused`。
 5. **问答三态可答性 + 敌意探针**：`answerable/partially_answerable/not_answerable`；强制 `adversarial_confounding`（混杂/基线公平）与 `adversarial_generalization`（泛化）两条；答案数字必须在自身证据 quote 内。
@@ -40,7 +41,8 @@ python3 /skills/weekly-skill/run.py \
 
 产物（`/app/output`）：`talk.pptx`（可编辑+备注）、`talk.pdf`、`talk_p*.png`、
 `notes.md`、`qa.md`、`evidence.json`、`timing.json`、`timing.csv`、
-`tradeoffs.md`、`plan.json`、`result.json`（含 `evidence_matrix`、`phase_seconds`）。
+`tradeoffs.md`、`deliverable.md`（单文件可复核报告）、`plan.json`、
+`result.json`（含 `evidence_matrix`、`phase_seconds`、`render_verification`）。
 
 ## 本地自测矩阵
 
@@ -53,14 +55,17 @@ python3 /skills/weekly-skill/run.py \
 | 固定页数 / 缺章节 / 数值无出处 / 缺模板 | `slide_count_over_limit` / `missing_section` / `claim_number_not_in_quote` / `template_missing` |
 | key_numbers / 备注复读 / 敌意问答 / 三态可答性 / 矩阵闭合 / 泛标题 | `test_v2.py` |
 | 缺陷注入 A/B / 起始稿原地编辑 | `test_gain_check.py` / `test_adapt.py` |
+| autopilot 兜底（无 plan / 损坏 plan / sloppy plan） | `test_autopilot.py` |
 
 ```bash
-cd tests && python3 run_tests.py && python3 test_v2.py && python3 test_gain_check.py && python3 test_adapt.py
+cd tests && python3 run_tests.py && python3 test_v2.py && python3 test_gain_check.py && python3 test_adapt.py && python3 test_autopilot.py
 ```
 
 ### 真实材料多轮测试
 
 - **arXiv:1706.03762（Attention Is All You Need）**：第 1 轮闸门拦截两处真实错误（「2 BLEU」应为「2.0 BLEU」；「The」vs 原文「the」大小写）→ 修复后 success；4 分钟超时场景 must 页全保留、低优先级移入备用并诚实报 `still_over_budget`；评审听众+含问答契约全键镜像。
+- **arXiv:2203.15556（Chinchilla）**：autopilot 兜底 8 页（0 error），标题/问题/方法/结果/结论结构正确，结果页为真实指标句（Chinchilla vs Gopher）。
+- **autopilot 三材料验证**：Attention 8 页（0 error/3 warning，仅 claim 超长提示）、Chinchilla 8 页（0 error）、中文合成材料 6 页（0 error/0 warning，status=success）；PDF 回读核验 claims 8/8、CJK 字形正常。
 - **Energies 10.3390/en16176328**：作为第二份真实材料跑通全链路（见 RESearch 记录）。
 
 ## 原创性与许可

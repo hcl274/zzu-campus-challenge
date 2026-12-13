@@ -11,6 +11,7 @@
     "timing_json": "timing.json",
     "timing_csv": "timing.csv",
     "tradeoffs": "tradeoffs.md",
+    "deliverable": "deliverable.md",
     "plan": "plan.json",
     "pdf": "talk.pdf",
     "previews": [
@@ -33,7 +34,7 @@
     "overflow": [],
     "deterministic": true,
     "deterministic_method": "bytes",
-    "sha256": "ddb1a541aa0a3b2013f1c9d6106b25f4b31aaac405e74f90499edd424accb840",
+    "sha256": "ca611441de1739eea53ecc6c391dbf87f5493690dc08ae7a8b5065f6fb9148df",
     "verification": {
       "slide_count_ok": true,
       "no_placeholder_residue": true,
@@ -260,7 +261,7 @@
     "summary": {
       "errors": 0,
       "warnings": 0,
-      "info": 5
+      "info": 7
     },
     "issues": [
       {
@@ -282,6 +283,16 @@
         "level": "info",
         "code": "suggest_key_numbers",
         "message": "slide s9: visible numbers have no key_numbers declared — add key_numbers (display=verbatim source string) for the KPI highlights"
+      },
+      {
+        "level": "info",
+        "code": "number_repeated_across_claims",
+        "message": "number '650' appears in 2 claims (s1, s4) — keep each key figure on exactly one slide"
+      },
+      {
+        "level": "info",
+        "code": "number_repeated_across_claims",
+        "message": "number '500' appears in 3 claims (s7, s8, s9) — keep each key figure on exactly one slide"
       },
       {
         "level": "info",
@@ -316,15 +327,21 @@
     "notes": "boolean",
     "evidence": "boolean"
   },
-  "phase_seconds": {
-    "started_at": 1797159248.9481966,
-    "case_read": 0.1,
-    "timing": 0.27,
-    "deck": 1.01,
-    "outputs": 1.35,
-    "render": 5.51
+  "render_verification": {
+    "claims_found": 9,
+    "claims_checked": 9,
+    "cjk_rendered": true,
+    "error": null
   },
-  "deadline_seconds": 900.0,
+  "phase_seconds": {
+    "started_at": 1797179151.4198914,
+    "case_read": 0.14,
+    "timing": 0.34,
+    "deck": 1.08,
+    "outputs": 1.58,
+    "render": 5.96
+  },
+  "deadline_seconds": 300.0,
   "material": {
     "material.md": "text"
   }

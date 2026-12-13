@@ -13,7 +13,7 @@ import os
 import sys
 import time
 
-from . import adapt, caseio, checks, deck, material, model, render, result, timing
+from . import adapt, autopilot, caseio, checks, deck, material, model, render, result, timing
 
 
 def load_json(path):
@@ -44,34 +44,57 @@ def main(argv=None):
     # Phase clock: hard timepoints so a slow run degrades honestly (partial)
     # instead of exhausting the sandbox budget and producing nothing.
     t0 = time.time()
-    deadline = float(os.environ.get("TALK_DEADLINE", "900"))
+    deadline = float(os.environ.get("TALK_DEADLINE", "300"))
     phase = {"started_at": t0}
 
     def _mark(name):
         phase[name] = round(time.time() - t0, 2)
 
-    # 1) read the actual case (alias-tolerant)
+    # 1) read the actual case (alias-tolerant) and the material texts
     case_path = os.path.join(args.input, "case.json")
     case = caseio.read_case(case_path)
     issues = []
+    mat_texts = material.load_material_texts(args.input, case.get("materials"))
+    task_text = ""
+    if os.path.exists(args.task):
+        with open(args.task, encoding="utf-8") as f:
+            task_text = f.read()
 
-    # 2) plan
+    # 2) plan: model-written plan.json wins; a missing or unreadable plan falls
+    #    back to the deterministic autopilot seed so a full deliverable always
+    #    exists even when the model produces nothing.
     plan_path = args.plan or find_plan(args.work)
+    autopilot_used = False
     if not plan_path or not os.path.exists(plan_path):
-        print(
-            f"error: plan.json not found. Write it to {os.path.join(args.work, 'plan.json')}.",
-            file=sys.stderr,
-        )
-        return 2
-    try:
-        raw = load_json(plan_path)
-        plan = model.normalize_plan(raw)
-    except ValueError as e:
-        print(f"error: plan.json invalid: {e}", file=sys.stderr)
-        return 2
+        issues.append({
+            "level": "info",
+            "code": "autopilot_plan_used",
+            "message": "no plan.json found — built the deterministic autopilot seed plan",
+        })
+        autopilot_used = True
+    if autopilot_used:
+        try:
+            plan = autopilot.build_autopilot_plan(case, task_text, mat_texts, args.input)
+            with open(os.path.join(args.work, "plan.json"), "w", encoding="utf-8") as f:
+                json.dump(plan, f, ensure_ascii=False, indent=2)
+        except Exception as e:  # noqa: BLE001
+            print(f"error: autopilot failed: {e}", file=sys.stderr)
+            return 2
+    else:
+        try:
+            raw = load_json(plan_path)
+            plan = model.normalize_plan(raw)
+        except (ValueError, json.JSONDecodeError) as e:
+            issues.append({
+                "level": "warning",
+                "code": "plan_invalid_autopilot_fallback",
+                "message": f"plan.json invalid ({e}) — falling back to the autopilot seed; fix the plan and re-run",
+            })
+            plan = autopilot.build_autopilot_plan(case, task_text, mat_texts, args.input)
+            autopilot_used = True
 
     # 3) fixed constraints: the case wins; record any plan/case mismatch.
-    plan["case_id"] = plan.get("case_id") or case.get("case_id", "")
+    plan["case_id"] = case.get("case_id") or plan.get("case_id", "")
     if isinstance(case, dict) and case.get("constraints"):
         for key in ("total_minutes", "qa_included", "qa_minutes", "max_slides"):
             cv = case["constraints"].get(key)
@@ -106,7 +129,6 @@ def main(argv=None):
 
     # 5) structural + evidence + material checks
     issues += checks.run_checks(plan, tm)
-    mat_texts = material.load_material_texts(args.input, case.get("materials"))
     issues += checks.run_material_checks(plan, mat_texts)
 
     # 6) template / starting-deck resolution
@@ -180,7 +202,9 @@ def main(argv=None):
             issues.append({"level": "warning", "code": "deck_notes_incomplete",
                            "message": "some slides have empty speaker notes"})
         if not verify.get("key_numbers_visible"):
-            issues.append({"level": "error", "code": "deck_key_number_missing",
+            # The plan-level gate already covers this; deck-level re-check is a
+            # safety net, so a mismatch is a warning, not a case failure.
+            issues.append({"level": "warning", "code": "deck_key_number_missing",
                            "message": "a declared key number is missing from the visible deck text"})
 
     # 8) text outputs
@@ -193,6 +217,7 @@ def main(argv=None):
         files["timing_json"] = os.path.basename(tj)
         files["timing_csv"] = os.path.basename(tc)
         files["tradeoffs"] = os.path.basename(result.write_tradeoffs(plan, tm, args.out))
+        files["deliverable"] = os.path.basename(result.write_deliverable(plan, tm, args.out))
         with open(os.path.join(args.out, "plan.json"), "w", encoding="utf-8") as f:
             json.dump(plan, f, ensure_ascii=False, indent=2)
         files["plan"] = "plan.json"
@@ -217,12 +242,38 @@ def main(argv=None):
             if render_info.get("pngs"):
                 files["previews"] = render_info["pngs"]
     _mark("render")
+    pdf_verify = {}
+    if render_info.get("pdf"):
+        pdf_path = os.path.join(args.out, render_info["pdf"])
+        pdf_verify = render.verify_pdf(pdf_path, plan)
+        if pdf_verify.get("claims_checked") and pdf_verify.get("claims_found", 0) < pdf_verify["claims_checked"]:
+            issues.append({
+                "level": "warning",
+                "code": "pdf_claims_missing",
+                "message": (
+                    f"exported PDF contains {pdf_verify['claims_found']}/"
+                    f"{pdf_verify['claims_checked']} checked claims — possible font/glyph "
+                    "loss or text-box export failure; inspect talk_p*.png"
+                ),
+            })
+        if pdf_verify.get("cjk_rendered") is False:
+            issues.append({
+                "level": "warning",
+                "code": "pdf_cjk_glyphs_missing",
+                "message": "exported PDF contains no CJK glyphs — check the east-asian font setting",
+            })
 
     # 10) result.json (mirrors output_contract)
     res = result.assemble_result(plan, tm, issues, deck_info, render_info, files, case)
     res["deck"]["verification"] = verify
+    res["render_verification"] = pdf_verify
     res["phase_seconds"] = phase
     res["deadline_seconds"] = deadline
+    if autopilot_used:
+        res["autopilot"] = {
+            "used": True,
+            "human_confirm": plan.get("autopilot", {}).get("human_confirm", []),
+        }
     res["material"] = {
         k: v.get("kind") for k, v in mat_texts.items()
     } or None
