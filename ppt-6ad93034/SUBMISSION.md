@@ -9,88 +9,62 @@
 多轮迭代后无法回到上一版。
 
 本作品针对「**已有 PPT 的精确局部编辑**」与「**从材料按模板生成可编辑 PPT**」两类任务，
-给出一个可被 Agent 调用、零第三方依赖、可复跑的 Skill：它只改该改的对象，母版/版式/主题
-字节级不变，逐页记录证据与 diff，并用真实渲染（LibreOffice→PDF→PNG）做逐页检查。
+给出一个可被 Agent 调用、零第三方依赖、可复跑的 Skill。它把最容易失分的点——编数字、
+画假图、改坏母版、不查渲染——在**脚本层**变成可失败的校验门，而不是只靠提示词约束。
 
 ## 好作品
 
-**交付物**：`SKILL.md`（编排指令）+ `scripts/deck.py`、`scripts/decklib.py`（确定性工具）。
+**交付物**：`SKILL.md`（编排指令）+ `references/`（纪律/语法/受众/异常/映射文档）+
+`scripts/deck.py`、`scripts/decklib.py`（确定性工具，仅 Python 标准库 + soffice/pdftoppm/pdftotext）。
 
-**核心能力（OOXML 部件级，仅 Python 标准库 + soffice/pdftoppm/pdftotext）**：
+**内容纪律（写进 SKILL.md + references/，由工具硬校验）**：
 
-1. **读取与索引**：解析 PPTX 包，输出每页 shape_id、名称、占位符 type/idx、文本、
-   几何位置、图片、表格、备注、版式，以及母版/版式/主题/notesMaster 的部件指纹。
-2. **写白名单**：只写 slide / notesSlide / media / 关系 / `[Content_Types]`，
-   绝不改写 slideMaster / slideLayout / theme / notesMaster；保存后重开文件校验。
-3. **局部编辑**：改标题/正文（按 shape_id 或唯一占位符定位、保留 run 样式）、替换图片
-   （原位替换 media 字节 + 等比 contain 适配、不裁切不变形）、插入图片/原生可编辑表格、
-   增删页、调页序、写演讲者备注（映射到 notesMaster 的 body 占位符）。带**受保护 token
-   守卫**：正文数字/百分数/小数/`Fig·Table·图·表·式 N` 编号在编辑中被增删时自动告警。
-4. **生成**：从模板母版/版式出发，清空模板自带页面，按版式占位符建页，填充标题/副标题/
-   要点/备注/图片/表格/**原生可编辑图表**。
-5. **原生可编辑图表**：从真实数据生成 `c:chart` 柱状/折线图 + 内嵌 Excel 数据表，
-   `numRef/strRef` cache 与 workbook 自动一致性审计；改数在 PowerPoint/LibreOffice 里
-   可再编辑，不把位图猜成数值。
-6. **diff 与不变量**：逐部件、逐页、逐形状字节级 diff；受保护部件哈希一致证明
-   「母版未动」；输出确定性（同一输入+同一计划两次运行字节一致，可复跑、可回退）。
-7. **渲染与布局**：soffice 出 PDF、pdftoppm 出 PNG、pdftotext -bbox 做越界检查；
-   另提供无渲染的**文本高度估算**（CJK≈1.0、西文 0.52 字宽）做溢出预检；无渲染器时
-   诚实降级，不假装渲染。
-8. **result.json**：原样保留 case.json 的 `case_id` 与全部 `output_contract` 字段
-   （dict / list / JSON-Schema 三种契约形态均识别），再附加
-   status/notes/sources/uncertainty/change_records/evidence/artifacts，并对 evidence
-   做 file/locator/claim 完整性校验。
+1. **一页一主张，主张即标题**：拒绝「结果/方法」类话题标签，标题必须是可证伪的结论句；
+   `build` 输出 `claim_titles` 校验，标签标题/过短标题自动告警。
+2. **数字逐字溯源**：每个数字保留原文有效位数、禁止取整；找不到出处的数字写 `not reported`。
+   `verify --source` 把页上每个数字与原文语料逐字比对，未命中报 `ungrounded_number` 并 exit 1
+   （而非仅告警）。
+3. **图表三态**：有数据表→原生图表重绘；照片/示意图/无数据→`figure` 占位 `cite-original`；
+   不可读→占位 + uncertainty。**绝不画「近似像论文」的假曲线。**
+4. **每页证据页脚**：每页底部自动写入 `slide N/M · Fig.N · §X.Y`，数字/主张可在几秒内被核对。
 
-**调用方式**：`deck.py inspect|build|edit|diff|render|estimate|finalize`，七个子命令覆盖全流程。
-详见 `SKILL.md` 与 `examples/`。
+**工程能力（OOXML 部件级）**：
 
-**适用条件**：任务提供 PPTX/POTX（含母版+版式）与科研材料（PDF/文本/数据/图件）；
-目标是生成可编辑 PPTX 或对已有 PPTX 做局部修改。**不适用**：纯位图幻灯片的矢量化、
-统计图表的数据可视化算法本身、论文精读与文献综述。
+- **写白名单**：只写 slide / notesSlide / media / 关系 / `[Content_Types]`，绝不改写
+  slideMaster / slideLayout / theme / notesMaster；保存后重开校验。
+- **局部编辑**：改标题/正文（保留 run 样式）、原位换图（contain 等比适配）、插图片/原生表格、
+  增删页、调页序、写备注；带受保护 token 守卫（数字/图号/表号增删告警）。
+- **原生可编辑图表**：`c:chart` 柱状/折线 + 内嵌 Excel 数据表，cache 与 workbook 自动一致性审计。
+- **diff 与不变量**：逐部件/逐页/逐形状字节级 diff；受保护部件哈希证明「母版未动」；输出确定性
+  （同输入两次运行字节一致）。
+- **渲染与校验**：soffice→PDF→pdftoppm→PNG + pdftotext -bbox 越界检查；无渲染文本高度估算
+  （CJK/西文分宽）+ 每页字符量上限；无渲染器诚实降级。
+- **可失败的 verify 门**：数字溯源、主张标题、证据完整性、溢出、页容量、母版未动六项，任一不过
+  exit 1；`selftest` 注入缺陷断言「门」真的能检出，而非橡皮图章。
+- **result.json**：原样保留 case_id 与全部 output_contract 字段（dict/list/schema 三形态），
+  未产出字段补 null 并披露。
 
-**限制（诚实声明）**：
-- 原生图表支持柱状/折线两类；饼图/散点等类型本版未覆盖。图表数值必须来自真实材料，
-  且 cache 与内嵌数据一致性由 `audit` 校验；缺失数据不画假图。
-- 文本替换对单 shape 内多 run 混合格式会保留首个 run 样式（跨 run 精细格式按原文保留，
-  不做样式猜测）。
-- `replace_text_global` 只作用于幻灯片正文文本（`a:t`），不穿透图表/表格/备注里的数据；
-  这类对象请用对应的 `add_chart`/`add_table`/`set_notes` 针对性修改。
-- 布局占位符类型从母版 `idx→type` 推断；极少数自定义版式若母版无对应占位符会如实告警。
+**调用方式**：`deck.py inspect|build|edit|diff|render|estimate|verify|selftest|finalize`。
+
+**适用条件**：任务提供 PPTX/POTX（含母版+版式）与科研材料（PDF/文本/数据/图件）。**不适用**：
+纯位图幻灯片矢量化、数据可视化算法本身、论文精读与文献综述。
 
 ## 好效果
 
-**本地实测（真实运行，非平台评测）**：用 python-pptx 生成含标题页/内容页/图片/备注的
-基准稿，逐项执行并复核，结果如下：
+**本地自测（synthetic fixture，非官方案例）**：仓库自带 `fixtures/`（合成论文约 60 个数字、
+4 图 2 表、16:9 母版模板、output_contract 契约），`scripts/selftest.py` 一条命令复跑：
 
-| 检查项 | 结果 |
-|---|---|
-| 只修改一页标题 | 通过：仅第 0 页变化，其余页字节级不变 |
-| 只替换一幅图 | 通过：仅目标图变化，contain 等比适配，母版未动 |
-| 调整页序 | 通过：页序按计划重排 |
-| 插入新页 | 通过：按版式新建页并填入标题 |
-| 修改备注 | 通过：备注文本更新，python-pptx 可读 |
-| 更新交叉引用 | 通过：全局替换 Fig/要点编号 |
-| 保护未修改页面 | 通过：未修改页 shapes 逐项一致，母版/版式/主题哈希一致 |
-| 重复运行同一修改 | 通过：两次输出 sha256 完全一致（幂等，无累积插页） |
-| 渲染与越界 | 通过：LibreOffice 出 PDF/PNG，页数一致，无越界 |
-| 原生可编辑图表 | 通过：柱状图真实渲染（分组、轴、图例正确），python-pptx 可重开，cache 与内嵌数据 0 处不一致 |
-| 受保护 token 守卫 | 通过：编辑把「WMT14」改写为「WMT 2014」时自动标出新增数字「2014」待核 |
-| 契约 dict/list/schema | 通过：三种 output_contract 形态均原样保留字段与值，缺失字段补 null 并披露 |
-| 无渲染溢出预检 | 通过：逐形状文本高度估算（CJK/西文分宽），与真实渲染交叉验证 |
+- 合格链 build → verify → render 全绿（8 页、0 溢出、0 页过密、数字全部溯源、证据页脚齐全）；
+- 注入缺陷 3/3 全部被 `verify` 检出（编造数字 `99.9`、话题标签标题「结果」、证据缺 file/locator）。
 
-以上由 `scripts/` 在真实环境（soffice/pdftoppm 可用）运行得到。
+**结构性增益（`scripts/gain_check.py`，诚实声明）**：同一合成论文上，本 Skill 产出 8 页
+（页数约束 6–10 内、0 个不可溯源数字、0 母版违例）；确定性「按段落整段搬运」代理产出 17 页
+（超约束 7 页）。唯一有区分度的可测指标是 `slides_over_constraint`（0 vs 17）。**未主张**：
+页面质量提升、返工轮次减少、真实 base-agent 对照、官方评分——这些以平台在 3 个固定案例上的
+对照测评为准，本提交不附带自造对照、正式案例答案或分数。
 
-**真实论文端到端（多轮迭代）**：取开源论文 *Attention Is All You Need*（arXiv:1706.03762）
-为材料，真实抽取标题/摘要/方法/BLEU 基准数字，生成 5 页汇报（含用 Table 2 真实数据
-28.4/41.8 vs 25.16/40.46 画的原生柱状图）→ 真实渲染 5 页无越界 → 第二轮编辑（改标题、
-改备注、全局替换、改结论页正文）→ 再渲染。结果：图表 cache 0 处不一致、`protected_unchanged`
-为 true、diff 仅落在目标页、token 守卫正确告警数字变化、result.json 完整保留契约字段。
+**真实运行证据（非平台评测）**：见 `references/measured-gain.md` 与仓库提交历史；核心机制
+（幂等、母版不变量、数字溯源、渲染核验、契约保留）均可在本地复跑验证。
 
-**关于公平对照**：平台统一用「基础 Agent vs 加载本 Skill 的 Agent」在 3 个固定案例上
-比较，对照与白板由平台提供。本提交不附带自造对照、正式案例答案或分数；**好效果的
-定量增益以平台测评结果为准**，此处只提供可复跑的本地真实运行证据与确定性保证
-（幂等、母版不变量、证据映射、渲染核验），这些正是降低返工轮次与「改坏母版/塌版」
-风险的机制性依据。
-
-**不做的事**：不编造数据、不伪造渲染、不把位图猜成数值；材料缺失/无法判断/运行失败
-分别记录在 `uncertainty` 与 `result.json`。
+**不做的事**：不编造数据、不伪造渲染、不把位图猜成数值；材料缺失/无法判断/运行失败分别记录在
+`uncertainty` 与 `result.json`。

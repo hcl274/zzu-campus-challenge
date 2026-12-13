@@ -1,25 +1,34 @@
 {
   "title": "示例：从论文生成学术汇报（示意，非正式案例）",
-  "evidence": [
-    {"page": 0, "claim": "报告标题", "source": {"file": "paper.pdf", "locator": "title"}}
-  ],
   "slides": [
     {
       "layout": "Title Slide",
-      "title": "研究问题一句话",
+      "role": "title",
+      "claim": "本方法把准确率从 91.3 提升到 94.6",
       "subtitle": "作者 · 期刊 · 年份",
-      "notes": "开场：问题是什么、为什么重要。",
-      "evidence": [{"claim": "研究问题", "source": {"file": "paper.pdf", "locator": "Abstract"}}]
+      "notes": "开场 30 秒：问题、贡献、关键数字（+3.3）。",
+      "evidence": [{"claim": "主贡献", "source": {"file": "paper.pdf", "locator": "Abstract"}}]
     },
     {
       "layout": "Title and Content",
-      "title": "主要结果",
-      "bullets": ["结果一（Fig 2）", "结果二（Table 1）"],
-      "image": "/input/fig2.png",
-      "x": 0, "y": 3000000, "cx": 9144000, "cy": 3800000,
-      "chart": {"categories": ["A", "B"], "series": [{"name": "Model", "values": [0.92, 0.94]}], "kind": "column", "x": 0, "y": 1400000, "cx": 6000000, "cy": 3500000, "source_note": "Fig 2 / Table 1"},
-      "notes": "讲解每条结果与证据的对应。",
-      "evidence": [{"claim": "结果一", "source": {"file": "paper.pdf", "locator": "§3.2 / Fig 2"}}]
+      "role": "result",
+      "claim": "两阶段门控先召回 128 段再精选 24 段",
+      "bullets": ["准确率 94.6（+3.3）[Table 1]", "延迟降低 12% [Fig 2]"],
+      "chart": {"categories": ["基线", "本文"], "series": [{"name": "准确率", "values": [91.3, 94.6]}],
+                "kind": "column", "x": 0, "y": 1400000, "cx": 6000000, "cy": 3500000,
+                "source_note": "Table 1"},
+      "notes": "读柱状图与 Table 1，讲每个数字出处。",
+      "evidence": [{"claim": "主结果", "source": {"file": "paper.pdf", "locator": "Table 1 / Fig 2"}}]
+    },
+    {
+      "layout": "Title and Content",
+      "role": "result",
+      "claim": "去除门控后准确率回落到 92.1",
+      "bullets": ["无门控 92.1（−2.5）[Table 3]"],
+      "figure": {"mode": "cite-original", "ref": "Fig 3", "source": "paper.pdf",
+                 "caption": "门控消融实验", "locator": "Fig 3 / Table 3"},
+      "notes": "读消融：门控是关键组件。",
+      "evidence": [{"claim": "消融", "source": {"file": "paper.pdf", "locator": "Table 3 / Fig 3"}}]
     }
   ]
 }

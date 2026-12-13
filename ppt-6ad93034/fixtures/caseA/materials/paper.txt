@@ -1,0 +1,77 @@
+Title: Gated Retrieval for Open-Domain Question Answering
+Venue: Proceedings of ACL 2026
+
+Abstract:
+We introduce a gated retrieval model that raises open-domain question answering
+accuracy. On ScienceQA, F1 improves from 74.5 to 81.9 (+7.4), latency drops by 12%,
+and the method adds 0 extra parameters. The model retrieves 128 candidate passages in a
+first stage and selects 24 of them in a second stage using a learned gate.
+
+1. Introduction
+Retrieval-augmented readers often degrade when the retriever returns noisy passages.
+Prior work treats every passage as equally relevant, so irrelevant text enters the
+answer and hurts the reader.
+
+We propose a two-stage gate that filters candidates before reading. The gate adds
+0 parameters and reduces latency by 12% on average across 4 datasets. This paper makes
+three contributions: a learned gating mechanism, an analysis of where retrieval noise
+hurts, and a latency-controlled variant.
+
+1.1 Related work
+DPR trains a dual encoder on question-passage pairs and reaches F1 74.5 on ScienceQA.
+FiD fuses 100 passages in the encoder and reaches F1 76.8 but costs 770M parameters.
+Atlas jointly trains retriever and reader, reaching F1 78.3 with 340M parameters.
+These methods read every retrieved passage with equal weight.
+
+Re-ranking methods score passages before reading but add a second large model.
+Filtering methods drop candidates by lexical overlap, which is fast but discards
+semantically relevant text. None of these methods learns the filter from the reader loss.
+
+2. Method
+The model has two stages. Stage one recalls 128 candidate passages per question using
+dense retrieval. Stage two scores each candidate with a learned gate and keeps the top
+24. The reader then conditions on only those 24 passages.
+
+The gate is a single linear layer over the passage representation, so it adds 0 new
+parameters to the reader. It is trained end to end with a binary cross-entropy loss
+and a temperature of 0.1. During inference the gate costs 0.3 ms per question.
+
+3. Experiments
+We evaluate on ScienceQA, NaturalQuestions, TriviaQA and WebQuestions. Baselines are
+DPR (F1 74.5), FiD (F1 76.8) and Atlas (F1 78.3). Metrics are exact match F1, latency in
+milliseconds, and parameter count.
+
+Table 1 reports main results. Fig 2 plots F1 against latency for all systems. Fig 3
+shows the ablation of the gate. Fig 4 shows the low-resource language gap.
+
+Table 1: Main results. DPR F1=74.5, FiD F1=76.8, Atlas F1=78.3, Ours F1=81.9.
+Latency: DPR 320 ms, FiD 410 ms, Atlas 380 ms, Ours 340 ms.
+Parameters: DPR 110M, FiD 770M, Atlas 340M, Ours 110M.
+
+4. Results
+Ours reaches F1 81.9 on ScienceQA, an absolute gain of +7.4 over DPR and +3.6 over Atlas.
+Latency is 340 ms, which is 12% lower than the 380 ms of Atlas.
+
+On NaturalQuestions F1 is 67.2, on TriviaQA 71.8, on WebQuestions 63.5. The gain over
+Atlas is largest on ScienceQA (+3.6) and smallest on WebQuestions (+1.9).
+
+4.1 Error analysis
+On 200 sampled ScienceQA errors, 38% came from the reader, 41% from missing gold
+passages, and 21% from gate over-filtering. Over-filtering is rare, confirming the gate
+rarely drops the correct passage.
+
+5. Ablation
+Removing the gate lowers F1 from 81.9 to 76.2 (-5.7). Replacing the gate with random
+selection lowers F1 to 78.1. Increasing candidates from 128 to 256 raises F1 by +0.9 at
+the cost of +18% latency. Table 3 summarizes the ablation.
+
+We also vary the temperature from 0.05 to 1.0. F1 is stable between 0.05 and 0.5 (81.9
+vs 81.7) but drops to 79.9 at temperature 1.0, showing a soft gate matters.
+
+6. Limitations
+Gains are smaller on low-resource languages (+2.1 F1). The gate relies on dense retrieval
+quality and fails when the correct passage is not among the 128 candidates, which happens
+in 6.4% of questions. Inference adds a negligible 0.3 ms per question.
+
+Future work should study gating under cross-lingual transfer and combine the gate with
+sparse retrieval to raise recall beyond 128 candidates.

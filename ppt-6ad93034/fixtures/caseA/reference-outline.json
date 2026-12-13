@@ -1,0 +1,191 @@
+{
+  "title": "Gated Retrieval for Open-Domain QA",
+  "slides": [
+    {
+      "layout": "Title Slide",
+      "role": "title",
+      "claim": "门控检索把 ScienceQA 的 F1 从 74.5 提升到 81.9",
+      "subtitle": "Anonymous · ACL 2026",
+      "notes": "开场 30 秒：问题、贡献、三个关键数字（+7.4 F1、−12% 延迟、0 额外参数）。",
+      "evidence": [
+        {
+          "claim": "主贡献",
+          "source": {
+            "file": "paper.txt",
+            "locator": "Abstract"
+          }
+        }
+      ]
+    },
+    {
+      "layout": "Title and Content",
+      "role": "background",
+      "claim": "噪声段落进入答案，是检索增强阅读的主要退化来源",
+      "bullets": [
+        "已有检索器把每个段落等同看待",
+        "无关文本因此进入答案",
+        "现有方案：DPR 74.5、FiD 76.8、Atlas 78.3"
+      ],
+      "notes": "为何值得研究：噪声是主要瓶颈，三个基线给出参照。",
+      "evidence": [
+        {
+          "claim": "噪声问题",
+          "source": {
+            "file": "paper.txt",
+            "locator": "§1"
+          }
+        }
+      ]
+    },
+    {
+      "layout": "Title and Content",
+      "role": "gap",
+      "claim": "已有检索器缺少在阅读前过滤候选的机制",
+      "bullets": [
+        "无门控 → 噪声进入答案",
+        "本文：两阶段门控先过滤再读"
+      ],
+      "notes": "缺口 + 本文主张，形成转折。",
+      "evidence": [
+        {
+          "claim": "缺口",
+          "source": {
+            "file": "paper.txt",
+            "locator": "§1"
+          }
+        }
+      ]
+    },
+    {
+      "layout": "Title and Content",
+      "role": "method",
+      "claim": "两阶段门控：先召回 128 段，再精选 24 段",
+      "bullets": [
+        "阶段一：稠密检索召回 128 段",
+        "阶段二：门控打分保留 top 24",
+        "温度 0.1，端到端训练"
+      ],
+      "notes": "方法一页：门控是核心机制，0 额外参数。",
+      "evidence": [
+        {
+          "claim": "方法",
+          "source": {
+            "file": "paper.txt",
+            "locator": "§2"
+          }
+        }
+      ]
+    },
+    {
+      "layout": "Title and Content",
+      "role": "result",
+      "claim": "Ours 在 ScienceQA 上 F1 达 81.9，超过 Atlas 3.6 分",
+      "bullets": [
+        "DPR 74.5 / FiD 76.8 / Atlas 78.3 / Ours 81.9",
+        "延迟 340 ms，比 Atlas 低 12%"
+      ],
+      "chart": {
+        "categories": [
+          "DPR",
+          "FiD",
+          "Atlas",
+          "Ours"
+        ],
+        "series": [
+          {
+            "name": "F1",
+            "values": [
+              74.5,
+              76.8,
+              78.3,
+              81.9
+            ]
+          }
+        ],
+        "kind": "column",
+        "x": 0,
+        "y": 1400000,
+        "cx": 6000000,
+        "cy": 3500000,
+        "source_note": "Table 1"
+      },
+      "notes": "读柱状图与 Table 1，讲每个数字出处。",
+      "evidence": [
+        {
+          "claim": "主结果",
+          "source": {
+            "file": "paper.txt",
+            "locator": "Table 1 / Fig 2"
+          }
+        }
+      ]
+    },
+    {
+      "layout": "Title and Content",
+      "role": "result",
+      "claim": "去除门控后 F1 回落到 76.2，下降 5.7 分",
+      "bullets": [
+        "无门控 76.2（−5.7）",
+        "随机选择 78.1",
+        "候选 128→256：+0.9 F1 / +18% 延迟"
+      ],
+      "figure": {
+        "mode": "cite-original",
+        "ref": "Fig 3",
+        "source": "paper.txt",
+        "caption": "门控消融实验",
+        "locator": "Fig 3 / Table 3"
+      },
+      "notes": "读消融：门控是关键组件，随机门控不如学得门控。",
+      "evidence": [
+        {
+          "claim": "消融",
+          "source": {
+            "file": "paper.txt",
+            "locator": "§5 / Table 3"
+          }
+        }
+      ]
+    },
+    {
+      "layout": "Title and Content",
+      "role": "discussion",
+      "claim": "低资源语言增益仅 +2.1，且依赖 128 候选召回质量",
+      "bullets": [
+        "低资源语言 +2.1 F1",
+        "6.4% 问题正确段不在候选内",
+        "推理增量 0.3 ms"
+      ],
+      "notes": "主动暴露局限：适用边界与代价。",
+      "evidence": [
+        {
+          "claim": "局限",
+          "source": {
+            "file": "paper.txt",
+            "locator": "§6"
+          }
+        }
+      ]
+    },
+    {
+      "layout": "Title and Content",
+      "role": "conclusion",
+      "claim": "三个数字记住这篇工作：+7.4 F1、−12% 延迟、0 额外参数",
+      "bullets": [
+        "F1 +7.4",
+        "延迟 −12%",
+        "0 额外参数"
+      ],
+      "notes": "结论与 gap 呼应，三句话收尾。",
+      "evidence": [
+        {
+          "claim": "结论",
+          "source": {
+            "file": "paper.txt",
+            "locator": "Abstract"
+          }
+        }
+      ]
+    }
+  ]
+}

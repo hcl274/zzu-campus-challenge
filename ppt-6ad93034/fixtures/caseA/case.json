@@ -1,0 +1,15 @@
+{
+  "case_id": "synthetic-caseA",
+  "task": "生成一篇论文汇报学术 PPT（听众：答辩委员会；时长 12 分钟；页数 6-10 页）",
+  "output_contract": {
+    "status": "success",
+    "artifacts": {
+      "pptx": "/app/output/deck.pptx",
+      "render_pdf": "/app/output/render/deck.pdf",
+      "render_png": "/app/output/render/slide-1.png",
+      "evidence": "/app/output/evidence.json",
+      "diff": "/app/work/diff.json",
+      "version": "/app/work/edit_report.json"
+    }
+  }
+}

@@ -654,6 +654,63 @@ class Deck:
         self.set_shape_text(idx, sh["shape_id"], text)
         return sh["shape_id"]
 
+    def add_text_box(self, idx, text, x, y, cx, cy, name="Text", size_pt=None, bold=False) -> str:
+        """插入一个带显式几何的文本框(证据页脚 / 图占位 / 备注标签等)。返回 shape_id。"""
+        part = self.slide_part(idx)
+        root = parse_xml(self.parts[part])
+        spTree = root.find(f"{q('p:cSld')}/{q('p:spTree')}")
+        shape_id = str(self._next_shape_id(spTree))
+        sp = ET.Element(q("p:sp"))
+        nv = ET.SubElement(sp, q("p:nvSpPr"))
+        ET.SubElement(nv, q("p:cNvPr"), {"id": shape_id, "name": name})
+        cNvSpPr = ET.SubElement(nv, q("p:cNvSpPr"))
+        ET.SubElement(cNvSpPr, q("a:spLocks"), {"noGrp": "1"})
+        ET.SubElement(nv, q("p:nvPr"))
+        spPr = ET.SubElement(sp, q("p:spPr"))
+        xfrm = ET.SubElement(spPr, q("a:xfrm"))
+        ET.SubElement(xfrm, q("a:off"), {"x": str(int(x)), "y": str(int(y))})
+        ET.SubElement(xfrm, q("a:ext"), {"cx": str(int(cx)), "cy": str(int(cy))})
+        prst = ET.SubElement(spPr, q("a:prstGeom"), {"prst": "rect"})
+        ET.SubElement(prst, q("a:avLst"))
+        txBody = ET.SubElement(sp, q("p:txBody"))
+        ET.SubElement(txBody, q("a:bodyPr"))
+        ET.SubElement(txBody, q("a:lstStyle"))
+        for para in str(text).split("\n"):
+            p = ET.SubElement(txBody, q("a:p"))
+            r = ET.SubElement(p, q("a:r"))
+            if size_pt or bold:
+                rPr = ET.SubElement(r, q("a:rPr"))
+                if size_pt:
+                    rPr.set("sz", str(int(round(float(size_pt) * 100))))
+                if bold:
+                    rPr.set("b", "1")
+            t = ET.SubElement(r, q("a:t"))
+            t.text = para
+        spTree.append(sp)
+        self.set_part(part, tostring(root))
+        return shape_id
+
+    def add_figure_placeholder(self, idx, ref, source="", caption="", locator="",
+                               x=None, y=None, cx=None, cy=None) -> str:
+        """cite-original 图的诚实占位框: 图号 + 图注 + 来源定位, 绝不画假曲线。"""
+        if x is None:
+            x = 0
+        if y is None:
+            y = self.slide_h // 3
+        if cx is None:
+            cx = self.slide_w
+        if cy is None:
+            cy = self.slide_h // 2
+        lines = []
+        if ref:
+            lines.append("[Figure placeholder — cite original: %s]" % ref)
+        if caption:
+            lines.append("Caption: %s" % caption)
+        if source or locator:
+            lines.append("Source: %s %s" % (source or "", locator or ""))
+        return self.add_text_box(idx, "\n".join(lines), x, y, cx, cy,
+                                 name="figure-placeholder", size_pt=11)
+
     def replace_text_global(self, old: str, new: str, page=None) -> int:
         """全局(或单页)精确子串替换, 返回改动处数量。"""
         cnt = 0
@@ -808,6 +865,9 @@ class Deck:
         xlsx_part = "ppt/embeddings/Microsoft_Excel_Worksheet%d.xlsx" % n
         chart_bytes = build_chart_part(categories, series, kind=kind, number_format=number_format)
         xlsx_bytes = _zip_parts_bytes(build_chart_xlsx(categories, series, source_note=source_note))
+        mm = audit_chart_cache(chart_bytes, xlsx_bytes)
+        if mm:
+            raise ValueError("图表 cache 与内嵌数据不一致: %s" % json.dumps(mm, ensure_ascii=False))
         self.set_part(chart_part, chart_bytes)
         self.set_part(xlsx_part, xlsx_bytes)
         self.set_part("ppt/charts/_rels/chart%d.xml.rels" % n,
@@ -1155,12 +1215,18 @@ def check_overflow(deck_path, render_report, tolerance_pt=6.0) -> list:
     return issues
 
 
+# 元数据形状(证据页脚/图占位等): 不入正文校验, 也不做溢出/容量估算
+META_SHAPE_NAMES = {"evidence-footer", "figure-placeholder"}
+
+
 def estimate_overflow_report(d) -> list:
     """逐页逐形状做无渲染文本高度估算, 返回疑似溢出的形状。"""
     issues = []
     for i in range(len(d.slide_order)):
         for sh in d.inspect_slide(i).get("shapes", []):
             if not sh.get("text"):
+                continue
+            if (sh.get("name") or "") in META_SHAPE_NAMES:
                 continue
             geo = sh.get("geometry") or {}
             cx, cy = geo.get("cx"), geo.get("cy")
@@ -1270,6 +1336,88 @@ def guard_protected_tokens(before_text: str, after_text: str) -> dict:
     removed = sorted(before - after)
     added = sorted(after - before)
     return {"tokens_changed": bool(removed or added), "removed_tokens": removed, "added_tokens": added}
+
+
+# ----------------------------------------------------------------------------
+# 数字级证据绑定: 逐字溯源 + 独立重验证(结果正确性 15 分的核心防线)
+# ----------------------------------------------------------------------------
+NUMBER_RE = re.compile(r"\b\d+(?:\.\d+)?%|\b\d+\.\d+\b|\b\d{2,}\b")
+
+
+def extract_numbers(text: str) -> list:
+    """抽取「可能被按印象取整/编造」的数字 token: 百分数、小数、≥2 位整数。"""
+    return sorted({re.sub(r"\s+", " ", m.group(0).strip()) for m in NUMBER_RE.finditer(text or "")})
+
+
+def _norm_ws(s: str) -> str:
+    return re.sub(r"\s+", " ", s or "").strip()
+
+
+def verify_numbers(deck_text: str, source_text: str) -> dict:
+    """把 deck 上的每个数字在 source 语料中逐字定位; 未命中 → UNGROUNDED_NUMBER。
+
+    判据是「出现在原文去空白后的语料里」, 不要求页码级(页码级在 check_evidence 做)。
+    """
+    nums = extract_numbers(deck_text)
+    corpus = _norm_ws(source_text)
+    ungrounded, grounded = [], []
+    for n in nums:
+        (grounded if n in corpus else ungrounded).append(n)
+    return {"total": len(nums), "grounded": len(grounded),
+            "ungrounded": ungrounded, "ok": not ungrounded}
+
+
+# ----------------------------------------------------------------------------
+# 「一页一主张, 主张即标题」的机械校验(标签标题拒绝 + 过短标题告警)
+# ----------------------------------------------------------------------------
+GENERIC_TITLES = {
+    "结果", "实验结果", "方法", "方法介绍", "研究方法", "结论", "总结", "讨论", "背景",
+    "研究背景", "研究问题", "相关工作", "实验", "实验设计", "数据分析", "展望", "致谢",
+    "参考文献", "摘要", "引言",
+    "results", "result", "methods", "method", "conclusion", "discussion", "background",
+    "introduction", "related work", "experiments", "experiment", "summary", "overview",
+    "motivation", "approach", "future work", "acknowledgements", "references", "abstract",
+}
+
+
+def check_claim_titles(outline: dict) -> dict:
+    """校验 outline 每页标题是主张而非话题标签(配合 SKILL.md 的「主张即标题」纪律)。"""
+    checks = []
+    slides = outline.get("slides", []) if isinstance(outline, dict) else []
+    for i, spec in enumerate(slides):
+        spec = spec if isinstance(spec, dict) else {}
+        title = str(spec.get("claim") or spec.get("title") or "").strip()
+        if not title:
+            checks.append({"id": "title_missing", "pass": False, "entry": i})
+        elif title.lower() in GENERIC_TITLES:
+            checks.append({"id": "generic_title", "pass": False, "entry": i,
+                           "title": title, "note": "话题标签不是主张, 请写成一个可证伪的结论句"})
+        elif len(title) < 8:
+            checks.append({"id": "title_too_short", "pass": False, "entry": i,
+                           "title": title, "note": "标题过短, 大概率不是页级主张"})
+    return {"ok": not checks, "checks": checks}
+
+
+# ----------------------------------------------------------------------------
+# 每页容量上限(页容量语法): 单页文字总量过多 → 文字墙
+# ----------------------------------------------------------------------------
+MAX_PAGE_CHARS = 420
+
+
+def page_capacity_report(d) -> list:
+    """逐页统计可见文字总量, 超过上限报 page_too_dense(正文文字墙)。"""
+    issues = []
+    for i in range(len(d.slide_order)):
+        text = ""
+        for sh in d.inspect_slide(i).get("shapes", []):
+            if (sh.get("name") or "") in META_SHAPE_NAMES:
+                continue
+            text += (sh.get("text") or "") + " "
+        n = len(text)
+        if n > MAX_PAGE_CHARS:
+            issues.append({"page": i, "kind": "page_too_dense", "chars": n,
+                           "limit": MAX_PAGE_CHARS})
+    return issues
 
 
 # ----------------------------------------------------------------------------
