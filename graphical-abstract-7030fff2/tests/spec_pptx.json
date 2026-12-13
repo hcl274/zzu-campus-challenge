@@ -1,0 +1,15 @@
+{
+  "title": "X 蛋白通过抑制 Y 激酶降低 Z 细胞的体外增殖",
+  "layout": "flow",
+  "deliverables": ["pptx"],
+  "question": {"text": "X 蛋白是否通过抑制 Y 激酶活性，降低 Z 细胞的增殖速率？",
+               "sources": [{"quote": "X 蛋白是否通过抑制 Y 激酶活性，降低 Z 细胞的增殖速率？", "locator": "material_signal.txt"}]},
+  "method": {"text": "在体外培养的 Z 细胞系中分别敲低或过表达 X 蛋白",
+             "sources": [{"quote": "在体外培养的 Z 细胞系中分别敲低或过表达 X 蛋白", "locator": "material_signal.txt"}]},
+  "results": {"findings": [{"label": "增殖率", "value": "18", "unit": "%",
+              "sources": [{"quote": "增殖率由 42% 降至 18%", "locator": "material_signal.txt"}]}]},
+  "conclusion": {"text": "X 蛋白通过抑制 Y 激酶降低 Z 细胞的体外增殖",
+                 "sources": [{"quote": "X 蛋白通过抑制 Y 激酶降低 Z 细胞的体外增殖", "locator": "material_signal.txt"}]},
+  "materials": ["material_signal.txt"],
+  "notes": "可编辑 Office 交付（纯标准库 PPTX）+ 真实渲染预览。"
+}

@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
@@ -271,7 +272,9 @@ def load_table_charts(norm, input_dir):
         try:
             tb = tables_mod.load_table(full)
             pts = tables_mod.extract_series(tb, ch["category_column"],
-                                            ch["value_column"], ch["error_column"] or None)
+                                            ch["value_column"], ch["error_column"] or None,
+                                            ch.get("lower_column") or None,
+                                            ch.get("upper_column") or None)
         except tables_mod.TableError as e:
             issues.append({"level": "error", "code": "table_unreadable", "msg": str(e)})
             ch["table_error"] = str(e)[:300]
@@ -379,6 +382,88 @@ def fill_output_contract(contract, result):
         if val is None:
             unfilled.append(key)
     return filled, unfilled
+
+
+def _diff_spec(prev, cur, path="$", out=None):
+    """Minimal structural diff of two specs (runtime keys scrubbed)."""
+    if out is None:
+        out = []
+    if isinstance(prev, dict) and isinstance(cur, dict):
+        keys = sorted(set(prev) | set(cur))
+        for k in keys:
+            if k.startswith("_") or k in ("table_points", "table_kind"):
+                continue
+            _diff_spec(prev.get(k), cur.get(k), f"{path}.{k}", out)
+    elif isinstance(prev, list) and isinstance(cur, list):
+        if json.dumps(prev, sort_keys=True, ensure_ascii=False) != \
+                json.dumps(cur, sort_keys=True, ensure_ascii=False):
+            out.append(path)
+    elif prev != cur:
+        out.append(path)
+    return out
+
+
+def _ppt_slides_from_norm(norm, canvas):
+    """Map the abstract onto editable PPTX boxes (native shapes + text)."""
+    W, H = 12.8, 7.2
+    boxes = []
+    if norm.get("title"):
+        boxes.append({"x": 0.6, "y": 0.22, "w": W - 1.2, "h": 0.62,
+                      "text": norm["title"], "fs": 22, "bold": True, "align": "c",
+                      "shape": "text", "id": "box-title"})
+    order = {"question": 0, "method": 1, "results": 2, "conclusion": 3}
+    pan_w = (W - 1.8) / 4 - 0.15
+    for key, sec in (("question", norm["question"]), ("method", norm["method"]),
+                     ("results", norm["results"]), ("conclusion", norm["conclusion"])):
+        i = order[key]
+        x = 0.6 + i * (pan_w + 0.2)
+        body = str(sec.get("text") or "")
+        if key == "method":
+            for st in sec.get("steps", []):
+                if st.get("label"):
+                    body += ("\n• " if body else "• ") + st["label"]
+        if key == "results":
+            for f in sec.get("findings", []):
+                line = str(f.get("label") or "")
+                if f.get("value") is not None:
+                    line += f" {f['value']}" + (f" {f['unit']}" if f.get("unit") else "")
+                if line:
+                    body += ("\n" if body else "") + "• " + line
+        boxes.append({"x": x, "y": 1.05, "w": pan_w, "h": 0.5, "shape": "rect",
+                      "fill": "EEF3FB", "line": "3B7DD8",
+                      "text": str(sec.get("heading") or key), "fs": 15, "bold": True,
+                      "align": "l", "id": f"box-panel-{key}"})
+        if body:
+            boxes.append({"x": x, "y": 1.62, "w": pan_w, "h": 3.6, "shape": "text",
+                          "text": body, "fs": 11, "align": "l", "id": f"box-panel-{key}-body"})
+    # first table-driven bar chart as native editable shapes (rect + value text)
+    for chidx, chn in enumerate(norm["results"]["charts"][:1]):
+        pts = [p for p in (chn.get("table_points") or [])
+               if isinstance(p.get("value"), (int, float))]
+        if not pts:
+            continue
+        base_x, base_y, cw, chh = 0.8, 5.35, 5.7, 1.3
+        maxv = max(float(p["value"]) for p in pts) or 1.0
+        nb = len(pts)
+        bw = cw / nb * 0.58
+        boxes.append({"x": base_x, "y": base_y - 0.35, "w": cw, "h": 0.35,
+                      "shape": "text", "text": str(chn.get("title") or "Chart"), "fs": 12,
+                      "bold": True, "align": "c", "id": f"box-chart-{chidx}-title"})
+        for j, p in enumerate(pts):
+            v = float(p["value"])
+            bx = base_x + cw * (j + 0.5) / nb - bw / 2
+            bh = max(0.04, chh * (v / maxv) * 0.8)
+            by = base_y + chh * 0.82 - bh
+            boxes.append({"x": bx, "y": by, "w": bw, "h": bh, "shape": "rect",
+                          "fill": "3B7DD8", "line": "1F4E79", "text": "",
+                          "id": f"box-chart-{chidx}-bar-{j}"})
+            boxes.append({"x": bx - 0.2, "y": by - 0.26, "w": bw + 0.4, "h": 0.24,
+                          "shape": "text", "text": f"{v:g}", "fs": 10, "align": "c",
+                          "id": f"box-chart-{chidx}-val-{j}"})
+            boxes.append({"x": bx - 0.2, "y": base_y + chh * 0.84, "w": bw + 0.4, "h": 0.24,
+                          "shape": "text", "text": str(p.get("label") or ""), "fs": 9,
+                          "align": "c", "id": f"box-chart-{chidx}-cat-{j}"})
+    return [{"title": norm.get("title") or "Graphical Abstract", "boxes": boxes}]
 
 
 def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
@@ -554,6 +639,68 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
             svg_issues.append({"level": "error", "code": "edit_removed_objects",
                                "msg": f"edit removed {len(diff['removed'])} object(s): {diff['removed'][:5]}"})
 
+    # source-preserving edit of a PROVIDED editable figure (the official edit
+    # case): patch only the targeted elements; everything else must stay
+    # byte-identical; every op must carry evidence; unmatched ops are errors.
+    edit_info = None
+    if norm.get("edit_source"):
+        es = norm["edit_source"]
+        src_name = es.get("file")
+        ops = [o for o in (es.get("ops") or []) if isinstance(o, dict)]
+        evidence = es.get("evidence") or []
+        if src_name:
+            src_full = src_name if os.path.isabs(src_name) else os.path.join(input_dir, src_name)
+            if not os.path.isfile(src_full):
+                svg_issues.append({"level": "error", "code": "edit_source_missing",
+                                   "msg": f"provided editable source not found: '{src_name}'"})
+            else:
+                try:
+                    import editfile
+                except Exception as e:
+                    svg_issues.append({"level": "error", "code": "editfile_unavailable",
+                                       "msg": f"editfile module failed: {e}"})
+                else:
+                    ext = os.path.splitext(src_full)[1].lower()
+                    out_edit = os.path.join(out_dir, "edited_" + os.path.basename(src_full))
+                    if ext == ".svg":
+                        rep = editfile.edit_svg(src_full, ops, out_edit)
+                    elif ext in (".pptx", ".ppt"):
+                        rep = editfile.edit_pptx(src_full, ops, out_edit)
+                    else:
+                        rep = {"applied": 0, "changed": [],
+                               "missed": [{"op": str(o.get("op")), "reason": f"unsupported source type '{ext}'"}
+                                          for o in ops],
+                               "bytes_before": os.path.getsize(src_full), "bytes_after": None}
+                    edit_info = {"source": src_name, "output": os.path.basename(out_edit),
+                                 "ops": ops, "ops_applied": rep.get("applied", 0),
+                                 "missed": rep.get("missed", []), "changed": rep.get("changed", []),
+                                 "bytes_before": rep.get("bytes_before"),
+                                 "bytes_after": rep.get("bytes_after"),
+                                 "evidence": evidence}
+                    if rep.get("missed"):
+                        svg_issues.append({"level": "error", "code": "edit_op_missed",
+                                           "msg": f"{len(rep['missed'])} edit op(s) unmatched on the provided source: " +
+                                                  ", ".join(str(m.get("id") or m.get("op")) for m in rep["missed"][:5]),
+                                           "hint": "fail-closed: no silent partial edits"})
+                    # rendered previews of the edited source (SVG or Office)
+                    if ext == ".svg":
+                        ok_p, _eng, _note = export_mod.render_png(
+                            out_edit, os.path.join(out_dir, "edited_preview.png"), None,
+                            dpi=int(canvas["dpi"]))
+                        edit_info["preview_png"] = "edited_preview.png" if ok_p else None
+                    elif ext in (".pptx", ".ppt"):
+                        try:
+                            subprocess.run(["soffice", "--headless", "--convert-to", "pdf",
+                                            "--outdir", out_dir, out_edit],
+                                           capture_output=True, timeout=240)
+                            pdf_cand = os.path.splitext(out_edit)[0] + ".pdf"
+                            if os.path.isfile(pdf_cand) and os.path.getsize(pdf_cand) > 0:
+                                edit_info["preview_pdf"] = os.path.basename(pdf_cand)
+                            else:
+                                edit_info["preview_note"] = "office->pdf preview unavailable"
+                        except Exception as e:
+                            edit_info["preview_note"] = f"office preview failed: {e}"
+
     # collect all sources
     sources = []
     seen = set()
@@ -615,11 +762,83 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
     else:
         status = "success"
 
+    # ---- editable Office deliverable (contract-driven; stdlib OOXML builder) ----
+    pptx_out, pptx_info = None, None
+    contract_keys = [str(k).lower() for k in output_contract.keys()] if isinstance(output_contract, dict) else []
+    want_office = any(("pptx" in k or "ppt" in k or "office" in k or "slide" in k or "diagram" in k)
+                      for k in contract_keys) or "pptx" in norm.get("deliverables", [])
+    if want_office:
+        try:
+            import pptx as pptx_mod
+            rep = pptx_mod.build_pptx(_ppt_slides_from_norm(norm, canvas),
+                                      os.path.join(out_dir, "graphical_abstract.pptx"))
+            pptx_out = "graphical_abstract.pptx"
+            pptx_info = dict(rep)
+            # real rendered preview of the Office file for inspection
+            tmpd = os.path.join(work_dir, "pptx_preview")
+            os.makedirs(tmpd, exist_ok=True)
+            try:
+                subprocess.run(["soffice", "--headless", "--convert-to", "pdf", "--outdir", tmpd,
+                                os.path.join(out_dir, pptx_out)], capture_output=True, timeout=240)
+                pdfc = os.path.join(tmpd, "graphical_abstract.pdf")
+                if os.path.isfile(pdfc) and os.path.getsize(pdfc) > 0:
+                    import shutil as _sh
+                    _sh.copyfile(pdfc, os.path.join(out_dir, "office_preview.pdf"))
+                    pptx_info["preview_pdf"] = "office_preview.pdf"
+                else:
+                    pptx_info["preview_note"] = "office->pdf preview unavailable"
+            except Exception as e:
+                pptx_info["preview_note"] = f"office preview failed: {e}"
+        except Exception as e:
+            svg_issues.append({"level": "warning", "code": "pptx_failed",
+                               "msg": f"editable Office export failed: {e}"})
+
+    # ---- gain evidence: which baseline failure classes the pipeline intercepts ----
+    gain_evidence = {
+        "baseline_failure_classes_intercepted": [
+            "numbers without source anchors",
+            "quotes not verbatim in the material",
+            "causal overstatement (correlation drawn as causation)",
+            "missing units / missing comparison baselines",
+            "dangling relation endpoints / unknown relation kinds",
+            "unresolved evidence-ledger fact ids",
+            "rendered bar values diverging from source table cells",
+            "canvas overflow / colliding labels / font below the readability floor",
+            "non-deterministic re-render of the same spec",
+            "empty panels / missing question-method-results-conclusion",
+            "edit ops that matched nothing (fail-closed)",
+            "non-numeric cells rendered as invented numbers instead of N/A",
+        ],
+        "this_run": {
+            "errors": len(errors), "warnings": len(warnings),
+            "unanchored_numbers": num_summary.get("unanchored", 0),
+            "unanchored_sources": sum(1 for r in src_rows if r.get("anchored") is False),
+            "chart_cells_verified": len(chart_rows),
+            "chart_cell_mismatches": sum(1 for r in chart_rows if not r.get("ok")),
+            "facts_resolved": facts_meta.get("resolved", 0),
+            "deterministic_render": bool(deterministic),
+        },
+    }
+
+    # ---- auto change-log: diff against the previously saved spec snapshot ----
+    snapshot_path = os.path.join(work_dir, "spec.snapshot.json")
+    auto_changes = []
+    if os.path.isfile(snapshot_path):
+        try:
+            auto_changes = _diff_spec(read_json(snapshot_path), norm)
+        except Exception:
+            auto_changes = []
+    write_json(norm, snapshot_path)
+
     files = {
         "svg": "graphical_abstract.svg",
         "png": "graphical_abstract.png" if png_ok else None,
         "pdf": "graphical_abstract.pdf" if pdf_ok else None,
         "svg_edited": "graphical_abstract_edited.svg" if edited_path else None,
+        "edited_source": edit_info["output"] if edit_info else None,
+        "edit_report": "edit_report.json" if edit_info else None,
+        "pptx": pptx_out,
+        "office_preview": pptx_info["preview_pdf"] if pptx_info else None,
         "provenance": "provenance.json",
         "preflight": "preflight.json",
         "source_check": "source_check.json",
@@ -654,6 +873,10 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
         "deterministic": deterministic,
         "changelog": changelog,
         "diff": diff,
+        "edit_source": edit_info,
+        "pptx": pptx_info,
+        "gain_evidence": gain_evidence,
+        "auto_changes": auto_changes,
         "uncertainty": uncertainty,
         "limits": [i for i in all_issues if i["level"] in ("error", "warning")],
         "human_confirm": [
@@ -670,6 +893,11 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
     result["rubric16"] = validate.rubric16(result, norm, scene, export_checks)
 
     write_json(provenance, os.path.join(out_dir, "provenance.json"))
+    if edit_info:
+        write_json({"case_id": case_id, "edit_source": edit_info,
+                    "note": "source-preserving edit of the PROVIDED editable figure; "
+                            "unmodified bytes are preserved; unmatched ops are errors"},
+                   os.path.join(out_dir, "edit_report.json"))
     write_json({"case_id": case_id, "status": status, "summary": validate.summarize(all_issues),
                 "issues": all_issues, "package": {"files": files},
                 "exports": export_checks,

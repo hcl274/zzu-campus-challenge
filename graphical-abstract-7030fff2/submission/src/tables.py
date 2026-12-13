@@ -565,8 +565,13 @@ def extract_series(
     category_col: Union[str, int],
     value_col: Union[str, int],
     error_col: Union[str, int, None] = None,
+    lower_col: Union[str, int, None] = None,
+    upper_col: Union[str, int, None] = None,
 ) -> list:
     """Extract chart points from a ``load_table`` dict; see module docstring.
+
+    ``error_col``: symmetric ± error.  ``lower_col``/``upper_col``: absolute
+    confidence-interval bounds (asymmetric CI support).
 
     ``line_no``: file line number of the data row (CSV/TSV), worksheet row
     number (XLSX), 0-based record index (JSON).  ``cell`` uses Excel-style
@@ -582,6 +587,8 @@ def extract_series(
     cat_idx = _resolve_column(table, category_col, "category")
     val_idx = _resolve_column(table, value_col, "value")
     err_idx = _resolve_column(table, error_col, "error") if error_col is not None else None
+    lo_idx = _resolve_column(table, lower_col, "lower") if lower_col is not None else None
+    up_idx = _resolve_column(table, upper_col, "upper") if upper_col is not None else None
 
     kind = table.get("kind", "")
     header_row = bool(table.get("_header_row", False))
@@ -604,6 +611,11 @@ def extract_series(
         error = None
         if err_idx is not None:
             error = _parse_error(str(cells[err_idx]))
+        lower, upper = None, None
+        if lo_idx is not None:
+            lower, _ = _parse_value(str(cells[lo_idx]))
+        if up_idx is not None:
+            upper, _ = _parse_value(str(cells[up_idx]))
 
         line_no = int(row_numbers[i]) if i < len(row_numbers) else (i + (2 if header_row else 1))
         row_no = line_no if kind != "json" else i + 1
@@ -613,6 +625,8 @@ def extract_series(
                 "label": label,
                 "value": value,
                 "error": error,
+                "lower": lower,
+                "upper": upper,
                 "cell": f"{val_letter}{row_no}",
                 "line_no": line_no,
                 "raw": raw,

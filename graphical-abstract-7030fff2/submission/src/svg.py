@@ -215,6 +215,8 @@ def _chart_svg(ch, x, y, w, h, style, ident=""):
             "label": ch.get("y_label") or ch.get("unit") or "value",
             "values": [p.get("value") for p in table_pts],
             "error": [p.get("error") for p in table_pts],
+            "lower": [p.get("lower") for p in table_pts],
+            "upper": [p.get("upper") for p in table_pts],
         }]
     else:
         cats = [str(c) for c in (ch.get("categories") or [])]
@@ -226,7 +228,9 @@ def _chart_svg(ch, x, y, w, h, style, ident=""):
     unit = (series[0].get("unit") if series else "") or ch.get("unit") or ""
 
     fs = float(style["small_size"])
-    title_h = fs * 1.5 + 6
+    from layout import wrap as _wrap
+    title_lines = _wrap(title, fs, max(40.0, w - 26))[:2] if title else []
+    title_h = fs * 1.45 * max(1, len(title_lines)) + 8
     legend_h = fs * 1.7 + 6
     xlabel_h = fs * 1.5 + 4
     ax_top = y + title_h
@@ -237,24 +241,37 @@ def _chart_svg(ch, x, y, w, h, style, ident=""):
     plot_h = ax_bottom - ax_top
 
     parts = []
-    if title:
-        parts.append(_text(x, y + title_h - 8, title, fs, style["ink"], weight="bold",
-                           ident=f"chart-title-{ident}", extra=f'data-chart-id="{esc(ident)}"'))
+    for li, ln in enumerate(title_lines):
+        parts.append(_text(x, y + 10 + fs * 1.3 * li + fs * 0.75, ln, fs, style["ink"],
+                           weight="bold", ident=f"chart-title-{ident}",
+                           extra=f'data-chart-id="{esc(ident)}"' if li == 0 else ""))
     parts.append(_line(ax_left, ax_top, ax_left, ax_bottom, style["ink"], 1.2))  # y axis
     parts.append(_line(ax_left, ax_bottom, ax_right, ax_bottom, style["ink"], 1.2))  # x axis
 
     vals = []
     for s in series:
-        for v in s.get("values", []):
+        err = s.get("error") or []
+        lo_s = s.get("lower") or []
+        up_s = s.get("upper") or []
+        for i, v in enumerate(s.get("values", [])):
             if isinstance(v, (int, float)):
                 vals.append(float(v))
+                if isinstance(err, (list, tuple)) and i < len(err) and isinstance(err[i], (int, float)):
+                    vals.append(float(v) + float(err[i]))
+                if isinstance(up_s, (list, tuple)) and i < len(up_s) and isinstance(up_s[i], (int, float)):
+                    vals.append(float(up_s[i]))
     vmin = min(vals) if vals else 0.0
     vmax = max(vals) if vals else 1.0
     if vmin == vmax:
         vmax = vmin + 1.0
     pad_r = (vmax - vmin) * 0.08 or 0.1
+    # headroom for printed value labels and significance brackets (absolute
+    # pixels converted back to value units so labels never leave the plot)
+    raw_span = (vmax - vmin) or 1.0
+    sig_head = 3.4 * fs * raw_span / max(plot_h, 1.0) if (ch.get("significance") or []) else 0.0
+    label_head = max(raw_span * 0.10, 1.5 * fs * raw_span / max(plot_h, 1.0))
     lo = min(0.0, vmin) if kind == "bar" else vmin - pad_r
-    hi = vmax + pad_r
+    hi = vmax + pad_r + label_head + sig_head
     span = (hi - lo) or 1.0
 
     def ypos(v):
@@ -308,11 +325,26 @@ def _chart_svg(ch, x, y, w, h, style, ident=""):
                 # grayscale double-encoding: hatch overlay (transparent pattern on top)
                 parts.append(_rect(bx - bar_w / 2, yy, bar_w, hh, hatch_fill(si), "none", 0,
                                    extra='pointer-events="none"'))
+                vtop = yv
                 err = s.get("error")
                 if err and ci < len(err) and isinstance(err[ci], (int, float)):
                     e = float(err[ci])
                     ey_top = ypos(v + e); ey_bot = ypos(v - e)
                     parts.append(_line(bx, ey_top, bx, ey_bot, style["ink"], 1.0))
+                    vtop = min(vtop, ey_top)
+                lo_s, up_s = s.get("lower"), s.get("upper")
+                if (isinstance(lo_s, (list, tuple)) and ci < len(lo_s)
+                        and isinstance(lo_s[ci], (int, float)) and not isinstance(lo_s[ci], bool)):
+                    lv = float(lo_s[ci])
+                    uv = float(up_s[ci]) if isinstance(up_s, (list, tuple)) and \
+                        ci < len(up_s) and isinstance(up_s[ci], (int, float)) else v
+                    parts.append(_line(bx, ypos(uv), bx, ypos(lv), style["ink"], 1.0))
+                    vtop = min(vtop, ypos(uv))
+                # value printed on the figure (thinned for very many categories)
+                if ncat <= 9 or ci % max(1, (ncat + 8) // 9) == 0:
+                    parts.append(_text(bx, vtop - fs * 0.62, _fmt(v), fs * 0.78, style["ink"],
+                                       anchor="middle", ident=f"chart-{ident}-{si}-{ci}-val",
+                                       extra=f'data-val-label="{esc(_fmt(v))}"'))
             elif kind == "bar" and v is None and table_mode:
                 # non-numeric source cell: visible N/A marker, value NOT invented
                 y0 = ypos(0.0 if lo <= 0 <= hi else lo)
@@ -325,6 +357,21 @@ def _chart_svg(ch, x, y, w, h, style, ident=""):
                     vj = series[si].get("values", [])
                     if j < len(vj) and isinstance(vj[j], (int, float)):
                         pts.append((j, ax_left + group_w * j + group_w / 2, ypos(float(vj[j]))))
+                # asymmetric CI band (fill_between lower/upper bounds)
+                lo_s, up_s = s.get("lower"), s.get("upper")
+                if kind == "line" and len(pts) > 1 and \
+                        isinstance(lo_s, (list, tuple)) and isinstance(up_s, (list, tuple)):
+                    band_lo, band_up = [], []
+                    for j, px, py in pts:
+                        if j < len(lo_s) and isinstance(lo_s[j], (int, float)) \
+                                and j < len(up_s) and isinstance(up_s[j], (int, float)):
+                            band_lo.append((px, ypos(float(lo_s[j]))))
+                            band_up.append((px, ypos(float(up_s[j]))))
+                    if len(band_lo) > 1:
+                        lo_p = " ".join(f"{px:.1f},{py:.1f}" for px, py in band_lo)
+                        up_p = " ".join(f"{px:.1f},{py:.1f}" for px, py in reversed(band_up))
+                        parts.append(f'<polygon points="{lo_p} {up_p}" fill="{color}" '
+                                     f'fill-opacity="0.14" stroke="none"/>')
                 if kind == "line" and len(pts) > 1:
                     p = " ".join(f"{px:.1f},{py:.1f}" for _, px, py in pts)
                     dash = line_dash(si)
@@ -337,6 +384,46 @@ def _chart_svg(ch, x, y, w, h, style, ident=""):
                                  f'data-value="{_fmt(series[si]["values"][j])}"')
                     parts.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="3.6" fill="{color}" '
                                  f'stroke="{style["ink"]}" stroke-width="0.7"{extra}/>')
+                    # thinned value labels so dense line charts stay readable
+                    if ncat <= 9 or j % max(1, (ncat + 8) // 9) == 0 or j == ncat - 1:
+                        parts.append(_text(px, py - fs * 0.75, _fmt(series[si]["values"][j]),
+                                           fs * 0.78, style["ink"], anchor="middle",
+                                           ident=f"chart-{ident}-{si}-{j}-val",
+                                           extra=f'data-val-label="{esc(_fmt(series[si]["values"][j]))}"'))
+
+    # significance brackets (group comparisons: p-value/asterisk above the bars)
+    for sig in (ch.get("significance") or []):
+        a, b = sig.get("a"), sig.get("b")
+        try:
+            ia = cats.index(str(a)) if a is not None else -1
+            ib = cats.index(str(b)) if b is not None else -1
+        except ValueError:
+            continue
+        if ia < 0 or ib < 0:
+            continue
+        xa = ax_left + group_w * ia + group_w / 2
+        xb = ax_left + group_w * ib + group_w / 2
+        tops = {}
+        for s2 in series:
+            for kk in (ia, ib):
+                vv = s2.get("values", [])
+                if not (kk < len(vv) and isinstance(vv[kk], (int, float))):
+                    continue
+                t = ypos(float(vv[kk]))
+                err2 = s2.get("error")
+                if err2 and kk < len(err2) and isinstance(err2[kk], (int, float)):
+                    t = min(t, ypos(float(vv[kk]) + float(err2[kk])))
+                tops[kk] = min(tops.get(kk, t), t)
+        if len(tops) < 2:
+            continue
+        y_bracket = min(tops.values()) - fs * 1.5
+        parts.append(_line(xa, y_bracket, xa, tops[ia], style["ink"], 1.0))
+        parts.append(_line(xa, y_bracket, xb, y_bracket, style["ink"], 1.0))
+        parts.append(_line(xb, y_bracket, xb, tops[ib], style["ink"], 1.0))
+        parts.append(_text((xa + xb) / 2, y_bracket - fs * 0.32, str(sig.get("label") or "*"),
+                           fs * 0.85, style["ink"], anchor="middle",
+                           ident=f"chart-{ident}-sig-{ia}-{ib}",
+                           extra=f'data-significance="{esc(str(sig.get("label") or "*"))}"'))
 
     # legend + unit on a clean bottom line
     lx = ax_left
@@ -481,9 +568,10 @@ def generate_svg(norm, scene, style, spec_hash="", num_flags=None):
             g.append(_text(x + 14, yy + fs * 0.8, ln, fs, ink if not is_item else style["muted"]))
             yy += style["body_size"] * 1.38 if not is_item else style["small_size"] * 1.38
         for ch in p["charts"]:
-            g.append(_chart_svg(ch, x + 10, yy + 4, w - 20, _chart_h(ch, w - 20), style,
+            ch_h = _chart_h(ch, w - 20, float(style["small_size"]))
+            g.append(_chart_svg(ch, x + 10, yy + 4, w - 20, ch_h, style,
                                 ident=ch.get("id") or f"{p['role']}-chart"))
-            yy += _chart_h(ch, w - 20) + 10
+            yy += ch_h + 10
     parts.append(_group("layer-panels", g))
 
     # footer: legend of relation kinds + scale/size note + number audit
@@ -516,9 +604,9 @@ def generate_svg(norm, scene, style, spec_hash="", num_flags=None):
     return svg
 
 
-def _chart_h(ch, avail_w):
+def _chart_h(ch, avail_w, fs_small=13.0):
     from layout import _chart_height
-    return _chart_height(ch, avail_w)
+    return _chart_height(ch, avail_w, fs_small)
 
 
 def save_svg(path, text):

@@ -1,0 +1,86 @@
+{
+  "title": "负例反例: 对提供输入图稿的保源编辑",
+  "layout": "flow",
+  "question": {
+    "text": "X 蛋白是否通过抑制 Y 激酶活性，降低 Z 细胞的增殖速率？",
+    "sources": [
+      {
+        "quote": "X 蛋白是否通过抑制 Y 激酶活性，降低 Z 细胞的增殖速率？",
+        "locator": "material_signal.txt"
+      }
+    ]
+  },
+  "method": {
+    "text": "在体外培养的 Z 细胞系中分别敲低或过表达 X 蛋白",
+    "sources": [
+      {
+        "quote": "在体外培养的 Z 细胞系中分别敲低或过表达 X 蛋白",
+        "locator": "material_signal.txt"
+      }
+    ]
+  },
+  "results": {
+    "findings": [
+      {
+        "label": "增殖率",
+        "value": "18",
+        "unit": "%",
+        "sources": [
+          {
+            "quote": "增殖率由 42% 降至 18%",
+            "locator": "material_signal.txt"
+          }
+        ]
+      }
+    ]
+  },
+  "conclusion": {
+    "text": "X 蛋白通过抑制 Y 激酶降低 Z 细胞的体外增殖",
+    "sources": [
+      {
+        "quote": "X 蛋白通过抑制 Y 激酶降低 Z 细胞的体外增殖",
+        "locator": "material_signal.txt"
+      }
+    ]
+  },
+  "edit_source": {
+    "file": "edit_provided/input_figure.svg",
+    "ops": [
+      {
+        "op": "set_text_strip",
+        "id": "panel-result",
+        "pattern": "42%",
+        "value": "18%",
+        "reason": "原文 Fig 3 主结果为 18%，修正错值",
+        "evidence": [
+          {
+            "quote": "增殖率由 42% 降至 18%",
+            "locator": "material_signal.txt"
+          }
+        ]
+      },
+      {
+        "op": "recolor",
+        "id": "panel-result",
+        "value": "#f6e7b4",
+        "reason": "突出主结果面板",
+        "evidence": [
+          {
+            "quote": "增殖率由 42% 降至 18%",
+            "locator": "material_signal.txt"
+          }
+        ]
+      }
+    ],
+    "evidence": [
+      {
+        "quote": "增殖率由 42% 降至 18%",
+        "locator": "material_signal.txt"
+      }
+    ]
+  },
+  "materials": [
+    "material_signal.txt"
+  ],
+  "notes": "正例：编辑提供图稿，未修改字节保留，未命中 op 必须报错。"
+}

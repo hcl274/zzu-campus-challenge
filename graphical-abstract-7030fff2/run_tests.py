@@ -31,6 +31,9 @@ CASES = [
     ("real_nejm", "spec_real.json", TESTS, "success"),
     ("real_mechanism", os.path.join("real", "spec_mechanism.json"), REAL, "success"),
     ("real_table", os.path.join("real", "spec_table.json"), REAL, "success"),
+    ("real_table_ci", os.path.join("real", "spec_table_ci.json"), REAL, "success"),
+    ("edit_provided", os.path.join("edit_provided", "spec_edit_provided.json"), TESTS, "success"),
+    ("pptx_contract", "spec_pptx.json", TESTS, "success"),
     # negative regression fixtures
     ("neg_table_missing", os.path.join("negative", "neg_table_missing.json"), TESTS, "partial"),
     ("neg_table_nonnum", os.path.join("negative", "neg_table_nonnum.json"), TESTS, "partial"),
@@ -85,6 +88,23 @@ def main():
     except Exception as e:
         results.append(("mutation_chart", f"ERROR {e}", "mismatch caught", False, {}))
         print(f"✗ mutation_chart: {e}")
+
+    # source-preserving edit: unmodified bytes must be identical after the edit
+    print("\n-- byte-preservation test: provided-figure edit --")
+    try:
+        orig = open(os.path.join(TESTS, "edit_provided", "input_figure.svg"),
+                    encoding="utf-8").read()
+        edited = open("/tmp/ga_t_edit_provided/edited_input_figure.svg", encoding="utf-8").read()
+        expected = (orig.replace("增殖率 42%", "增殖率 18%")
+                    .replace('<g id="panel-result">\n    <rect x="420" y="20" width="360" height="200" fill="#eef3fb"',
+                             '<g id="panel-result">\n    <rect x="420" y="20" width="360" height="200" fill="#f6e7b4"'))
+        ok_edit = (edited == expected) and ("增殖率 18%" in edited)
+        results.append(("edit_provided_bytes", "byte-identical outside targets" if ok_edit else "MISMATCH",
+                        "byte-identical outside targets", ok_edit, {}))
+        print(("✓" if ok_edit else "✗") + f" edit_provided_bytes: unmodified content preserved={ok_edit}")
+    except Exception as e:
+        results.append(("edit_provided_bytes", f"ERROR {e}", "byte-identical outside targets", False, {}))
+        print(f"✗ edit_provided_bytes: {e}")
 
     n_ok = sum(1 for r in results if r[3])
     print(f"\n{'-'*60}\n通过 {n_ok}/{len(results)}")

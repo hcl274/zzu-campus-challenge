@@ -141,16 +141,29 @@ def _estimate_panel_height(panel, style, width):
     for ln in lines:
         h += line_h(fs_small if ln.startswith(("•", "限定:")) else fs_body)
     for ch in panel["charts"]:
-        h += _chart_height(ch, width - 2 * float(style["padding"]))
+        h += _chart_height(ch, width - 2 * float(style["padding"]), fs_small)
     return h
 
 
-def _chart_height(ch, avail_w):
+def _chart_height(ch, avail_w, fs_small=13.0):
+    """Chart box height including wrapped title, legend, x labels, plot area
+    and the value labels printed above bars."""
+    title = str(ch.get("title") or "")
+    n_lines = 1
+    if title:
+        n_lines = min(2, len(wrap(title, fs_small, max(40.0, avail_w - 26))) or 1)
+    t_h = fs_small * 1.45 * n_lines + 8
+    legend_h = fs_small * 1.7 + 6
+    xlabel_h = fs_small * 1.5 + 4
+    pts = ch.get("table_points") or []
+    ncat = max(len(ch.get("categories") or []), len(pts), 1)
     kind = (ch.get("kind") or ch.get("type") or "bar")
-    ncat = len(ch.get("categories") or [])
     if kind == "bar":
-        return max(170, 80 + 36 * max(1, ncat))
-    return 200
+        body = 80 + 26 * min(ncat, 9)
+    else:
+        body = 120
+    body += fs_small * 1.1  # value labels above bars/points
+    return t_h + legend_h + xlabel_h + body
 
 
 # --------------------------------------------------------------------------

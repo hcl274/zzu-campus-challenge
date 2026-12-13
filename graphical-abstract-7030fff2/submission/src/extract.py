@@ -89,14 +89,37 @@ def _norm_numbers(spec):
     return out
 
 
+def _norm_edit_source(es):
+    """Normalize the provided-figure edit workorder (source-preserving edit)."""
+    if not isinstance(es, dict):
+        return None
+    ops = []
+    for o in _as_list(es.get("ops")):
+        if isinstance(o, dict) and o.get("op"):
+            ops.append({"op": str(o["op"]), "id": str(o.get("id") or ""),
+                        "value": str(o.get("value") or ""),
+                        "pattern": str(o.get("pattern") or ""),
+                        "reason": str(o.get("reason") or ""),
+                        "evidence": _norm_sources(o.get("evidence"))})
+    return {"file": str(es.get("file") or ""), "ops": ops,
+            "evidence": _norm_sources(es.get("evidence"))}
+
+
 def _norm_charts(spec, issues):
     """Normalize chart definitions; support table-driven (source_file + columns)
-    and legacy inline series/categories."""
+    and legacy inline series/categories.  Charts may be declared at top level
+    or under results.charts (documented schema); top level wins on id clash."""
+    defs = list(_as_list(spec.get("charts"))) + \
+        list(_as_list((spec.get("results") or {}).get("charts")))
+    seen_ids = set()
     out = []
-    for ch in _as_list(spec.get("charts")):
+    for ch in defs:
         if not isinstance(ch, dict):
             continue
         cid = str(ch.get("id") or ch.get("chart_id") or f"chart{len(out) + 1}")
+        if cid in seen_ids:
+            continue  # top-level definition wins over results.charts duplicate
+        seen_ids.add(cid)
         kind = str(ch.get("kind") or ch.get("type") or "bar")
         if kind not in ("bar", "line", "points"):
             issues.append({"level": "warning", "code": "unknown_chart_kind",
@@ -106,6 +129,11 @@ def _norm_charts(spec, issues):
         if src_file and not (ch.get("category_column") and ch.get("value_column")):
             issues.append({"level": "error", "code": "table_columns_missing",
                            "msg": f"chart '{cid}' declares source_file but lacks category_column/value_column"})
+        sig = []
+        for sg in _as_list(ch.get("significance")):
+            if isinstance(sg, dict):
+                sig.append({"a": str(sg.get("a") or ""), "b": str(sg.get("b") or ""),
+                            "label": str(sg.get("label") or "*")})
         out.append({
             "id": cid,
             "kind": kind,
@@ -117,9 +145,12 @@ def _norm_charts(spec, issues):
             "category_column": str(ch.get("category_column") or ""),
             "value_column": str(ch.get("value_column") or ""),
             "error_column": str(ch.get("error_column") or ""),
+            "lower_column": str(ch.get("lower_column") or ""),
+            "upper_column": str(ch.get("upper_column") or ""),
             "categories": [str(c) for c in _as_list(ch.get("categories"))],
             "series": [s for s in _as_list(ch.get("series")) if isinstance(s, dict)],
-            "sources": _norm_sources(ch.get("sources")),
+            "significance": sig,
+            "sources": _norm_sources(ch.get("sources") or ch.get("source")),
         })
     return out
 
@@ -213,6 +244,8 @@ def normalize_spec(spec):
         "numbers": _norm_numbers(spec),
         "facts_file": str(spec.get("facts_file") or ""),
         "facts": spec.get("facts") if isinstance(spec.get("facts"), dict) else None,
+        "edit_source": _norm_edit_source(spec.get("edit_source")),
+        "deliverables": [str(d) for d in _as_list(spec.get("deliverables"))],
         "question": {
             "heading": q.get("heading") or "研究问题",
             "text": str(q.get("text") or q.get("label") or ""),

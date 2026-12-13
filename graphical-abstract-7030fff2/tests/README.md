@@ -31,3 +31,6 @@
 - `real/material_mechanism.txt`：Migone 1995, Blood（PMC1483830）全文片段（研究问题/方法/核心结果/结论，逐字）。
 - `real/table_response.csv`：Oliveira 2018, PLoS ONE（PMC6171875）Fig 4D 剂量组均值±SD（从论文 JATS 正文提取；提取过程与一致性校验见 `real/SOURCES.md` 与 `real/check_consistency.py`）。
 - `real/facts_*.json`：对应论文的证据台账（ref-by-id 逐字引文），所有引文均经 `check_consistency.py` 对论文原文核对。
+- `edit_provided/input_figure.svg` + `spec_edit_provided.json`：保源编辑自建用例（未修改字节逐字节一致断言）。
+- `real/table_ci.csv` + `spec_table_ci.json`：置信区间（CI_lo/CI_up）+ 显著性括线 + 柱值标签的表驱动图表用例。
+- `spec_pptx.json`：Office 契约用例（`deliverables:["pptx"]` → 纯标准库 PPTX + soffice 预览）。

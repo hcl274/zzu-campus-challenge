@@ -111,6 +111,20 @@ def check_svg(path, norm=None):
                        "msg": "SVG lacks data-* provenance attributes"})
     if "data-status" not in text:
         issues.append({"level": "info", "code": "no_status_attr", "msg": "SVG lacks data-status attribute"})
+    # bar values must be printed on the figure, not only stored in attributes
+    if norm:
+        want_labels, have_labels = 0, len(re.findall(r"data-val-label=", text))
+        for ch in norm["results"]["charts"]:
+            pts = ch.get("table_points") or []
+            if (ch.get("kind") or ch.get("type") or "bar") != "bar" or not pts:
+                continue
+            numeric = [p for p in pts if p.get("value") is not None]
+            if 1 <= len(numeric) <= 9:
+                want_labels += len(numeric)
+        if want_labels and have_labels < want_labels:
+            issues.append({"level": "warning", "code": "bar_values_in_svg",
+                           "msg": f"{have_labels} printed value label(s) for {want_labels} numeric chart cell(s)",
+                           "hint": "print each bar value on the figure"})
     # opaque full-canvas background (transparent canvas renders black on review)
     bg = re.search(r'<rect[^>]*class="layer-background"[^>]*/?>', text)
     if not bg:

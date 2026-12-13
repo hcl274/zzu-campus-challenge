@@ -69,3 +69,13 @@
 - 失误说明：提取 attempt_id 时重复执行了 submit 命令，产生 159612 与 159613 两个内容相同的 attempt。
 - 经用户同意，按用户提供的接口 `DELETE /api/attempts/159612` 删除重复项：HTTP 200 `{"ok":true}`，状态查询 404 确认已删除。
 - 当前仅剩：158288（68 分）+ 159613（排队评分中，队列位置 146）。
+
+## 迭代 5（R5，2026-12-13）：编辑案例 / Office 交付 / 图表强化（未提交，仅推 GitHub）
+
+- 依据：组织方输入修订三条（figure 绘图工作单 / 真实源数据图表 / 真实可编辑 SVG+保源编辑）＋ 讨论区 #197（无 pip、python-pptx 不可用）＋ 高分仓库 wxbde 教训（XML 级保源编辑 + fail-closed、预算相位、渲染→目检、rubric16 机器自检）。
+- 新模块：`src/editfile.py`（SVG/PPTX 字节级最小改动编辑：set_text / set_text_strip(pattern) / recolor；未命中 fail-closed `edit_op_missed`；62 断言）、`src/pptx.py`（纯标准库 OOXML PPTX 生成器，原生可编辑文本框；74 断言 + LibreOffice 往返验证）。
+- 图表强化：`lower/upper` 非对称置信须线、`significance` 显著性括线、柱值印在柱顶、折线置信带；修复误差棒顶破绘图区、图表标题不换行压垮绘图区、results.charts 未归一化（旧矩阵静默丢图）、legacy `source` 单数键不识别——四个隐藏缺陷在回归中被揪出并修复。
+- runner 集成：`edit_source` 分支 + `edit_report.json` + `auto_changes` + `gain_evidence`；契约键或 `deliverables:["pptx"]` 触发 Office 交付（`graphical_abstract.pptx` + soffice `office_preview.pdf`）。
+- SKILL.md 重写工作流：案例五分流路由、Phase 0 骨架落盘、预算相位（目标 10–16 次请求，硬熔断）、强制 PNG 目检 ≤3 轮；§3.5 表驱动图表（柱值打印/置信须线/显著性括线）、§3.6 edit_source、§3.7 Office 交付。
+- 回归矩阵扩至 21 用例 + 变异测试 + 字节保持断言，21/21 通过。
+- 本轮按用户要求只推 GitHub，未提交平台评分（提交预算保护）。
