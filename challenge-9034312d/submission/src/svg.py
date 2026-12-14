@@ -287,10 +287,19 @@ def generate_svg(nodes, edges, positions, anchors, routes, canvas, style=None,
         qty_suffix = f" ×{n['qty']}" if (n.get("qty") or 1) != 1 else ""
         tw, _ = estimate_text_size(label + qty_suffix, fs)
         fs_used = fs if tw <= w - 8 else max(8, int(fs * (w - 8) / tw))
-        shape = n.get("shape") or glyphs.node_shape(n.get("category"))
-        gfill = glyphs.node_fill(n.get("category"))
-        if gfill is not None and not n.get("style", {}).get("fill"):
-            fill, stroke = gfill[0], n.get("style", {}).get("stroke") or gfill[1]
+        # visual grammar (category -> glyph shape/fill) is opt-in via
+        # style.visual_grammar or an explicit per-node shape; the default is
+        # the proven simple-box look.
+        grammar = bool(style.get("visual_grammar"))
+        if grammar:
+            shape = n.get("shape") or glyphs.node_shape(n.get("category"))
+            gfill = glyphs.node_fill(n.get("category"))
+            if gfill is not None and not n.get("style", {}).get("fill"):
+                fill, stroke = gfill[0], n.get("style", {}).get("stroke") or gfill[1]
+        else:
+            shape = n.get("shape") or (
+                "diamond" if n.get("category") == "decision" else (
+                    "round" if n.get("category") in ("start", "end") else "rect"))
         body = glyphs.shape_svg(shape, 0, 0, w, h, fill, stroke, 1.3)
         icon = n.get("icon")
         sub = n.get("sub") or ""

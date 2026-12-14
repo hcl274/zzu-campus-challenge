@@ -251,7 +251,7 @@ def test_biological_mechanism():
 def test_edit_full_ops():
     """Multi-op source-preserving edit: set_label (CJK/Latin tspans), set_edge
     (visual + semantic), recolor, remove (cascade to attached edges)."""
-    spec = {"kind": "apparatus",
+    spec = {"kind": "apparatus", "style": {"visual_grammar": True},
             "nodes": [
                 {"id": "a", "label": "反应器", "category": "reactor",
                  "ports": [{"id": "a.out", "side": "right", "kind": "material", "direction": "out"}],
@@ -430,7 +430,7 @@ def test_compartment_flow():
 
 def test_glyphs_semantics():
     """Equipment glyphs, node shapes, sub-labels, edge head semantics."""
-    spec = {"kind": "apparatus",
+    spec = {"kind": "apparatus", "style": {"visual_grammar": True},
             "nodes": [
                 {"id": "a", "label": "固定床反应器(内径10mm)", "category": "reactor", "icon": "reactor",
                  "sub": "1.0 g, 5% Ni/Al2O3", "sources": [{"locator": "m p1", "quote": "反应器"}]},
@@ -448,6 +448,15 @@ def test_glyphs_semantics():
     check("glyph_icon_rendered", 'data-icon="reactor"' in svg_text and 'data-icon="pump"' in svg_text)
     check("glyph_icon_skipped_small", 'id="node-c"' in svg_text and 'data-icon=""' in svg_text)
     check("glyph_shape_rendered", 'data-shape="cylinder"' in svg_text)
+    # default mode: no visual_grammar -> simple rect boxes (proven look)
+    plain = {"kind": "apparatus",
+             "nodes": [{"id": "r", "label": "反应器", "category": "reactor",
+                        "sources": [{"locator": "m", "quote": "x"}]}],
+             "edges": []}
+    resP, outP = _run(plain, {"case_id": "SYN-glyph-003", "example": True, "synthetic_data": True,
+                              "materials": [], "output_contract": {"editable_source": "", "exports": "", "status": ""}})
+    svgP = open(os.path.join(outP, "diagram.svg"), encoding="utf-8").read()
+    check("glyph_default_rect", 'data-shape="rect"' in svgP)
     check("glyph_sub_rendered", "1.0 g, 5% Ni/Al2O3" in svg_text)
     check("glyph_edge_label", "进料" in svg_text)
     check("glyph_status", res["status"] == "success", res["status"])

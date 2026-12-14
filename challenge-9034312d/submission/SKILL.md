@@ -138,18 +138,17 @@ Rules:
   unit`; route: `process/stage/decision/start/end/concept`; biological:
   `protein/gene/rna/complex/small_molecule/receptor/ligand/enzyme/
   transcription_factor/cell/ion`. Drives colour + legend.
-- `shape` — optional override; auto-picked from `category` otherwise. Values:
-  `rect/round/stadium/ellipse/circle/diamond/hexagon/document/note/chevron/
-  vial/cylinder/transmembrane/membrane`. Cylinders for vessels/reactors,
-  `stadium` for process steps, `chevron` for stages, `diamond` for decisions.
-- `icon` — **optional** apparatus pictogram: `pump/valve/flask/furnace/
-  reactor/sensor/balance/computer/cell/molecule`. Add it only when the label
-  is short and the node is large; a small node drops the icon automatically,
-  and a label should never collide with it. When in doubt, omit `icon` — the
-  category already picks the shape/colour.
-- `sub` — **optional** secondary line for parameters (temperature/flow/mass),
-  e.g. `50 mL·min⁻¹`, `1.0 g, 5% Ni/Al2O3`. Put parameters here, not in the
-  title; omit when the box would become crowded.
+- `shape` / `icon` / `sub` — optional refinements. **By default the engine
+  draws clean, colour-coded simple boxes** (decision=diamond, start/end=round,
+  others=rect); you normally do not need any of these fields. Available when a
+  figure really benefits: `shape` ∈ `rect/round/stadium/ellipse/circle/diamond/
+  hexagon/document/note/chevron/vial/cylinder/transmembrane/membrane`;
+  `icon` ∈ `pump/valve/flask/furnace/reactor/sensor/balance/computer/cell/
+  molecule` (only for short labels in large boxes — the engine skips it
+  otherwise); `sub` for a parameter line (e.g. `50 mL·min⁻¹`) instead of
+  stuffing parameters into the title. `style: {"visual_grammar": true}` turns
+  on category→glyph auto-shaping; prefer the default simple boxes unless the
+  task explicitly asks for equipment pictograms.
 - `italic` — `true` for gene symbols (e.g. *EGFR*), `false` for proteins.
 - `qty` — the number of identical units the source states (default 1). A
   `qty > 1` is drawn as one symbol with a `×N` suffix and flagged in checks —

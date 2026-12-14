@@ -19,7 +19,7 @@ SEMANTIC = {
     "flow":       {"color": "#1a1a1a", "dash": "solid", "head": "arrow"},
     "sequence":   {"color": "#666666", "dash": "solid", "head": "arrow"},
     "signal":     {"color": "#2e7d32", "dash": "dotted", "head": "arrow"},
-    "feedback":   {"color": "#e69f00", "dash": "solid", "head": "arrow"},
+    "feedback":   {"color": "#b58a1f", "dash": "dashed", "head": "arrow"},
     # apparatus flow channels (kept distinct so material/energy/signal stay readable)
     "material":   {"color": "#1f6f8b", "dash": "solid", "head": "arrow"},
     "energy":     {"color": "#c0392b", "dash": "dashed", "head": "arrow"},
@@ -40,14 +40,14 @@ SEMANTIC = {
     "parallel":   {"color": "#777777", "dash": "dashed", "head": "none"},
     "branch":     {"color": "#33475b", "dash": "solid", "head": "arrow"},
     "merge":      {"color": "#33475b", "dash": "solid", "head": "arrow"},
-    "depends_on": {"color": "#777777", "dash": "dotted", "head": "none"},
+    "depends_on": {"color": "#777777", "dash": "dotted", "head": "arrow"},
     "activates":  {"color": "#2e7d32", "dash": "solid", "head": "arrow"},
     "inhibits":   {"color": "#c0392b", "dash": "solid", "head": "tee"},
     "regulates":  {"color": "#33475b", "dash": "solid", "head": "arrow"},
-    "translocates": {"color": "#56b4e9", "dash": "dashed", "head": "arrow"},
-    "binds":      {"color": "#777777", "dash": "solid", "head": "circle"},
+    "translocates": {"color": "#33475b", "dash": "solid", "head": "arrow"},
+    "binds":      {"color": "#777777", "dash": "solid", "head": "none"},
     "part_of":    {"color": "#6b4fb5", "dash": "solid", "head": "arrow"},
-    "contains":   {"color": "#6b4fb5", "dash": "dotted", "head": "none"},
+    "contains":   {"color": "#6b4fb5", "dash": "solid", "head": "arrow"},
 }
 
 # fallback marker ids used by svg._marker_defs
