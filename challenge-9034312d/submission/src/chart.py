@@ -56,16 +56,31 @@ def _norm_chart(chart):
     c["type"] = (c.get("type") or "bar") if (c.get("type") or "bar") in CHART_TYPES else "bar"
     x = c.get("x") or {}
     cats = [str(v) for v in x.get("categories", [])][:MAX_CATEGORIES]
+    data = c.get("data") or {}
+    if not cats and data:
+        cats = [str(v) for v in data.get("categories", [])][:MAX_CATEGORIES]
+    cols = data.get("columns") or {}
     series = []
     for i, s in enumerate(c.get("series") or []):
         if not isinstance(s, dict):
             continue
+        values = s.get("values")
+        errors = s.get("errors")
+        col = s.get("column")
+        if col and cols:
+            values = values or cols.get(col)
+            if s.get("error_column"):
+                errors = errors or cols.get(s["error_column"])
+        if values is None and col:
+            # fall back: treat the column name as a row index over the table
+            values = []
         series.append({
             "id": str(s.get("id") or ("series%d" % (i + 1))),
-            "label": str(s.get("label") or s.get("id") or ("系列%d" % (i + 1))),
+            "label": str(s.get("label") or s.get("id") or col or ("系列%d" % (i + 1))),
             "color": s.get("color") or PALETTE[i % len(PALETTE)],
-            "values": [_num(v) for v in (s.get("values") or [])],
-            "errors": [_num(v) for v in (s.get("errors") or [])] if s.get("errors") else [],
+            "values": [_num(v) for v in (values or [])],
+            "errors": [_num(v) for v in (errors or [])] if errors else [],
+            "column": col or None,
             "source": s.get("source") or {},
         })
     c["x"] = {"label": str(x.get("label") or "x"), "categories": cats,
@@ -77,6 +92,7 @@ def _norm_chart(chart):
               "source": y.get("source") or {}}
     c["series"] = series
     c["title"] = str(c.get("title") or "")
+    c["data"] = data
     return c
 
 
@@ -219,7 +235,9 @@ def render_chart(chart, style=None):
                              f'width="{w0:.1f}" height="{h:.1f}" fill="{scolor}" stroke="none" '
                              f'data-value="{_esc("%g" % v)}" data-category="{_esc(cats[i])}"/>')
                 elements.append({"svg_id": f"bar-{i}-{s['id']}", "entity_id": s["id"],
-                                 "kind": "bar", "value": v})
+                                 "kind": "bar", "value": v,
+                                 "category": cats[i] if i < len(cats) else None,
+                                 "row": i, "column": s.get("column")})
         elif c["type"] == "line":
             pts = []
             for i, v in enumerate(s["values"]):
@@ -231,7 +249,9 @@ def render_chart(chart, style=None):
                 parts.append(f'<circle id="point-{i}-{_esc(s["id"])}" cx="{x:.1f}" cy="{y:.1f}" '
                              f'r="3" fill="{scolor}" data-value="{_esc("%g" % v)}"/>')
                 elements.append({"svg_id": f"point-{i}-{s['id']}", "entity_id": s["id"],
-                                 "kind": "point", "value": v})
+                                 "kind": "point", "value": v,
+                                 "category": cats[i] if i < len(cats) else None,
+                                 "row": i, "column": s.get("column")})
             if len(pts) >= 2:
                 d = "M " + " L ".join(f"{x:.1f} {y:.1f}" for x, y in pts)
                 parts.append(f'<path d="{d}" fill="none" stroke="{scolor}" stroke-width="1.6"/>')
@@ -244,7 +264,9 @@ def render_chart(chart, style=None):
                 parts.append(f'<circle id="point-{i}-{_esc(s["id"])}" cx="{x:.1f}" cy="{y:.1f}" '
                              f'r="3.5" fill="{scolor}" data-value="{_esc("%g" % v)}"/>')
                 elements.append({"svg_id": f"point-{i}-{s['id']}", "entity_id": s["id"],
-                                 "kind": "point", "value": v})
+                                 "kind": "point", "value": v,
+                                 "category": cats[i] if i < len(cats) else None,
+                                 "row": i, "column": s.get("column")})
         parts.append('</g>')
     # error bars (bar/line)
     for s in c["series"]:

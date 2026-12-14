@@ -312,14 +312,23 @@ def generate_svg(nodes, edges, positions, anchors, routes, canvas, style=None,
                                "middle", fs_used, "#1A1A1A", italic)
         sub_el = _text_spans(sub, CJK_FONT, font, w / 2, sub_y, "middle",
                              max(8, int(fs * 0.82)), "#555555") if sub else ""
+        # numbered step badge (route/flow diagrams: steps in source order 1..n)
+        badge = ""
+        if kind in ("route", "flow") and n.get("step") and n.get("category") in (
+                "process", "stage", "unit", "step"):
+            badge = (f'<circle cx="9" cy="9" r="8" fill="#33475b"/>'
+                     f'<text x="9" y="12.4" text-anchor="middle" '
+                     f'font-family="{_esc(font)}" font-size="9" fill="#ffffff" '
+                     f'font-weight="bold">{_esc(str(n["step"]))}</text>')
         parts.append(
             f'<g id="node-{_esc(n["id"])}" data-entity-id="{_esc(n["id"])}" '
             f'data-category="{_esc(n.get("category", "unit"))}" '
             f'data-label="{_esc(label)}" data-qty="{n.get("qty", 1)}" '
             f'data-shape="{_esc(shape)}" data-icon="{_esc(icon or "")}" '
+            f'data-step="{_esc(str(n.get("step") or ""))}" '
             f'data-sources="{_esc(json.dumps(n.get("sources", []), ensure_ascii=False))}" '
             f'transform="translate({x:.1f} {y:.1f})">'
-            f'{body}{ic_svg}{title_el}{sub_el}'
+            f'{body}{ic_svg}{badge}{title_el}{sub_el}'
             f'</g>'
         )
     parts.append('</g>')

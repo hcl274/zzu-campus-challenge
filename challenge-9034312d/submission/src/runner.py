@@ -217,6 +217,13 @@ def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extr
     nodes, n_issues = extract.normalize_nodes(raw_nodes, kind or "route")
     edges, e_issues = extract.normalize_edges(raw_edges, nodes, kind or "route")
     kind = extract.detect_kind(nodes, edges, kind)
+    # step numbering for route/flow diagrams: source order, 1..n, drawn as badges
+    if kind in ("route", "flow"):
+        seq = 0
+        for n in nodes:
+            if n.get("category") in ("process", "stage", "unit", "step"):
+                seq += 1
+                n["step"] = int(n.get("step") or seq)
     contradictions = extract.detect_contradictions(edges)
 
     style = model.default_style(spec.get("style") or {})
@@ -476,6 +483,18 @@ def _run_chart(chart_spec, spec, case_id, output_contract, work_dir, out_dir):
     write_json(provenance, os.path.join(out_dir, "provenance.json"))
     result["files"]["element_map"] = "element_map.json"
     result["files"]["provenance"] = "provenance.json"
+    # per-mark data map: a reviewer can recompute any mark from the table
+    data_map = []
+    for el in elements:
+        s = next((x for x in c["series"] if x["id"] == el.get("entity_id")), {})
+        data_map.append({"mark": el.get("svg_id"), "series": el.get("entity_id"),
+                         "category": el.get("category"), "row": el.get("row"),
+                         "column": el.get("column") or (s.get("column") if s else None),
+                         "value": el.get("value"),
+                         "source": s.get("source") if s else None})
+    write_json(data_map, os.path.join(out_dir, "data_map.json"))
+    result["files"]["data_map"] = "data_map.json"
+    result["data_map_count"] = len(data_map)
     filled, unfilled = fill_output_contract(output_contract, result)
     result["output_contract"] = filled
     result["unfilled_output_contract"] = unfilled

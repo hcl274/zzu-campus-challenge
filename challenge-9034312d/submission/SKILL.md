@@ -86,6 +86,17 @@ verbatim (numbers absent from the quote are flagged `numeric_not_in_quote`);
 leave `y.min`/`y.max` as `null` for auto-range unless the source states the
 axis range; never invent numbers.
 
+When the material gives an actual table, bind the series to it by column name
+instead of retyping numbers — the engine then writes `data_map.json` mapping
+every bar/point to its table row and column:
+
+```json
+{"chart": {..., "data": {"categories": ["A", "B", "C"],
+  "columns": {"yield": [61.2, 74.8, 83.5], "yield_err": [1.1, 2.0, 1.5]}},
+  "series": [{"id": "s1", "label": "产率", "column": "yield",
+              "error_column": "yield_err", "source": {…}}]}}
+```
+
 ## 3. Pipeline, step by step
 
 ### Step A — Read the source material
