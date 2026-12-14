@@ -97,30 +97,6 @@ def _cell_text(cell):
     return utils.norm(cell.text)
 
 
-_P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
-_C_NS = "http://schemas.openxmlformats.org/drawingml/2006/chart"
-
-
-def _complex_object_counts(slide, n_pictures):
-    """Count charts/groups/connectors/OLE in a starting-deck slide's shape tree."""
-    from lxml import etree
-    co = {"charts": 0, "groups": 0, "connectors": 0, "ole": 0, "pictures": n_pictures}
-    try:
-        for el in slide.shapes._spTree.iter():
-            q = etree.QName(el)
-            if q.namespace == _P_NS and q.localname == "cxnSp":
-                co["connectors"] += 1
-            elif q.namespace == _P_NS and q.localname == "grpSp":
-                co["groups"] += 1
-            elif q.namespace == _C_NS and q.localname == "chart":
-                co["charts"] += 1
-            elif q.localname == "oleObj":
-                co["ole"] += 1
-    except Exception:
-        pass
-    return co
-
-
 def extract_deck(path, work_dir):
     """Extract per-slide content from a starting deck; save images to work_dir/media."""
     media_dir = os.path.join(work_dir, "media")
@@ -173,8 +149,6 @@ def extract_deck(path, work_dir):
             "images": images,
             "tables": tables,
             "notes": notes,
-            "complex_objects": _complex_object_counts(
-                slide, len([im for im in images if im.get("path")])),
             "source": f"起始演示稿 第{i}页",
         })
     return {"path": str(path), "slides": slides}

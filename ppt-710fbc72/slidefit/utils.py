@@ -98,23 +98,50 @@ def find_files(base, patterns, maxdepth=3):
 
 
 def discover_inputs(input_dir):
-    """Heuristically discover template / paper / starting-deck under /input."""
+    """Heuristically discover template / paper / starting-deck under /input.
+
+    归类只看文件名（basename），且按优先级决定"模板"：
+      1) *.potx（模板扩展名，天然模板）
+      2) basename == template.*（精确）
+      3) basename 以 "template" 开头（template_v2.pptx 等）
+      4) basename 含 "template"（starting_template.pptx 等，兜底）
+    其余第一个 pptx 记作起始稿。完整路径里的 "template" 子串不影响归类。
+    """
     res = {"template": None, "paper": None, "deck": None, "others": []}
+    pptx_files = [f for f in find_files(input_dir, ["*"])
+                  if f.lower().endswith((".pptx", ".potx"))]
+
+    def _name(f):
+        return os.path.basename(f).lower()
+
+    for f in pptx_files:
+        if res["template"] is None and _name(f).endswith(".potx"):
+            res["template"] = f
+    for f in pptx_files:
+        if res["template"] is None and _name(f) == "template.pptx":
+            res["template"] = f
+    for f in pptx_files:
+        if res["template"] is None and _name(f).startswith("template"):
+            res["template"] = f
+    for f in pptx_files:
+        if res["template"] is None and "template" in _name(f):
+            res["template"] = f
+    for f in pptx_files:
+        if f != res["template"] and res["deck"] is None:
+            res["deck"] = f
+
     for f in find_files(input_dir, ["*"]):
         n = f.lower()
-        if n.endswith((".pptx", ".potx")):
-            if res["template"] is None and "template" in n:
-                res["template"] = f
-            elif res["deck"] is None:
-                res["deck"] = f
-        elif n.endswith(".pdf") and res["paper"] is None and "template" not in n:
+        base = os.path.basename(n)
+        if f in pptx_files:
+            continue
+        if n.endswith(".pdf") and res["paper"] is None and "template" not in base:
             res["paper"] = f
-        elif n.endswith((".txt", ".md")) and res["paper"] is None and "task" not in n:
+        elif n.endswith((".txt", ".md")) and res["paper"] is None \
+                and "task" not in base and "template" not in base:
             res["paper"] = f
         else:
             res["others"].append(f)
-    # If no explicit template file, any pptx is ambiguous; prefer *.potx or
-    # a file named like a template.
     return res
 
 

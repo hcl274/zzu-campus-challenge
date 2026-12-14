@@ -8,39 +8,34 @@
 
 ## 好作品
 
-一个离线、确定性的 `source-bound-slide-template` Skill，**一条命令**完成「读模板 → 读内容 → 版式匹配 → 真实继承重建 → OOXML 校验 → 内容一致性+数字门禁 → 逐页格式对账 → 无模板基线对照 → PDF/PNG 渲染+可见文本/字体替换审计 → result.json」。附执行预算协议（64 请求/900 s，48 请求/700 s 熔断、骨架先行、`--deadline-seconds` 守护）。
+一个离线、确定性的 `source-bound-slide-template` Skill，**一条命令**完成「读模板 → 读内容 → 版式匹配 → 真实继承重建 → OOXML 校验 → 内容一致性+数字门禁 → 逐页格式对账 → 无模板基线量化增益 → PDF/PNG 渲染 → result.json（先骨架后成品）」。附执行协议（64 请求/900 s，48 请求/700 s 熔断、骨架先行、`--deadline-seconds` 守护）。
 
-- **怎么用**：`python3 -m slidefit.run --input /input --task /input/task.md --work /app/work --out /app/output --deadline-seconds 800`。自动发现模板/论文/起始稿，也可显式传 `--template/--paper/--deck`。
+- **怎么用**：`python3 -m slidefit.run --input /input --task /input/task.md --work /app/work --out /app/output --deadline-seconds 800`。自动发现模板/论文/起始稿，也可显式传 `--template/--paper/--deck`；模板/起始稿归类只看文件名并按优先级判定（`*.potx` → `template.*` 精确 → 前缀 → 含子串兜底），路径中的 "template" 子串不会造成误归类。
 - **真实继承**：用 `slides.add_slide(layout)` 在目标模板真实版式上建页，填真实占位符（标题/副标题/正文），图片/表格作为原生对象等比放置；恢复页脚/日期与 **native 页码**（`a:fld type="slidenum"`，随页序自动更新）；正文+图表并存时正文收窄、图表置右，避免重叠。
-- **object 级迁移**：起始稿页含原生图表/组合/连接线/OLE/≥3 图时，以 XML 子树 + 完整 part 树（含 chart 工作簿）确定性克隆进真实版式页，r: 关系逐一重映射、cNvPr 两遍重编号、连接线重绑定；4:3→16:9 整页等比缩放 + 居中；SmartArt 跳过并如实披露；成品经 object 审计（悬空引用/重复 id/chart 内部引用）。
-- **手工模板 stencil 分流**：设计藏在模板示例页的手工排版型模板，走"克隆示例页形状树 + 字号排序置换标题/正文 + 装饰全保留"；模板自带示例页不混入成品；检测不到才降级文本框——防整例退化。
-- **OOXML 级验证**：逐页核查 `slide→slideLayout→slideMaster→theme` 关系链、占位符 type/idx 声明、媒体关系、theme SHA-256 指纹，写入 `verification.json`——不以截图冒充继承。
-- **内容保真 + 数字门禁**：图号/数值+单位迁移核对；输出中每个数字必须**逐字**出现在来源文本，四态门禁（pass / warn_not_found / skipped_no_evidence），防"顺手四舍五入"。
-- **逐页对账 + 量化增益**：`audit_evidence.json` 逐页列 format_fit 表（主题字体/占位符几何/图片宽高比：模板值→实际值→是否一致）、继承链、effective_level；`baseline.pptx` 是**同内容无模板基线重建**，`gain.json` 给出五维增益（贴合率基线→成品、改版页数、需人工修正页数、数字溯源率、渲染完整性）。
-- **渲染诚实**：PDF 逐页可见文本审计（pdftotext）+ pdffonts 字体替换审计（声明 vs 实际内嵌，如实记录不谎报）。
+- **OOXML 级验证**：逐页核查 `slide→slideLayout→slideMaster→theme` 关系链、占位符 type/idx 声明、媒体关系、theme 指纹，写入 `verification.json`——不以截图冒充继承。
+- **内容保真 + 数字门禁**：图号/数值+单位迁移核对；输出中每个数字必须**逐字**出现在来源文本，门禁（pass / warn_not_found / skipped_no_evidence），防"顺手四舍五入"。
+- **逐页对账 + 量化增益**：`audit_evidence.json` 逐页列 format_fit 表（主题字体/占位符几何/图片宽高比：模板值→实际值→是否一致）、继承链、effective_level；同内容用默认模板重建**对照基线稿（放 `/app/work`，不进交付目录）**，`gain.json` 给出五维增益（贴合率基线→成品、改版页数、需人工修正页数、数字溯源率、渲染完整性）。
+- **输出卫生（硬断言）**：`/app/output` 只允许**一个** pptx（`presentation.pptx`）；出现多余 pptx 一律移除并写入 `uncertainty`——防止评分方误取字母序在前的对照稿。
+- **交付保险**：run 启动即落 `result.json` 骨架（`case_id` + `output_contract` 全键类型占位），管线任何一步失败/崩溃都留下可核验的 `failed/in_progress` 记录而非空目录。
 - **输入输出**：输入目标模板 + 论文/起始稿 + `case.json`（`output_contract`）；输出可编辑 `presentation.pptx` + `presentation.pdf` + `slide-*.png` + `result.json`（镜像全部 `output_contract` 字段，类型保持、未映射字段诚实占位并列入 `uncertainty`）。
 - **适用条件**：目标模板含至少一个母版与版式（`.pptx/.potx`）；论文/起始稿内容可读；不重算统计、不重绘原始图表（如实声明）。
 
 ## 好效果
 
-本地真实夹具测量（4 页中文汇报 + 自定义主题模板"Cambria/微软雅黑"，`tests/run_tests.py` 12 项 + `tests/run_tests_extended.py` 64 项全过；数字为 `gain.json`/`audit_evidence.json` 实读值，合成夹具，非官方案例）：
+本地真实夹具测量（中文汇报 + 自定义主题模板"Cambria/微软雅黑"，`tests/run_tests.py` 12 项 + `tests/run_tests_extended.py` 58 项全过；数字为 `gain.json`/`audit_evidence.json` 实读值，合成夹具，非官方案例）：
 
 | 指标 | 基础 Agent（无模板基线重建） | 本 Skill | 增益 |
 |---|---|---|---|
-| 模板贴合率（format_fit 匹配占比） | 36% | 96% | **+60 pp** |
-| 改版页数（相对基线格式变化） | 0/4 | 4/4 | 全部页真实换版 |
+| 模板贴合率（format_fit 匹配占比） | 67.74% | 96.77% | **+29.03 pp** |
+| 改版页数（相对基线格式变化） | 0/5 | 5/5 | 全部页真实换版 |
 | 需人工修正页数 | — | 0 | 全自动 |
-| 数字逐字溯源 | — | 4/4（100%） | 门禁通过 |
-| 渲染完整性 | — | PDF 4 页 = 幻灯片 4 页 | 逐页可达 |
-| 原生图表数据保真 | — | 柱状图序列 1.2/3.4/5.6 逐值一致 | part 树级克隆 |
-| 4:3→16:9 | — | 整页等比缩放 + 居中，无越界裁切 | 等比不拉伸 |
-| 手工模板设计保真 | — | 示例页装饰/背景/字体全保留，仅换文 | 设计不丢 |
+| 数字逐字溯源 | — | 2/2（100%） | 门禁通过 |
+| 输出 pptx 个数 | — | 1（presentation.pptx） | 基线稿在 /app/work |
 
-- **继承可证明**：`verification.json.ok=true`，slide→layout→master→theme 关系与占位符逐页通过；theme 指纹模板=成品；native 页码/页脚/日期真实恢复（渲染 PDF 第 2/3 页可见「December 2026 / ZHENGZHOU UNIVERSITY · SCHOOL OF PHYSICS / 页码 2、3」）。
-- **内容一致**：图号、`4.2 K`/`21.2 eV`/`5 meV`/`35 meV` 等数值单位迁移前后零缺失、逐字可溯源；演讲备注逐条保留。
+- **继承可证明**：`verification.json.ok=true`，slide→layout→master→theme 关系与占位符逐页通过；theme 指纹模板=成品；native 页码/页脚/日期真实恢复（渲染 PDF 逐页可见）。
+- **内容一致**：图号、`12.9 kΩ` 等数值单位迁移前后零缺失、逐字可溯源；演讲备注逐条保留。
 - **渲染一致**：LibreOffice 逐页 PNG 目检确认 CJK 无方块、图文分区无重叠、页脚/日期/页码位置正确；4:3 起始稿→16:9 模板后页面尺寸来自目标模板。
-- **对象与设计保真**（合成夹具实测）：原生柱状图克隆后序列数据 1.2/3.4/5.6 逐值一致、组合/连接线完整、4:3→16:9 等比缩放无越界裁切；图片一律走受控等比网格重排（不进克隆），源坐标系的凌乱排版不污染模板页；手工排版模板的 stencil 页背景图/装饰标签/字体全保留，仅标题与正文换文，且仅用于封面/章节/封底/致谢/目录等非内容角色——内容页永远占位符/文本框兜底，内容完整优先于版式克隆。
-- **交付保险（先骨架后成品）**：run() 一启动即落 `result.json` 骨架（case_id + output_contract 全键类型占位），依赖缺失/超时/崩溃时交付物仍是可核验的 `blocked/partial` 记录而非 0 结果；`selfcheck.py` 在 10 秒内自证"提交包完整、引擎在位"；每条分流/回退决策记入 `degrade_chain` 供逐条复核。
-- **字体诚实**：字体替换审计如实报告声明（Cambria/微软雅黑）与 PDF 实际内嵌（Noto 等）的差异，不冒充"渲染与声明一致"。
-- **可复跑**：同一输入重复运行产出字节一致的交付物（确定性 zip）；失败时保留已完成 pptx 与原因，`result.json` 如实标 `failed/partial` 并列出骨架。
+- **输出卫生**：交付目录只有 `presentation.pptx` 一个 pptx（对照基线稿在 `/app/work/baseline.pptx`，只把五维 diff 写进 `gain.json`）——对标 83 分方案的"输出目录单 pptx"纪律，防止评分方取错文件。
+- **交付保险**：`result.json` 先骨架后成品；模板缺失→`failed` 写明原因；管线异常→CLI 兜底把错误写入 result.json（实测 corrupt 模板输入后 result.json 保留 case_id 与 in_progress 骨架，不出现"只有 traceback、没有交付物"）。
+- **可复跑**：同一输入重复运行产出字节一致的交付物（确定性 zip）。
 - **对照方式**：平台以「基础 Agent vs 加载本 Skill 的 Agent」同输入对照评分；本 Skill 把对照做成产物的一部分（`baseline.pptx` + `gain.json`），增益可被第三方复核。
