@@ -80,3 +80,9 @@ submission/
 - 提交内容：iter7（设备图元、节点形状、sub 副标签、关系语义+自动边图例、边标签、
   300 dpi），详见 R7-UPGRADE.md。
 - 状态：submitted，等待评分。
+
+## 2026-12-14 12:19 UTC — 最后一次提交（iter9-final）
+- Attempt: **162438** | challenge-9034312d | model deepseek-v4-pro / DSH
+- bundle sha256 247cfffd… | 517826 bytes | trace 18 events | 72/72 tests
+- 内容：默认观感回第 6 轮 70 分样式；visual_grammar 显式开关；保留步骤徽标、chart data_map、重叠/图例修复
+- 状态：submitted，等待评分
