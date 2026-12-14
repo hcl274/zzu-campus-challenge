@@ -116,3 +116,10 @@
 - **实施**：状态机 advisory 分层；法官可见 root 字段与 REPORT.md/contract_check.json/proofs/；SVG 编辑引擎 7 项修复 + 图面增强（title/panel/attrs/strength）；图表软着陆 + nice ticks + 轴单位 + 逐字段证据；SKILL.md 重写（412 行）+ README/规范文档/示例/LICENSE 新增；runner --spec 默认化与两段式 VR 配套；TIFF/EPS 条件导出。
 - **验证**：全量回归 + 迭代7 负例组全绿；固定命令验证通过；包检查后推 GitHub。
 - **未提交评测**（按本轮要求）。
+
+## 迭代 7 正式提交（attempt 162834）（2026-12-14 15:10:51 UTC）
+
+- **官方预检**：`playground submit --dry-run` 通过——bundle 1,094,701 B、sha256 874689bb…；outputs/=results/ 含 22 文件（SKILL.md、README、LICENSE、GITHUB_URL.txt、resources/2、examples/3、src/13），无二进制/无 pycache；skills/manifest.json 记录 SKILL.md sha256=b5b63c69… 与逐文件清单；敏感信息扫描零命中；`playground trace validate` 50 事件 valid。
+- **资格核对**：挑战 status=open、roundEndAt=null、conditions=null；本题已出分 3 次（10 次额度内）；GitHub 链接匿名可达且远端 SKILL.md 与本地 sha256 一致。
+- **结果**：attempt_id=162834，status=submitted/queued，2026-12-14T15:10:51Z；查询命令 `playground status --attempt-id 162834`（或 `playground attempt list --challenge-id challenge-98e5a474`）。
+- **日志位置**：`log/session-log.md`（本条目）、`log/submission-trace.jsonl`（52 事件）、`RESEARCH.md`§10、`SKILL-DETAILS.md` 迭代 7；沙箱临时日志 `/tmp/dry7.log`、`/tmp/submit7.log`（随会话回收）。
