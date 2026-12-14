@@ -51,6 +51,20 @@ _CAUSAL_VERBS = ("导致", "引起", "使得", "造成", "improve", "improves", 
 DENSITY_MAX_BULLETS = 7
 DENSITY_MAX_CHARS = 720  # total visible text per slide (title+claim+bullets)
 
+# fail = 必须修（正确性/可核验性硬伤）；review = 记入 uncertainty 即可（归属/措辞判断，避免 agent 空转）。
+_SEVERITY = {
+    "unverified_quote": "fail",
+    "numeric_unbacked": "fail",
+    "dangling_ref": "fail",
+    "no_evidence": "fail",
+    "density": "fail",
+    "schematic_as_data": "fail",
+    "slide_limit": "fail",
+    "notes_copy_body": "review",
+    "prior_work_unattributed": "review",
+    "strength_inflated": "review",
+}
+
 # number + REQUIRED unit/stat/magnitude token: 40%, p=0.003, n=12, 420 nm,
 # 3.5 days, 12±3, 2×, 2x, 2-fold, 16K, 340M. The unit is mandatory (bare numbers
 # are NOT matched), whitespace is a single space/NBSP (never a line break), and a
@@ -344,9 +358,15 @@ def main():
         issues.append({"slide": 0, "type": "slide_limit",
                        "detail": f"{n_slides} slides vs max {max_slides}"})
 
+    # tag severity so the agent fixes fail-level and notes review-level
+    for it in issues:
+        it["severity"] = _SEVERITY.get(it["type"], "fail")
+
     report = {
         "verified_quotes": verified,
         "issue_count": len(issues),
+        "fail_count": sum(1 for i in issues if i.get("severity") == "fail"),
+        "review_count": sum(1 for i in issues if i.get("severity") == "review"),
         "issues": issues,
         "issue_types": sorted({i["type"] for i in issues}),
     }
