@@ -30,6 +30,20 @@ def _squash(t):
     return re.sub(r"\s+", "", str(t)).lower()
 
 
+def _sha256(path):
+    if not path:
+        return None
+    p = Path(path)
+    if not p.exists():
+        return None
+    import hashlib
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def _get_case_id(case):
     for k in ("case_id", "caseId", "id", "case"):
         v = case.get(k)
@@ -216,6 +230,7 @@ def main():
         "pdf": pdf,
         "previews": qa.get("previews", []),
         "preview_count": qa.get("preview_count", len(qa.get("previews", []))),
+        "contact_sheet": qa.get("contact_sheet"),
         "issues": qa.get("issues", []),
         "issue_count": qa.get("issue_count", 0),
         "versions": qa.get("versions", {}),
@@ -224,6 +239,14 @@ def main():
         "edit": build.get("edit"),
     }
     write_json(render_log, out_dir / "render_and_version_log.json")
+
+    # hash closed-loop: bind plan -> pptx -> pdf so the result proves plan==output.
+    hashes = {
+        "deck_spec": _sha256(args.spec),
+        "deck_pptx": _sha256(args.pptx) if args.pptx and Path(args.pptx).exists() else None,
+        "deck_pdf": _sha256(pdf) if pdf and Path(pdf).exists() else None,
+        "verify_report": _sha256(args.verify) if args.verify and Path(args.verify).exists() else None,
+    }
 
     artifacts = {
         "editable_source": _not_null(args.pptx, "pptx",
@@ -239,8 +262,10 @@ def main():
             "issue_count": qa.get("issue_count", 0),
             "issue_types": qa.get("issue_types", sorted({i.get("type") for i in qa.get("issues", [])})),
             "verify_issues": (verify or {}).get("issue_count", 0),
+            "verify_fail_count": (verify or {}).get("fail_count", 0),
             "evidence_locator_rate": evidence_map["summary"]["locator_rate"],
             "edit_mapping_ok": (build.get("edit") or {}).get("mapping_ok"),
+            "hashes": hashes,
         },
         "exceptions": _collect_uncertainty(spec, paper, qa, verify, build),
     }

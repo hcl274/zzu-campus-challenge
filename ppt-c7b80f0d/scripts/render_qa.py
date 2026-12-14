@@ -92,6 +92,36 @@ def _render_pngs(pdf, out_dir):
     return [], 0
 
 
+def _make_contact_sheet(previews, out_dir, cols=4):
+    """Tile all page previews into one image so the agent can inspect the whole
+    deck in a single model request (saves budget vs opening page PNGs one by one)."""
+    if not previews:
+        return None
+    try:
+        import pymupdf as fitz
+        pixmaps = []
+        for p in previews:
+            d = fitz.open(p)
+            pixmaps.append((d[0].rect.width, d[0].rect.height, d[0].get_pixmap(dpi=100)))
+            d.close()
+        cw = max(w for w, _, _ in pixmaps)
+        ch = max(h for _, h, _ in pixmaps)
+        cols = min(cols, len(pixmaps))
+        rows = (len(pixmaps) + cols - 1) // cols
+        doc = fitz.open()
+        sheet = doc.new_page(width=cw * cols, height=ch * rows)
+        for i, (w, h, pix) in enumerate(pixmaps):
+            r = fitz.Rect((i % cols) * cw, (i // cols) * ch,
+                          (i % cols) * cw + w, (i // cols) * ch + h)
+            sheet.insert_image(r, stream=pix.tobytes("png"))
+        out = Path(out_dir) / "contact_sheet.png"
+        doc[0].get_pixmap(dpi=72).save(str(out))
+        doc.close()
+        return str(out)
+    except Exception:
+        return None
+
+
 def _check_pdf_bounds(pdf):
     """Detect text blocks that extend past the page rect (overflow/clipping)."""
     issues = []
@@ -341,12 +371,14 @@ def main():
     pdf, render_err, backend = _render_pdf(args.pptx, out_dir, args.renderer)
     previews = []
     issues = []
+    contact_sheet = None
     rendered = pdf is not None
 
     if pdf is None:
         issues.append({"page": 0, "type": "render_failed", "detail": render_err or ""})
     else:
         previews, _ = _render_pngs(pdf, out_dir)
+        contact_sheet = _make_contact_sheet(previews, out_dir)
         issues.extend(_check_pdf_bounds(pdf))
         issues.extend(_check_blank_pages(pdf))
         issues.extend(_check_pdf_text(pdf, spec))
@@ -361,6 +393,7 @@ def main():
         "pdf": str(pdf) if pdf else None,
         "previews": previews,
         "preview_count": len(previews),
+        "contact_sheet": contact_sheet if rendered else None,
         "issues": issues,
         "issue_count": len(issues),
         "versions": _versions(),

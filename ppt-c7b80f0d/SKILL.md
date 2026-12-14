@@ -81,16 +81,18 @@ python3 scripts/render_qa.py --pptx /app/output/deck.pptx --out-dir /app/output 
   --spec /app/work/deck_spec.json --template <模板.pptx>
 ```
 
-脚本产 `deck.pdf`/`preview_p*.png`/`qa_report.json`，并检查：文本越界 / 标题缺失 / 页数不符 / 讲稿隔离 / 空页 / 丢字 / 字体替换 / 模板 fit_audit / gate K 交付复检。发现 fail 项 → 改 `deck_spec.json` → 重跑阶段 4–5，直到可接受或把残余项记为已知限制。无渲染器时如实 `rendered=false`，不谎报。
+脚本产 `deck.pdf`/`preview_p*.png`/`contact_sheet.png`（全册一图巡检，省模型请求）/`qa_report.json`，并检查：文本越界 / 标题缺失 / 页数不符 / 讲稿隔离 / 空页 / 丢字 / 字体替换 / 模板 fit_audit / gate K 交付复检。发现 fail 项 → 改 `deck_spec.json` → 重跑阶段 4–5，直到可接受或把残余项记为已知限制。无渲染器时如实 `rendered=false`，不谎报。
 
 ### 阶段 5.5 — 证据核验
 
 ```bash
 python3 scripts/verify_evidence.py --paper /app/work/paper.json \
-  --spec /app/work/deck_spec.json --out /app/work/verify_report.json
+  --spec /app/work/deck_spec.json --out /app/work/verify_report.json \
+  --task /input/task.md --case /input/case.json \
+  --starting-deck <起始deck.pptx 若 mode=edit>
 ```
 
-脚本逐页检查：引文逐字 / 数字+单位有据 / 悬空引用 / 无证据页 / 密度 / 示意图冒充数据 / 讲稿复制 / 前人工作归属 / 强度膨胀 / 页数超限。每个 issue 带 `severity`：**只修 `fail` 级**（补证据、改措辞、降强度、换图件后重跑）；`review` 级（归属/措辞判断）记入 `uncertainty` 即可，不要为它空转预算。
+脚本逐页检查：引文逐字 / 数字+单位有据（整 token，防 9% 误配 19%）/ 悬空引用 / 无证据页 / 密度 / 示意图冒充数据 / 讲稿复制 / 前人工作归属 / 强度膨胀 / 页数超限；外加**起始稿关键 token 保全**（mode=edit 时原稿的图/表/公式编号与数字+单位不得丢失）与**题面必讲点审计**（task.md 的「必须/要求/需要」句与 case.json 时长预算是否被满足）。每个 issue 带 `severity`：**只修 `fail` 级**，`review` 级记入 `uncertainty`，不要为措辞判断空转。
 
 **增益自证**（可选，建议跑一次）：`python3 scripts/gain_check.py --out /app/work/gain_report.json`（8 类缺陷拦截 + naive 基线 A/B，不编造平台分数）。
 
@@ -104,7 +106,7 @@ python3 scripts/assemble_result.py --case /input/case.json \
   --out-dir /app/output
 ```
 
-产出自包含的 `result.json`（契约字段逐字回填、主题字段内联内容、`status` 诚实归一化：`rendered==True 且 issue_count==0` 才是 `complete`）与 `evidence_map.json`（三态 + 锚点 + `quote_verified` + `locator_rate`）、`content_map.json`、`render_and_version_log.json`。
+产出自包含的 `result.json`（契约字段逐字回填、主题字段内联内容、`status` 诚实归一化：`rendered==True 且 issue_count==0` 才是 `complete`；`compliance_checks.hashes` 绑定 deck_spec/pptx/pdf/verify 的 sha256，证明「计划=成品」）与 `evidence_map.json`（三态 + 锚点 + `quote_verified` + `locator_rate`）、`content_map.json`、`render_and_version_log.json`。
 
 ## 四、预算熔断与降级链（顺序执行，逐级保底）
 
@@ -147,9 +149,11 @@ python3 scripts/build_pptx.py --spec /app/work/deck_spec.json --template /input/
 # 4) 渲染 + QA
 python3 scripts/render_qa.py --pptx /app/output/deck.pptx --out-dir /app/output \
   --spec /app/work/deck_spec.json --template /input/template.pptx
-# 5) 证据核验
+# 5) 证据核验（含题面必讲点 + 起始稿 key-token 保全）
 python3 scripts/verify_evidence.py --paper /app/work/paper.json \
-  --spec /app/work/deck_spec.json --out /app/work/verify_report.json
+  --spec /app/work/deck_spec.json --out /app/work/verify_report.json \
+  --task /input/task.md --case /input/case.json \
+  --starting-deck /input/starting_deck.pptx
 # 5b) 增益自证（可选）
 python3 scripts/gain_check.py --out /app/work/gain_report.json
 # 6) 组装

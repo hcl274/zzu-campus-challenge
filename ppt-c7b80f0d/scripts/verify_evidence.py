@@ -27,7 +27,7 @@ import argparse
 import re
 from pathlib import Path
 
-from common import read_json, write_json
+from common import read_json, read_text, write_json
 
 _NUM_RE = re.compile(r"\d+(?:[.,]\d+)?")
 _REF_WORDS = {"fig", "figure", "table", "p", "page", "pp", "eq", "equation",
@@ -63,6 +63,8 @@ _SEVERITY = {
     "notes_copy_body": "review",
     "prior_work_unattributed": "review",
     "strength_inflated": "review",
+    "key_token_lost": "fail",
+    "required_content": "fail",
 }
 
 # number + REQUIRED unit/stat/magnitude token: 40%, p=0.003, n=12, 420 nm,
@@ -240,11 +242,107 @@ def _has_self_ref(text):
     return any(m in t for m in _SELF_REF)
 
 
+def _contains_value(quote_norm, needle):
+    """Value must occur as a whole token, not a digit-run substring.
+
+    "9%" must NOT match "19%" (the '9' is preceded by '1'); "1.5m" must not match
+    "11.5m". quote_norm is already lowercased + space-stripped.
+    """
+    q = quote_norm.replace(" ", "")
+    m = re.search(re.escape(needle), q)
+    if not m:
+        return False
+    pre = q[m.start() - 1] if m.start() > 0 else ""
+    return not pre.isdigit()
+
+
+def _extract_key_tokens(text):
+    """Fig/Table/Eq labels + number-with-unit tokens that a starting deck must keep."""
+    toks = set()
+    for m in re.finditer(r"(?i)\b(?:fig(?:ure)?\.?\s*\d+[a-z]?|table\.?\s*\d+|eq\.?\s*\d+)\b", text):
+        toks.add(re.sub(r"\s+", "", m.group(0)).lower())
+    blob = text.lower()
+    for m in _NUM_UNIT_RE.finditer(blob):
+        toks.add(m.group(0).strip())
+    return toks
+
+
+def _deck_text(pptx_path):
+    """All visible text in a PPTX (stdlib zipfile+XML, no python-pptx needed)."""
+    import zipfile
+    parts = []
+    try:
+        with zipfile.ZipFile(pptx_path) as z:
+            for name in z.namelist():
+                if name.startswith("ppt/slides/slide") and name.endswith(".xml"):
+                    xml = z.read(name).decode("utf-8", "ignore")
+                    parts += re.findall(r"<a:t>([^<]*)</a:t>", xml)
+    except Exception:
+        return ""
+    return " ".join(parts)
+
+
+def _deck_spec_blob(spec):
+    parts = []
+    for s in spec.get("slides", []):
+        parts.append(s.get("title", ""))
+        parts.append(s.get("claim", ""))
+        parts += [b.get("text", b) if isinstance(b, dict) else str(b)
+                  for b in (s.get("bullets") or [])]
+        parts.append(_notes_text(s.get("notes")))
+        t = s.get("table") or {}
+        parts += list(t.get("headers") or [])
+        for row in t.get("rows") or []:
+            parts += [str(c) for c in row]
+    return _norm(" ".join(filter(None, parts)))
+
+
+_STOP = {"the", "a", "an", "of", "and", "or", "in", "on", "for", "to", "with",
+         "should", "must", "require", "requirement", "need", "ensure", "include",
+         "provide", "present", "using", "each", "every", "any", "all", "as", "is",
+         "are", "be", "this", "that", "your", "you", "we", "our", "it", "its",
+         "they", "their", "will", "have", "has", "also", "at", "by", "from"}
+_CJK_STOP = {"论文", "研究", "学术", "演讲", "汇报", "幻灯片", "生成", "制作", "转换", "分析",
+             "提取", "包含", "提供", "使用", "需要", "要求", "确保", "应当", "内容", "信息",
+             "结果", "方法", "结论", "背景", "限制", "一个", "进行", "以及", "或者", "可以",
+             "应该", "必须", "所有", "每个", "这些", "那些", "根据", "通过", "对于", "关于",
+             "我们", "本文", "本工作"}
+_MUST_RE = re.compile(r"必须|要求|需要|确保|应当|should|must|require|need to|ensure", re.I)
+
+
+def _task_requirements(task_path, case_path):
+    """Concrete must-requirements from task.md + case.json, each with a keyword."""
+    reqs = []
+    # duration budget (case.json)
+    if case_path and Path(case_path).exists():
+        case = read_json(case_path)
+        dur = case.get("duration_min") or case.get("durationMinutes") or case.get("duration")
+        if isinstance(dur, (int, float)) and dur > 0:
+            reqs.append({"text": f"总时长≈{dur} min", "kind": "duration", "dur": dur})
+    # explicit must-sentences in task.md -> representative content keyword
+    text = ""
+    if task_path and Path(task_path).exists():
+        text = read_text(task_path)
+    for sent in re.split(r"[。；\n.?!]", text):
+        sent = sent.strip()
+        if len(sent) < 8 or not _MUST_RE.search(sent):
+            continue
+        words = re.findall(r"[\u4e00-\u9fff]{2,}|[A-Za-z]{3,}", sent)
+        words = [w for w in words
+                 if w.lower() not in _STOP and w not in _CJK_STOP]
+        if words:
+            reqs.append({"text": sent[:80], "kind": "keyword", "kw": words[0]})
+    return reqs
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--paper", required=True)
     ap.add_argument("--spec", required=True)
     ap.add_argument("--out", default="work/verify_report.json")
+    ap.add_argument("--starting-deck", default="")  # edit case: key tokens must be preserved
+    ap.add_argument("--task", default="")           # task.md: explicit must-requirements
+    ap.add_argument("--case", default="")           # case.json: audience/duration/pages
     args = ap.parse_args()
 
     paper = read_json(args.paper)
@@ -285,11 +383,12 @@ def main():
                                    "detail": f"anchor={src['anchor']}"})
 
         # numeric_unbacked gate: number+unit tokens (title/claim/bullets/table/caption)
-        # must appear in a same-slide quote (unit preserved). Both sides lowercased.
+        # must appear in a same-slide quote (unit preserved). Both sides lowercased;
+        # whole-token match so "9%" does not pass via "19%".
         quote_blob_norm = [re.sub(r",", ".", q) for q in quote_blob]
         for tok in _num_unit_tokens(s):
             needle = re.sub(r",", ".", tok).replace(" ", "").lower()
-            if not any(needle in q.replace(" ", "") for q in quote_blob_norm):
+            if not any(_contains_value(q, needle) for q in quote_blob_norm):
                 issues.append({"slide": n, "type": "numeric_unbacked",
                                "detail": tok})
 
@@ -357,6 +456,50 @@ def main():
     if max_slides and n_slides > max_slides:
         issues.append({"slide": 0, "type": "slide_limit",
                        "detail": f"{n_slides} slides vs max {max_slides}"})
+
+    # ---- edit-case key-token preservation: the starting deck's figure/table/eq
+    # labels and number+unit tokens must survive into the final spec (no data loss).
+    if args.starting_deck and Path(args.starting_deck).exists():
+        start_text = _deck_text(args.starting_deck)
+        start_toks = _extract_key_tokens(start_text)
+        spec_blob = _deck_spec_blob(spec).replace(" ", "").replace(".", "")
+        lost = []
+        for t in start_toks:
+            tn = t.replace(" ", "").replace(".", "")
+            core = re.search(r"\d+(?:[.,]\d+)?", tn)
+            if core:
+                if core.group(0).replace(",", ".") not in spec_blob.replace(",", "."):
+                    lost.append(t)
+            elif tn not in spec_blob:
+                lost.append(t)
+        for t in sorted(lost)[:12]:
+            issues.append({"slide": 0, "type": "key_token_lost",
+                           "detail": f"starting-deck token lost: {t}"})
+
+    # ---- required-content gate: explicit task/case requirements must be met.
+    for req in _task_requirements(args.task, args.case):
+        if req.get("kind") == "duration":
+            total = sum(int(s.get("duration_sec") or 0) for s in spec.get("slides", []))
+            if total and abs(total / 60 - req["dur"]) / req["dur"] > 0.25:
+                issues.append({"slide": 0, "type": "required_content",
+                               "detail": f"总时长 {total/60:.0f}min vs 要求≈{req['dur']}min"})
+        else:
+            if not any(req["kw"].lower() in _norm(
+                    _slide_full_blob(s) + " " + _notes_text(s.get("notes")))
+                       for s in spec.get("slides", [])):
+                issues.append({"slide": 0, "type": "required_content",
+                               "detail": f"task requires: {req['text'][:60]}"})
+
+    # dedupe identical findings (same type+slide+detail) before severity tagging
+    seen = set()
+    uniq = []
+    for it in issues:
+        k = (it.get("type"), it.get("slide"), it.get("detail"))
+        if k in seen:
+            continue
+        seen.add(k)
+        uniq.append(it)
+    issues = uniq
 
     # tag severity so the agent fixes fail-level and notes review-level
     for it in issues:
