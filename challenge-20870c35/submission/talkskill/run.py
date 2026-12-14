@@ -44,7 +44,7 @@ def main(argv=None):
     # Phase clock: hard timepoints so a slow run degrades honestly (partial)
     # instead of exhausting the sandbox budget and producing nothing.
     t0 = time.time()
-    deadline = float(os.environ.get("TALK_DEADLINE", "300"))
+    deadline = float(os.environ.get("TALK_DEADLINE", "900"))
     phase = {"started_at": t0}
 
     def _mark(name):
@@ -83,15 +83,39 @@ def main(argv=None):
     else:
         try:
             raw = load_json(plan_path)
-            plan = model.normalize_plan(raw)
         except (ValueError, json.JSONDecodeError) as e:
             issues.append({
                 "level": "warning",
                 "code": "plan_invalid_autopilot_fallback",
-                "message": f"plan.json invalid ({e}) — falling back to the autopilot seed; fix the plan and re-run",
+                "message": f"plan.json unreadable ({e}) — falling back to the autopilot seed; fix the plan and re-run",
             })
             plan = autopilot.build_autopilot_plan(case, task_text, mat_texts, args.input)
             autopilot_used = True
+        else:
+            try:
+                plan = model.normalize_plan(raw)
+            except ValueError as e:
+                # Never throw away the model's work wholesale: keep the valid
+                # slides, drop only the broken ones.
+                rescued = model.rescue_plan(raw)
+                if rescued:
+                    plan = rescued["plan"]
+                    issues.append({
+                        "level": "warning",
+                        "code": "plan_partially_invalid",
+                        "message": (
+                            f"plan.json 有 {len(rescued['dropped'])} 页校验失败，已移除并保留其余 "
+                            f"{rescued['kept']} 页（{e}）。被移除：{', '.join(rescued['dropped'])}"
+                        ),
+                    })
+                else:
+                    issues.append({
+                        "level": "warning",
+                        "code": "plan_invalid_autopilot_fallback",
+                        "message": f"plan.json invalid ({e}) — falling back to the autopilot seed; fix the plan and re-run",
+                    })
+                    plan = autopilot.build_autopilot_plan(case, task_text, mat_texts, args.input)
+                    autopilot_used = True
 
     # 3) fixed constraints: the case wins; record any plan/case mismatch.
     plan["case_id"] = case.get("case_id") or plan.get("case_id", "")
@@ -217,7 +241,7 @@ def main(argv=None):
         files["timing_json"] = os.path.basename(tj)
         files["timing_csv"] = os.path.basename(tc)
         files["tradeoffs"] = os.path.basename(result.write_tradeoffs(plan, tm, args.out))
-        files["deliverable"] = os.path.basename(result.write_deliverable(plan, tm, args.out))
+        files["deliverable"] = os.path.basename(result.write_deliverable(plan, tm, args.out, issues))
         with open(os.path.join(args.out, "plan.json"), "w", encoding="utf-8") as f:
             json.dump(plan, f, ensure_ascii=False, indent=2)
         files["plan"] = "plan.json"

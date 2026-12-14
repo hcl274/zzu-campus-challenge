@@ -15,3 +15,18 @@
 | GitHub | https://github.com/hcl274/zzu-campus-challenge（main @ 9048c4d，与提交包一致；匿名可访问已验证） |
 | 平台状态查询 | `playground status --attempt-id 159804`；`playground attempt list` |
 | 前次提交 | attempt 158323（75.67/100），本次为 v2 强化后的第一次新提交 |
+
+## 2026-12-13 v3 提交（autopilot + 闸门分级 + 产物内嵌报告）
+
+| 项 | 值 |
+|---|---|
+| Attempt ID | **160551** |
+| 提交时间 | 2026-12-13T17:19:28+00:00（UTC） |
+| 提交方式 | Playground CLI 0.1.61（`playground submit --outputs submission --trace agent-trace.json --model claude-sonnet-4-5 --harness SciMaster`） |
+| bundle_sha256 | b2b4fdadcb5f9f80f46d82b69f1d56d1cacb7248d1cf7f24f6d6dedcae014971 |
+| bundle_bytes | 547 279 |
+| native_trace_sha256 | bfcf15aca50b12f8188882c370166aa69bfd58c589d3c652377718e3f3e702e7 |
+| 预检 | trace validate valid=true（109 步，v2 82 步 + v3 27 步）；dry-run 通过（sha256 8971f762…，547 279 B） |
+| 提交包 | 31 个 UTF-8 文本文件，192 591 B；无符号链接/二进制/凭据（自检全过） |
+| GitHub | main @ 22ca7d50（与提交包一致；repo/目录/SKILL.md 匿名访问均 200） |
+| 前次 | 159804=71.67（v2 回归）；158323=75.67（历史最佳） |

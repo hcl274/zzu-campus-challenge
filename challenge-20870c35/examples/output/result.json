@@ -331,17 +331,19 @@
     "claims_found": 9,
     "claims_checked": 9,
     "cjk_rendered": true,
-    "error": null
+    "error": null,
+    "pdffonts": "available",
+    "fonts_listed": 7
   },
   "phase_seconds": {
-    "started_at": 1797179151.4198914,
-    "case_read": 0.14,
-    "timing": 0.34,
-    "deck": 1.08,
-    "outputs": 1.58,
-    "render": 5.96
+    "started_at": 1797218086.6930242,
+    "case_read": 0.23,
+    "timing": 0.42,
+    "deck": 1.2,
+    "outputs": 1.62,
+    "render": 6.0
   },
-  "deadline_seconds": 300.0,
+  "deadline_seconds": 900.0,
   "material": {
     "material.md": "text"
   }

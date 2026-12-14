@@ -16,11 +16,16 @@ Agent 负责语义判断（读题、抽证据、取舍、写 plan.json），确�
      → 问答(含敌意探针) → 渲染检查(亲眼看成品) → result.json(契约镜像)
 ```
 
-## 关键能力（v3 强化）
+## 关键能力（v4）
 
-0. **Autopilot 确定性兜底**：不带 `--plan`（或 plan 损坏）时从材料直接确定性抽取种子计划并构建完整产物（claim/bullets/key_numbers/6 条 QA/局限页自动生成，判断字段标 `human_confirm`）；**模型零产出仍有完整可交付汇报**，模型时间只花在改判断字段。
-1. **产物优先主循环**：构建 → 读 checks.issues → **逐页打开渲染 PNG 亲眼看** → 修 plan → 重建（≤3 轮），把溢出/对比度/重复标题在交付前消灭。
-2. **真实模板继承 + 分节版式**：遍历所有 slide master 选版式（partname 消歧）；标题/议程/证据/KPI 卡片/对比/局限/结论七种版式；抗溢出字号阶梯（18→16→14→12→11→10pt 地板，行高 1.32）+ 溢出如实上报；zip 归一化保证**字节级确定性重建**。
+0. **自写 plan 主循环 + autopilot 兜底**：Agent 按 900s 时点表自写 plan.json
+   （单一事实源），构建后读 checks.issues 并逐页亲眼看 PNG。不带 `--plan` 时
+   autopilot 生成确定性种子（`autopilot.used=true`+「（autopilot 草稿）」= 任务
+   未开始的负面信号，SKILL 附 8 条必改清单）；plan 单页校验失败只删坏页
+   （`plan_partially_invalid`），绝不整体丢弃模型工作。
+1. **契约先行**：第一条命令 `init_result.py` 写 result.json 骨架（幂等），中途
+   死亡也有 case_id + output_contract 全键回显。
+2. **真实模板继承 + 分节版式**：遍历所有 slide master 选版式（partname 消歧）；标题/议程/证据/KPI 卡片/对比/局限/结论七种版式；抗溢出字号阶梯（18→16→14→12pt 地板，行高 1.32）+ 溢出如实上报；zip 归一化保证**字节级确定性重建**。
 3. **关键数字三重闸门**：`key_numbers.display` 必须逐字来自材料 → 逐字出现在页内可见文本（构建时检查）→ 成品回读复核（`key_number_not_visible` / `deck_key_number_missing`）。
 4. **证据矩阵闭合**：`page→sources` 与 `source→uses` 双向对账；被提取却未被引用的来源条目报 `source_item_unused`。
 5. **问答三态可答性 + 敌意探针**：`answerable/partially_answerable/not_answerable`；强制 `adversarial_confounding`（混杂/基线公平）与 `adversarial_generalization`（泛化）两条；答案数字必须在自身证据 quote 内。
@@ -55,10 +60,11 @@ python3 /skills/weekly-skill/run.py \
 | 固定页数 / 缺章节 / 数值无出处 / 缺模板 | `slide_count_over_limit` / `missing_section` / `claim_number_not_in_quote` / `template_missing` |
 | key_numbers / 备注复读 / 敌意问答 / 三态可答性 / 矩阵闭合 / 泛标题 | `test_v2.py` |
 | 缺陷注入 A/B / 起始稿原地编辑 | `test_gain_check.py` / `test_adapt.py` |
-| autopilot 兜底（无 plan / 损坏 plan / sloppy plan） | `test_autopilot.py` |
+| autopilot 兜底（无 plan / 损坏 plan / sloppy plan / 部分坏页救援） | `test_autopilot.py` |
+| SKILL.md↔代码一致性（检查码表级别、示例 plan、init_result） | `test_skill_consistency.py` |
 
 ```bash
-cd tests && python3 run_tests.py && python3 test_v2.py && python3 test_gain_check.py && python3 test_adapt.py && python3 test_autopilot.py
+cd tests && python3 run_tests.py && python3 test_v2.py && python3 test_gain_check.py && python3 test_adapt.py && python3 test_autopilot.py && python3 test_skill_consistency.py
 ```
 
 ### 真实材料多轮测试

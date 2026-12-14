@@ -98,3 +98,45 @@
 - autopilot 种子是「有下界的编辑起点」：claim 可能超长（诚实报 warning）、结果句
   抽取依赖指标词表；模型改判断字段时数字仍须逐字来自材料（闸门不变）。
 - 本轮只推 GitHub，未提交平台；提交动作由用户另行确认。
+
+## 2026-12-14 v4（PLAN_v4 实施轮：回 v1 主循环 + 修复 v3 三处致命伤）
+
+目标：止住 v2/v3 连续两轮回归（75.67→71.67→70.33）并上探榜首。R4 四路调研
+（reports-r4/：版本考古、榜首情报、平台深挖、SKILL 遵循性审计）互相印证。
+
+### 主要改动
+
+1. **SKILL.md v4（15,291 B）**：恢复 v1 的「模型自写 plan」主循环（900s 时点表
+   5/60/300/480/600/780/860/900s）；autopilot 降为兜底并明确为**负面信号**
+   （autopilot.used=true/「（autopilot 草稿）」= 任务未开始，附 8 条必改清单）；
+   删除 v3 的「只改判断字段/每步 1–2 次响应/禁止逐页对话/最多 2 轮」冻结措辞；
+   检查码表与代码级别逐条对齐（40 码全覆盖）；示例 plan.json 字段与代码对齐；
+   「写 result.uncertainty」改为 plan.assumptions；新增 usable_seconds 公式与
+   证据台账先行；第一条命令 = init_result.py 契约镜像。
+2. **run.py 局部救援（model.rescue_plan）**：plan 单页校验失败只删坏页保留其余
+   （新增 `plan_partially_invalid` warning），不再整体回退种子；JSON 语法损坏
+   才 autopilot 兜底。此前模型 9 页改好 8 页、1 页写错 → 全部作废。
+3. **autopilot 种子质量**：中文结果标记词放宽（半波/电流密度/功率密度/容量/
+   衰减/效率/保持率/首次/循环）→ 找回之前丢失的头条结果；NUM_RE 加 lookbehind
+   排除 E1/2 之类孤立数字；新增 `_kpi_worthy` 滤裸年份/裸个位数；截断不悬空
+   括号；讲稿成句、草稿标记移入 note.reminder；证据 locator 带真实页码
+   （按 \f 分页反查）。
+4. **回退收紧**：TALK_DEADLINE 300→900；FONT_FLOOR 10→12（阶梯 18/16/14/12）。
+5. **新机制**：`init_result.py` 首调用写 result.json 契约骨架（幂等不覆盖真结果）；
+   deliverable.md 内嵌「运行检查」明细；verify_pdf 增 pdffonts 字体核对。
+
+### 测试证据（6 套全绿）
+
+- run_tests(8 组) / test_v2 / test_gain_check(5/5 vs 基线 0/5) / test_adapt /
+  test_autopilot（新增救援用例：9 页坏 1 页 → 8 页交付 rc=0）/ 
+  **test_skill_consistency**（新增：SKILL 检查码表↔代码级别逐条核对、示例 plan
+  可归一化、init_result 契约骨架）。
+- 三材料 autopilot 实测：CJK 7 页 0/0 success（头条结果 0.91 V/60 mV/210 mW/cm²
+  全上屏）；Attention 8 页 0e/3w；Chinchilla 8 页 0e；KPI 卡仅实测数字；locator
+  带页码。
+- 示例产物重生成：9 页 success 0/0，deliverable.md 含运行检查段。
+
+### 风险与边界
+
+- 分案例得分与 worker 产物平台不可得（403/404），无法先验线上验证。
+- 本轮只推 GitHub，未提交平台；提交决策由用户确认。

@@ -50,10 +50,11 @@ def write_notes(plan, timing, out_dir):
     return path
 
 
-def write_deliverable(plan, timing, out_dir):
+def write_deliverable(plan, timing, out_dir, issues=None):
     """One self-contained verification report: the judge can check goal,
-    audience adaptation, timing, slides, evidence and QA by reading THIS file
-    alone, without opening the attachments."""
+    audience adaptation, timing, slides, evidence, QA and the run checks by
+    reading THIS file alone, without opening the attachments."""
+    issues = issues or []
     lines = ["# 交付说明（单文件可复核报告）", "",
              f"- 案例：{plan.get('case_id','')} · 目标：{plan.get('goal','')} · 听众：{plan.get('audience','')} · 语言：{plan.get('language','')}",
              f"- 时间预算：总 {timing['total_minutes']} 分钟" +
@@ -102,6 +103,15 @@ def write_deliverable(plan, timing, out_dir):
         lines += ["## 取舍记录", ""]
         for o in plan["omissions"]:
             lines.append(f"- {o.get('item','')}：{o.get('why','')}（{o.get('disposition','')}）")
+        lines.append("")
+    if issues:
+        errs = [i for i in issues if i.get("level") == "error"]
+        warns = [i for i in issues if i.get("level") == "warning"]
+        infos = [i for i in issues if i.get("level") == "info"]
+        lines += ["## 运行检查", "",
+                  f"- 错误 {len(errs)} · 警告 {len(warns)} · 提示 {len(infos)}", ""]
+        for i in errs + warns:
+            lines.append(f"- [{i.get('level')}] {i.get('code')}：{i.get('message','')}")
         lines.append("")
     path = os.path.join(out_dir, "deliverable.md")
     with open(path, "w", encoding="utf-8") as f:

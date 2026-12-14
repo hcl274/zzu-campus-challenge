@@ -122,6 +122,29 @@ def main():
         check("sloppy pptx exists", os.path.exists(os.path.join(out, "talk.pptx")))
         check("sloppy status partial", res["status"] in ("partial", "success"), res["status"])
 
+    # 4) partially invalid plan (one broken slide) -> rescue, keep the rest
+    with tempfile.TemporaryDirectory() as tmp:
+        inp, work, out = setup_case(tmp)
+        plan = load_plan("plan_committee.json")
+        # break ONE slide: unknown section must fail validation
+        plan["slides"][6]["section"] = "bogus_section"
+        with open(os.path.join(work, "plan.json"), "w", encoding="utf-8") as f:
+            json.dump(plan, f, ensure_ascii=False)
+        rc = invoke(inp, work, out, plan=True)
+        res = read_result(out)
+        check("rescue rc==0", rc == 0, f"rc={rc}")
+        check("rescue keeps valid slides", len(res["deck"]) > 0
+              and os.path.exists(os.path.join(out, "talk.pptx")))
+        check("rescue partial warning", has_issue(res, "plan_partially_invalid"),
+              str([i["code"] for i in res["checks"]["issues"]]))
+        check("rescue NOT full fallback", not has_issue(res, "plan_invalid_autopilot_fallback"))
+        seed = json.load(open(os.path.join(out, "plan.json"), encoding="utf-8"))
+        check("rescue dropped exactly one slide",
+              len(seed["slides"]) == len(plan["slides"]) - 1,
+              f"{len(seed['slides'])} vs {len(plan['slides'])}")
+        check("rescue zero errors", res["checks"]["summary"]["errors"] == 0,
+              str(res["checks"]["summary"]))
+
     print()
     if failures:
         print(f"{len(failures)} FAILURES: {failures}")

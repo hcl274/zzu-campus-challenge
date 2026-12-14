@@ -46,3 +46,8 @@
 - q1 [mechanism/answerable] 为什么 650°C 就能抑制铁团聚？ → 氯化锌牺牲模板在热解时占位并隔离铁原子，氨气气氛辅助活化前驱体。
 - q2 [adversarial_generalization/partially_answerable] 稳定性只测 500 圈，这一结论能否泛化到其它热解温度或长期使用条件？ → 不能直接泛化。材料只报告 500 圈，长期耐久（>5000 圈）与其它条件下的迁移行为未知，需进一步测试。
 - q3 [adversarial_confounding/partially_answerable] 与对照组的基线比较是否公平？ → 论文报告比对照高 60 mV，但未逐一说明对照样品的制备差异，公平性需核对原始数据。
+
+## 运行检查
+
+- 错误 0 · 警告 0 · 提示 7
+

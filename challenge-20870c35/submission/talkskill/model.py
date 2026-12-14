@@ -249,3 +249,36 @@ def ascii_words(text: str) -> int:
     # ASCII runs that contain at least one letter or digit; split on non-word boundaries.
     runs = re.findall(r"[A-Za-z0-9]+(?:[._%+-][A-Za-z0-9]+)*", text)
     return len(runs)
+
+
+def rescue_plan(raw, max_drops=8):
+    """Keep the model's work when normalize_plan fails: greedily drop the
+    slides that fail validation so the rest of the plan survives. Returns
+    {'plan', 'kept', 'dropped'} or None when the failure is not slide-level."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("slides"), list) or not raw["slides"]:
+        return None
+    current = copy.deepcopy(raw)
+    dropped = []
+    for _ in range(min(max_drops, len(raw["slides"]))):
+        try:
+            plan = normalize_plan(current)
+            if plan.get("slides"):
+                return {"plan": plan, "kept": len(plan["slides"]), "dropped": dropped}
+            return None
+        except ValueError:
+            pass
+        found = None
+        for i in range(len(current["slides"])):
+            trial = copy.deepcopy(current)
+            removed = trial["slides"].pop(i)
+            try:
+                normalize_plan(trial)
+            except ValueError:
+                continue
+            found = (removed.get("id") or f"#{i + 1}", trial)
+            break
+        if found is None:
+            return None
+        dropped.append(found[0])
+        current = found[1]
+    return None

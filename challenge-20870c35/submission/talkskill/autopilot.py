@@ -18,7 +18,7 @@ from .material import load_material_texts
 
 MAX_CLAIM = 40      # CJK chars kept for an autopilot claim (first clause)
 MAX_BULLET = 26     # CJK chars kept for an autopilot bullet
-NUM_RE = re.compile(r"(<|>|≤|≥|~|≈)?\s*(\d{1,6}(?:[.,]\d{1,6})?(?:×10\^[-−]?\d{1,2})?)\s*(%|％)?")
+NUM_RE = re.compile(r"(?<![A-Za-z0-9/×·.])(<|>|≤|≥|~|≈)?\s*(\d{1,6}(?:[.,]\d{1,6})?(?:×10\^[-−]?\d{1,2})?)\s*(%|％)?")
 UNIT_WHITELIST = [
     "mW/cm²", "sites/g", "mAh/g", "mol/L", "mg/mL", "m/s", "km/h",
     "%", "％", "倍", "V", "mV", "kV", "W", "mW", "kW", "A", "mA", "mAh",
@@ -193,9 +193,32 @@ def _numbers_in(s):
     return out
 
 
+def _kpi_worthy(num):
+    """KPI cards only for measured numbers: no bare years, no bare single
+    digits (those come from citations or fractions like '1/4')."""
+    disp = str(num.get("display", "")).strip()
+    if re.fullmatch(r"(19|20)\d{2}", disp):
+        return False
+    if re.fullmatch(r"[<≥≤>≈~-]?\d", disp):
+        return False
+    return True
+
+
 def _clip(s, n):
     s = str(s).strip()
-    return s if len(s) <= n else s[: n - 1].rstrip("，,。;；:：") + "…"
+    if len(s) <= n:
+        return s
+    cut = s[: n - 1].rstrip("，,。;；:：")
+    # never leave an opened （… or (… dangling mid-word
+    if cut.count("（") > cut.count("）"):
+        j = s.find("）", n - 1)
+        if 0 <= j < n + 20:
+            cut = s[: j + 1]
+    if cut.count("(") > cut.count(")"):
+        j = s.find(")", n - 1)
+        if 0 <= j < n + 20:
+            cut = s[: j + 1]
+    return cut + "…"
 
 
 def _title_from(claim):
@@ -263,7 +286,26 @@ def build_autopilot_plan(case, task_text, mat_texts, input_dir="") -> dict:
     sents = _split_sentences(joined)
     fname = next(iter(mat_texts), "material.md")
 
+    # page index per material, so evidence locators carry real page numbers
+    pages_by_mat = {}
+    for k, v in mat_texts.items():
+        txt = v.get("text") or ""
+        pages_by_mat[k] = txt.split("\f") if "\f" in txt else [txt]
+
+    def _find_page(quote):
+        head = re.sub(r"\s+", "", str(quote))[:24]
+        if not head:
+            return None, None
+        for k, pages in pages_by_mat.items():
+            for i, pg in enumerate(pages, 1):
+                if head in re.sub(r"\s+", "", pg):
+                    return k, i
+        return None, None
+
     def loc(quote):
+        k, p = _find_page(quote)
+        if k and p:
+            return f"{k} · 第{p}页"
         return f"{fname} · autopilot"
 
     def _measurable(s):
@@ -286,7 +328,8 @@ def build_autopilot_plan(case, task_text, mat_texts, input_dir="") -> dict:
                      r"hyperparameter|adam|optimizer|wavelength|residual|\bd(model|k|v)\b|"
                      r"attention heads|hidden size|feed-forward|batch size", s, re.IGNORECASE):
             return False
-        cjk_markers = ["达到", "优于", "提高", "误差", "精度"]
+        cjk_markers = ["达到", "优于", "提高", "误差", "精度", "半波", "电流密度",
+                       "功率密度", "容量", "衰减", "效率", "保持率", "首次", "循环"]
         if re.search(r"[\u4e00-\u9fff]", s):
             cjk_markers += ["=", "≈"]  # '=' is noise in English math-heavy papers
         return _markers(s, cjk_markers,
@@ -341,11 +384,9 @@ def build_autopilot_plan(case, task_text, mat_texts, input_dir="") -> dict:
         bullets = [b for b in bullets if b and b not in claim][:3]
         if not title_txt:
             title_txt = _title_from(claim)
-        core = (
-            "（autopilot 草稿）衔接：" + _clip(context, 90)
-            if context
-            else "（autopilot 草稿）请结合材料补充本页的讲解要点、证据链与过渡。"
-        )
+        core = f"先给出结论：{_clip(claim, 80)}。"
+        if context:
+            core += f"再衔接：{_clip(context, 50)}。"
         slides.append({
             "id": f"s{sid}", "section": section,
             "title": _clip(title_txt, 28), "claim": claim,
@@ -357,7 +398,7 @@ def build_autopilot_plan(case, task_text, mat_texts, input_dir="") -> dict:
             "priority": priority, "tradeoff_reason": "autopilot seed — 模型可改写",
             "note": {
                 "core": core,
-                "reminder": "模型审查后改写本条讲稿。",
+                "reminder": "（autopilot 草稿）讲稿按种子生成，须按听众改写讲法，不得复读页面。",
                 "transition": "下一节。", "compressible": "", "glossary": [],
                 "reading_seconds": 0,
             },
@@ -380,7 +421,7 @@ def build_autopilot_plan(case, task_text, mat_texts, input_dir="") -> dict:
         add("method", "方法与设计", methods[0], methods[1:3], methods, 0.7,
             context=neighbor_of(methods[0]))
     for i, r in enumerate(results):
-        nums = _numbers_in(r)
+        nums = [n for n in _numbers_in(r) if _kpi_worthy(n)][:4]
         add("results", "", r, [], [r], 1.0, layout_hint="kpi" if nums else "comparison",
             strength="strong", context=neighbor_of(r))
         if nums:

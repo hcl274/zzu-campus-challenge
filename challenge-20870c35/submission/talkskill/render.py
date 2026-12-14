@@ -81,4 +81,16 @@ def verify_pdf(pdf_path: str, plan: dict) -> dict:
             probe = claim[:20]
             if probe in text or claim[:12] in text:
                 info["claims_found"] += 1
+    # font-level double check: pdffonts reports embedded fonts, catching
+    # cases where the text layer exists but glyphs come from a substitute
+    pdffonts = shutil.which("pdffonts")
+    info["pdffonts"] = "available" if pdffonts else "missing"
+    if pdffonts and os.path.exists(pdf_path):
+        try:
+            r = subprocess.run(
+                [pdffonts, pdf_path], check=True, capture_output=True, text=True, timeout=60,
+            )
+            info["fonts_listed"] = len(r.stdout.strip().splitlines())
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            pass
     return info
