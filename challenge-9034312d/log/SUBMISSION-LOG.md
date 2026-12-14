@@ -71,3 +71,12 @@ submission/
 - 结论：第 5 轮回退确由行为性改动引起（chart 误选 / 假警告致 partial / 预算护栏），
   本轮收紧后恢复；但 83 公式附加证据与区室支持未带来增量（70.0 平台）。
 - 与榜首差距 13.0（榜首 83.0）。当前 70.0 未进入前 100（前 100 全部 >70）。
+
+
+## attempt 161191 — 第 7 轮（图元/形状/边语义升级）提交于 2026-12-14T04:26Z（唯一一次）
+
+- 预检全过：70/70 测试、selfcheck、11 文件 164KB、trace 18 事件、dry-run bundle
+  （outputs/SKILL.md + results/SKILL.md 顶层 + glyphs.py 打包）。
+- 提交内容：iter7（设备图元、节点形状、sub 副标签、关系语义+自动边图例、边标签、
+  300 dpi），详见 R7-UPGRADE.md。
+- 状态：submitted，等待评分。

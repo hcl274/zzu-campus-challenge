@@ -131,11 +131,14 @@ Rules:
   `rect/round/stadium/ellipse/circle/diamond/hexagon/document/note/chevron/
   vial/cylinder/transmembrane/membrane`. Cylinders for vessels/reactors,
   `stadium` for process steps, `chevron` for stages, `diamond` for decisions.
-- `icon` — apparatus pictogram drawn inside the node: `pump/valve/flask/
-  furnace/reactor/sensor/balance/computer/cell/molecule`. Use it for real
-  equipment so the figure reads as an apparatus, not a flowchart.
-- `sub` — the secondary line for parameters (temperature/flow/mass), e.g.
-  `50 mL·min⁻¹`, `1.0 g, 5% Ni/Al2O3`. Put parameters here, not in the title.
+- `icon` — **optional** apparatus pictogram: `pump/valve/flask/furnace/
+  reactor/sensor/balance/computer/cell/molecule`. Add it only when the label
+  is short and the node is large; a small node drops the icon automatically,
+  and a label should never collide with it. When in doubt, omit `icon` — the
+  category already picks the shape/colour.
+- `sub` — **optional** secondary line for parameters (temperature/flow/mass),
+  e.g. `50 mL·min⁻¹`, `1.0 g, 5% Ni/Al2O3`. Put parameters here, not in the
+  title; omit when the box would become crowded.
 - `italic` — `true` for gene symbols (e.g. *EGFR*), `false` for proteins.
 - `qty` — the number of identical units the source states (default 1). A
   `qty > 1` is drawn as one symbol with a `×N` suffix and flagged in checks —

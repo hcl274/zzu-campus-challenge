@@ -295,12 +295,17 @@ def generate_svg(nodes, edges, positions, anchors, routes, canvas, style=None,
         icon = n.get("icon")
         sub = n.get("sub") or ""
         italic = 'font-style="italic"' if n.get("italic") else ""
-        # icon sits above the title; title/sub share the lower part of the box
-        ic_svg = glyphs.icon_svg(icon, w / 2, h * 0.26, min(w * 0.20, h * 0.16), stroke) if icon else ""
-        if sub:
+        # icon sits above the title; title/sub share the lower part of the box.
+        # Skip the icon when the box is too small for icon + text headroom.
+        icon = n.get("icon") if (icon and w >= 96 and h >= 46) else None
+        ic_size = min(w * 0.16, h * 0.16, 11) if icon else 0
+        ic_svg = glyphs.icon_svg(icon, w / 2, h * 0.22, ic_size, stroke) if icon else ""
+        if sub and icon:
+            title_y, sub_y = h * 0.54, h - 5
+        elif sub:
             title_y, sub_y = h * 0.40, h - 5
         elif icon:
-            title_y = h * 0.66
+            title_y = h * 0.64
         else:
             title_y = h / 2 + fs_used * 0.35
         title_el = _text_spans(label + qty_suffix, CJK_FONT, font, w / 2, title_y,
@@ -352,17 +357,23 @@ def generate_svg(nodes, edges, positions, anchors, routes, canvas, style=None,
         if t not in seen_f:
             seen_f.add(t); flow_types.append(t)
     lx, ly = 12, canvas["height"] - 14
+    max_x = canvas["width"] - 12
     if cats:
         parts.append(f'<text x="{lx}" y="{ly}" font-family="{_esc(font)}" font-size="10" fill="#555">Legend:</text>')
         lx += 44
         for c in cats:
+            need = 16 + max(30, len(c) * 6)
+            if lx + need > max_x:
+                lx, ly = 12, ly - 16
             fill, stroke = _cat_style(c)
             parts.append(f'<rect x="{lx}" y="{ly-9}" width="12" height="12" fill="{fill}" stroke="{stroke}" stroke-width="1"/>')
             parts.append(f'<text x="{lx+16}" y="{ly}" font-family="{_esc(font)}" font-size="10" fill="#333">{_esc(c)}</text>')
-            lx += 16 + max(30, len(c) * 6)
+            lx += need
     if flow_types:
         if cats:
             lx += 18
+        if lx + 40 > max_x:
+            lx, ly = 12, ly - 16
         parts.append(f'<text x="{lx}" y="{ly}" font-family="{_esc(font)}" font-size="10" fill="#555">Edges:</text>')
         lx += 40
         for t in flow_types:
@@ -373,9 +384,12 @@ def generate_svg(nodes, edges, positions, anchors, routes, canvas, style=None,
             key = color.replace("#", "")
             mkey = glyphs.HEAD_MARKERS.get(sem["head"], "arrowhead")
             marker = f' marker-end="url(#{mkey}-{key})"' if sem["head"] != "none" else ""
+            need = 28 + max(30, len(t) * 6)
+            if lx + need > max_x:
+                lx, ly = 12, ly - 16
             parts.append(f'<line x1="{lx}" y1="{ly-4}" x2="{lx+20}" y2="{ly-4}" stroke="{color}" stroke-width="1.6"{dashattr}{marker}/>')
             parts.append(f'<text x="{lx+25}" y="{ly}" font-family="{_esc(font)}" font-size="10" fill="#333">{_esc(t)}</text>')
-            lx += 28 + max(30, len(t) * 6)
+            lx += need
     parts.append('</g>')
 
     parts.append('</svg>')

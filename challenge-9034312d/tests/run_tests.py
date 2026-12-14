@@ -432,16 +432,21 @@ def test_glyphs_semantics():
     """Equipment glyphs, node shapes, sub-labels, edge head semantics."""
     spec = {"kind": "apparatus",
             "nodes": [
-                {"id": "a", "label": "反应器", "category": "reactor", "icon": "reactor",
+                {"id": "a", "label": "固定床反应器(内径10mm)", "category": "reactor", "icon": "reactor",
                  "sub": "1.0 g, 5% Ni/Al2O3", "sources": [{"locator": "m p1", "quote": "反应器"}]},
-                {"id": "b", "label": "进料泵", "category": "pump", "icon": "pump",
-                 "sub": "50 mL/min", "sources": [{"locator": "m p1", "quote": "泵"}]}],
+                {"id": "b", "label": "高压注射泵工作站", "category": "pump", "icon": "pump",
+                 "sub": "50 mL/min", "sources": [{"locator": "m p1", "quote": "泵"}]},
+                {"id": "c", "label": "小泵", "category": "pump", "icon": "pump",
+                 "sources": [{"locator": "m p1", "quote": "泵"}]}],
             "edges": [{"id": "e1", "source": "b", "target": "a", "type": "material",
-                       "label": "进料", "sources": [{"locator": "m p1", "quote": "进料"}]}]}
+                       "label": "进料", "sources": [{"locator": "m p1", "quote": "进料"}]},
+                      {"id": "e2", "source": "c", "target": "a", "type": "material",
+                       "sources": [{"locator": "m p1", "quote": "进料"}]}]}
     res, out = _run(spec, {"case_id": "SYN-glyph-001", "example": True, "synthetic_data": True,
                            "materials": [], "output_contract": {"editable_source": "", "exports": "", "status": ""}})
     svg_text = open(os.path.join(out, "diagram.svg"), encoding="utf-8").read()
     check("glyph_icon_rendered", 'data-icon="reactor"' in svg_text and 'data-icon="pump"' in svg_text)
+    check("glyph_icon_skipped_small", 'id="node-c"' in svg_text and 'data-icon=""' in svg_text)
     check("glyph_shape_rendered", 'data-shape="cylinder"' in svg_text)
     check("glyph_sub_rendered", "1.0 g, 5% Ni/Al2O3" in svg_text)
     check("glyph_edge_label", "进料" in svg_text)
