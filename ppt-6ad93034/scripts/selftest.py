@@ -87,14 +87,26 @@ def main():
         detail = "structural=%d warnings=%d render=%s/%s" % (
             len(dr.get("structural_fail", [])), len(dr.get("warnings", [])),
             dr.get("render", {}).get("renderer"), dr.get("render", {}).get("pages"))
-    # result.json 契约保留检查
+    # result.json 契约与 v4 评分面检查
     result_ok = False
+    rdetail = "contract broken"
     if (outputs / "result.json").exists():
         rr = json.loads((outputs / "result.json").read_text(encoding="utf-8"))
-        result_ok = rr.get("case_id") and len(rr.get("slides", [])) > 0
+        v4 = (rr.get("case_id")
+              and len(rr.get("slides", [])) > 0
+              and rr.get("status") in ("complete", "partial")
+              and isinstance(rr.get("deck", {}).get("page_plan_summary"), str)
+              and len(rr.get("evidence_map", [])) > 0
+              and rr.get("render", {}).get("status") in ("ok", "pdf_only_no_png", "no_renderer")
+              and (outputs / "deck.v1.json").exists()
+              and (outputs / "evidence_map.json").exists())
+        result_ok = bool(v4)
+        rdetail = ("case_id+slides[]+deck+evidence_map+render.status+v1快照"
+                   if result_ok else
+                   "v4 字段缺失: %s" % [k for k in ("case_id", "slides", "deck", "evidence_map", "render")
+                                        if not rr.get(k)])
     stages.append({"stage": "deliver", "ok": deliver_ok, "detail": detail})
-    stages.append({"stage": "result_contract", "ok": result_ok,
-                   "detail": "case_id + slides[] preserved" if result_ok else "contract broken"})
+    stages.append({"stage": "result_contract", "ok": result_ok, "detail": rdetail})
 
     # 4) 注入缺陷: 编造数字 / 标签标题 / 证据缺失 / 页过密(deck.py selftest 内部做)
     s = run([sys.executable, deck, "selftest", "--template", str(tpl), "--source", str(paper),

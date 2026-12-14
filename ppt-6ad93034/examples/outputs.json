@@ -1,18 +1,79 @@
 {
-  "status": "success",
-  "notes": "示意：完成生成并渲染。正式案例请如实填写 status/uncertainty。",
-  "artifacts": {
-    "pptx": "/app/output/deck.pptx",
-    "render_pdf": "/app/output/render/deck.pdf",
-    "render_png": "/app/output/render/slide-1.png",
-    "evidence": "/app/output/evidence.json",
-    "diff": "/app/work/diff.json",
-    "version": "/app/work/edit_report.json"
+  "status": "complete",
+  "notes": "示意：v4 result.json 结构示例。正式案例由 deck.py deliver 自动生成，逐页内嵌。",
+  "deck": {
+    "file": "deck.pptx",
+    "slides": 8,
+    "builder": "decklib-stdlib",
+    "page_plan_summary": "问题x3页-方法x1页-结果x2页-限制x1页-结论x1页",
+    "versions": [
+      "deck.v1.json"
+    ]
   },
-  "evidence": [
-    {"page": 0, "claim": "示例主张", "source": {"file": "paper.pdf", "locator": "Abstract"}}
+  "slides": [
+    {
+      "no": 1,
+      "role": "results",
+      "title": "Ours 在 ScienceQA 上 F1 达 81.9，超过 Atlas 3.6 分",
+      "claim": "Ours 在 ScienceQA 上 F1 达 81.9，超过 Atlas 3.6 分",
+      "bullets": [
+        "DPR 74.5 / FiD 76.8 / Atlas 78.3 / Ours 81.9 [Table 1]"
+      ],
+      "figure": null,
+      "chart": {
+        "kind": "column",
+        "categories": [
+          "DPR",
+          "FiD",
+          "Atlas",
+          "Ours"
+        ],
+        "series": [
+          {
+            "name": "F1",
+            "values": [
+              74.5,
+              76.8,
+              78.3,
+              81.9
+            ]
+          }
+        ],
+        "source_note": "ScienceQA, Table 1"
+      },
+      "notes": "承上：方法页的两阶段门控，换来本页的精度收益。强调：81.9 等数字均逐字来自 Table 1。预判：其它数据集？→ 消融页。",
+      "evidence": [
+        {
+          "type": "quote",
+          "locator": "Table 1",
+          "quote": "Ours reaches F1 81.9 on ScienceQA"
+        }
+      ],
+      "numbers": [
+        {
+          "token": "81.9",
+          "verdict": "bound"
+        }
+      ]
+    }
   ],
-  "change_records": [],
-  "sources": ["/input/paper.pdf", "/input/template.potx"],
-  "uncertainty": []
+  "evidence_map": [
+    {
+      "slide_no": 1,
+      "claim": "F1=81.9",
+      "type": "quote",
+      "locator": "Table 1",
+      "quote": "Ours reaches F1 81.9 on ScienceQA"
+    }
+  ],
+  "render": {
+    "pdf": "render/deck.pdf",
+    "previews": [
+      "render/slide-1.png"
+    ],
+    "status": "ok"
+  },
+  "checks": [],
+  "uncertainty": [],
+  "changelog": []
 }

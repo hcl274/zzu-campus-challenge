@@ -272,6 +272,8 @@ def _apply_edit(d, op, changes, warnings):
 
 
 def cmd_edit(a):
+    import hashlib
+    import datetime
     d = decklib.Deck(a.input)
     plan = json.loads(Path(a.plan).read_text(encoding="utf-8"))
     changes, warnings = [], []
@@ -286,6 +288,25 @@ def cmd_edit(a):
     report["estimate_overflow"] = decklib.estimate_overflow_report(d)
     work = a.work or os.path.dirname(a.out) or "."
     os.makedirs(work, exist_ok=True)
+    # versions.jsonl 留痕(每 op 一行: ts/op/slide/前后值/文件哈希)
+    vf = os.path.join(work, "versions.jsonl")
+    with open(vf, "a", encoding="utf-8") as f:
+        for c in changes:
+            if c.get("error"):
+                continue
+            tgt = c.get("target") or {}
+            f.write(json.dumps({
+                "ts": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "op": c.get("op"), "slide": (tgt.get("page", 0) + 1) if isinstance(tgt.get("page"), int) else None,
+                "before": c.get("before"), "after": c.get("after"),
+                "sha256": hashlib.sha256(Path(a.out).read_bytes()).hexdigest()[:16],
+            }, ensure_ascii=False) + "\n")
+    report["versions_log"] = vf
+    edited_slides = sorted({str((op.get("target") or {}).get("page", 0) + 1)
+                            for op in plan.get("edits", [])})
+    report["edited_slides"] = [str(x) for x in plan.get("edited_slides", edited_slides)]
+    report["preserved_slides"] = [i for i in range(1, len(d.slide_order) + 1)
+                                  if str(i) not in set(report["edited_slides"])]
     Path(work, "edit_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     if os.path.exists(a.input):
         diff = decklib.diff_decks(a.input, a.out)
@@ -421,6 +442,15 @@ def run_checks(d, outline, corpus_texts=None, baseline_digest=None, source_ok=Tr
         fs = _footer_status(d, i)
         if fs != "ok":
             add("evidence_footer_" + fs, "warn", i)
+    # 8) notes 与页面文字雷同 → warn(讲稿应是过渡/强调/预判, 不是复述)
+    slides = (outline or {}).get("slides", []) or []
+    for i, spec in enumerate(slides):
+        if i >= len(d.slide_order):
+            break
+        ratio = decklib.notes_duplicate_ratio(_content_text(d, i), str(spec.get("notes") or ""))
+        if ratio > 0.8:
+            add("notes_duplicate_page", "warn", i, ratio=round(ratio, 2),
+                note="讲稿与页面文字高度雷同, 应按「承上过渡/强调点与证据强度/预判追问」重写")
     return {"checks": checks, "fail_count": fail_cnt, "warn_count": warn_cnt,
             "ok": fail_cnt == 0}
 
@@ -528,7 +558,7 @@ def cmd_deliver(a):
                                "pass": False, "page": x.get("page"), "detail": x})
         vrep["fail_count"] += 1
         vrep["ok"] = False
-    # 5) 组装 result.json(slides[] 完整内嵌 + 契约语义映射)
+    # 5) 组装 result.json(slides[] 完整内嵌 + 契约语义映射 + v4 评分面)
     pages = []
     out_slides = outline.get("slides", [])
     if not out_slides and edited:
@@ -543,10 +573,22 @@ def cmd_deliver(a):
         info = d.inspect_slide(i)
         texts = [(sh.get("text") or "") for sh in info.get("shapes", [])
                  if (sh.get("name") or "") not in decklib.META_SHAPE_NAMES and (sh.get("text") or "")]
+        title = spec.get("claim") or spec.get("title") or (texts[0] if texts else "")
+        bullets = spec.get("bullets", texts[1:] if title == (texts[0] if texts else "") else texts)
+        notes = spec.get("notes", info.get("notes") or "")
+        fig = decklib._slide_figure(spec)
+        chart_summary = None
+        if isinstance(spec.get("chart"), dict):
+            ch = spec["chart"]
+            chart_summary = {"kind": ch.get("kind", "column"), "categories": ch.get("categories", []),
+                             "series": [{"name": s.get("name"), "values": s.get("values", [])}
+                                        for s in ch.get("series", [])],
+                             "source_note": ch.get("source_note", "")}
         pages.append({
-            "page": i + 1, "role": spec.get("role"), "title": spec.get("claim") or spec.get("title") or (texts[0] if texts else ""),
-            "bullets": spec.get("bullets", texts[1:]),
-            "notes": spec.get("notes", info.get("notes") or ""),
+            "no": i + 1, "page": i + 1, "role": spec.get("role"),
+            "title": title, "claim": spec.get("claim") or "",
+            "bullets": bullets, "notes": notes,
+            "figure": fig, "chart": chart_summary,
             "evidence": spec.get("evidence", []), "numbers": nums,
         })
     render_dir = os.path.join(a.outputs, "render")
@@ -558,44 +600,75 @@ def cmd_deliver(a):
                                  for i, s in enumerate(out_slides))
     else:
         notes_text = "\n\n".join("P%d: %s" % (i + 1, p.get("notes", "")) for i, p in enumerate(pages))
-    status = "success" if vrep["ok"] else "partial"
+    render_ok = rrep.get("error") is None
+    status = "complete" if (vrep["ok"] and render_ok) else "partial"
     ctx = {
         "case_id": decklib.find_case_id(case), "status": status,
-        "deck": "deck.pptx", "pdf": pdf, "pngs": pngs,
+        "deck_file": "deck.pptx", "pdf": pdf, "pngs": pngs,
         "slides": pages, "slide_count": len(pages),
         "outline": outline, "evidence": outline.get("evidence", []),
+        "evidence_map": decklib.build_evidence_map(outline),
         "checks": vrep["checks"], "uncertainty": [],
         "exceptions": [], "changes": brep.get("changes", []),
         "notes_text": notes_text, "sources": corpus["sources"],
         "artifacts": {"deck": "deck.pptx", "pdf": pdf, "previews": pngs},
         "protected": {"master_unchanged": d.protected_digest() == base_digest},
+        "deck": {"file": "deck.pptx", "slides": len(pages), "builder": "decklib-stdlib",
+                 "page_plan_summary": decklib.page_plan_summary(outline),
+                 "versions": ["deck.v1.json"]},
+        "render": {"pdf": pdf, "previews": pngs,
+                   "status": "ok" if (pdf and pngs) else ("pdf_only_no_png" if pdf else "no_renderer")},
     }
     # 渲染失败诚实降级
-    if rrep.get("error") is None:
+    if render_ok:
         ctx["uncertainty"].append({"kind": "renderer", "note": "rendered with %s" % rrep.get("renderer", "soffice")})
     else:
         ctx["uncertainty"].append({"kind": "render_failed", "note": rrep["error"],
                                    "fallback": "estimate-only"})
+        ctx["render"]["status"] = "no_renderer"
+    # 编辑模式: edit_log(versions + diff + preserved/edited 声明)
+    if edited:
+        versions = []
+        vf = os.path.join(work, "versions.jsonl")
+        if os.path.exists(vf):
+            for line in Path(vf).read_text(encoding="utf-8").strip().splitlines():
+                try:
+                    versions.append(json.loads(line))
+                except Exception:
+                    continue
+        plan_edited = {str(x) for x in (outline.get("edited_slides", []) or
+                                        [str((op.get("target") or {}).get("page", 0) + 1)
+                                         for op in outline.get("edits", [])]) if str(x)}
+        preserved = [i for i in range(1, len(pages) + 1) if str(i) not in plan_edited]
+        ctx["edit_log"] = {"versions": versions,
+                           "diffs": ["diff.json"] if ctx.get("diff_path") else [],
+                           "preserved_slides": preserved, "edited_slides": sorted(plan_edited)}
+        ctx["deck"]["versions"] = ["deck.v1.json"]
     # 证据/备注/报告落盘(契约 artifacts 子键引用)
     Path(a.outputs, "evidence.json").write_text(
         json.dumps(outline.get("evidence", []), ensure_ascii=False, indent=2), encoding="utf-8")
+    Path(a.outputs, "evidence_map.json").write_text(
+        json.dumps(ctx["evidence_map"], ensure_ascii=False, indent=2), encoding="utf-8")
     Path(a.outputs, "notes.txt").write_text(notes_text, encoding="utf-8")
     if edited and os.path.exists(os.path.join(work, "diff.json")):
         import shutil as _sh
         _sh.copyfile(os.path.join(work, "diff.json"), os.path.join(a.outputs, "diff.json"))
         ctx["diff_path"] = "diff.json"
+        ctx["edit_log"]["diffs"] = ["diff.json"]
     else:
         ctx["diff_path"] = None
     ctx["evidence_path"] = "evidence.json"
     ctx["notes_path"] = "notes.txt"
-    ctx["outline_path"] = os.path.basename(a.outline)
+    ctx["outline_path"] = os.path.basename(a.outline) if a.outline else None
     ctx["report_path"] = "deliver_report.json"
     result = decklib.assemble_result(case, ctx, status=status,
                                      notes="deliver 完成; structural_fail=%d warn=%d" %
                                           (vrep["fail_count"], vrep["warn_count"]))
-    # 交付产物复制到 outputs(可编辑原件 + 渲染预览)
+    # 交付产物复制到 outputs(可编辑原件 + 渲染预览 + outline 快照)
     import shutil
     shutil.copyfile(deck_path, os.path.join(a.outputs, "deck.pptx"))
+    if a.outline and Path(a.outline).exists():
+        shutil.copyfile(a.outline, os.path.join(a.outputs, "deck.v1.json"))
     result_path = os.path.join(a.outputs, "result.json")
     Path(result_path).write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     rep = {

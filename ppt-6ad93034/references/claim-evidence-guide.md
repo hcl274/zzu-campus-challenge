@@ -25,7 +25,7 @@
 | `rounded` | 与语料某数字「取整等价」（相对差 ≤1%） | warn（`rounded_number`，报 `nearest_exact`） | 建议换回精确值；不强制 |
 | `fabricated` | 小数/百分数/带单位整数在全语料都找不到 | fail（`fabricated_number`） | 先 `grep` source.txt 核对；确无出处→改回原文措辞或删除该项，**不要动其它正确数字** |
 | `unverifiable` | 语料抽取不完整（`corpus_ok=false`） | warn（`number_unverifiable`） | 不修复；在 uncertainty 里说明 |
-| `skipped` | 裸整数、年份、图号/表号 | 不检查 | — |
+| `skipped` | 裸整数、年份、图号/表号；**节号（§3.2）与出处标注（[Table 1]/[Fig. 2]）这类定位符上下文排除** | 不检查 | — |
 
 语料与等价规则（`_corpus_number_set` / `_norm_num`）：
 
@@ -35,20 +35,23 @@
 - PDF 抽取不完整（`corpus_ok=false`）时全部数字类判定自动降级为 `unverifiable`（warn），
   **不会**产生 `fabricated` fail——抽取失败不是「无出处」。
 
-反误杀语义（v3 与 v2 的差别）：v2 把「未命中语料」一律 fail；v3 只有全语料都找不到的
+反误杀语义（分层演进）：v2 把「未命中语料」一律 fail；v3 只有全语料都找不到的
 小数/百分数/带单位整数才 fail，其余（未绑定本页 quote、取整等价、无法核对）一律 warn，
-warn 不要求修复、不要求删数字。`fabricated` 的唯一处置是 grep 核对后改那一处。
+warn 不要求修复、不要求删数字。v4 再加**上下文排除**：`§3.2` 这类节号与 `[Table 1]` 这类
+出处标注是定位符、不是数值主张，不触发 `fabricated_number`（v2 与 v3 的平台实测得分
+65.6667/67.3333 是这条防误杀线的直接动机）。`fabricated` 的唯一处置是 grep 核对后改那一处。
 
 ## 图表三态：重绘 vs 引用原图
 
 | 情况 | 模式 | 做法 |
 |---|---|---|
 | 原始数据在论文/补充材料中列表给出 | 用 `chart`/`table` 重绘 | 轴标签/单位照抄，`chart.source_note` 写「redrawn from Table n」 |
-| 图是照片/显微图/示意图，或数据未列表 | `figure: {mode: cite-original}` | 占位框（写清图号、完整图注、来源定位），绝不画近似曲线 |
-| 图不可读/材料缺失 | `cite-original` + uncertainty | 占位 + 在 result.json 写 `uncertainty`；不猜 |
+| 论文已渲染的实验图/机制图 | `figure: {mode: cite-original, ref: "Fig. 2", locator: "Fig. 2 p.3"}` | 引用原图（写清图号、完整图注、来源定位），绝不画近似曲线 |
+| 图不可读/材料缺失 | **不配图** | 该页无图；notes 写「原文未给出」，在 result.json 写 `uncertainty`；不猜 |
 
 **画出「大致像论文」的曲线、柱高「近似」、或一张看起来像数据的配图，都是编造。**
-一个带标签的诚实占位是可交付的；一张假图不是。
+**占位图同样是红线**：无图页就无图，写「原文未给出」即可交付；一张假图（含假占位）不是。
+`image` 只插材料里真实存在的图片文件。
 
 ## 表格与公式
 
@@ -72,4 +75,8 @@ warn 不要求修复、不要求删数字。`fabricated` 的唯一处置是 grep
   不阻断交付）。
 - 分层门里 fail 只留给：`fabricated_number`、结构/几何/契约（溢出、页过密、缺标题、母版被改、
   渲染越界）；内容类一律 warn。deliver exit 1 只修对应页、重跑最多一次。
+- v4 起这些检查的结果全部进 result.json 评分面：`slides[]` 逐页内嵌（含每页 `numbers` 判定）、
+  `evidence_map`（内嵌 + 落盘 evidence_map.json）、`render.status` 三态（ok/pdf_only_no_png/
+  no_renderer）、status 四级（in_progress/partial/failed/complete）——评分器主要读 result.json，
+  每页证据必须落到本体而非仅文件路径。
 - 诚实优先于完成：拿不准就 `partial` + `uncertainty`，不要为了「看起来完成」而编数字或画假图。

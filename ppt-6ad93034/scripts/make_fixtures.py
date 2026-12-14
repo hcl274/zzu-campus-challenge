@@ -105,59 +105,239 @@ sparse retrieval to raise recall beyond 128 candidates.
 """
 
 
-REFERENCE_OUTLINE = {
-    "title": "Gated Retrieval for Open-Domain QA",
+REFERENCE_OUTLINE = json.loads("""
+{
+    "title": "门控检索：让阅读器只读 24 段高质量上下文",
+    "deck_meta": {
+        "title": "Gated Retrieval for Evidence-Faithful QA",
+        "audience": "答辩",
+        "language": "zh",
+        "slide_cap": 10,
+        "template": null
+    },
     "slides": [
-        {"layout": "Title Slide", "role": "title",
-         "claim": "门控检索把 ScienceQA 的 F1 从 74.5 提升到 81.9",
-         "subtitle": "Anonymous · ACL 2026",
-         "notes": "开场 30 秒：问题、贡献、三个关键数字（+7.4 F1、−12% 延迟、0 额外参数）。",
-         "evidence": [{"claim": "主贡献", "source": {"file": "paper.txt", "locator": "Abstract"}}]},
-        {"layout": "Title and Content", "role": "background",
-         "claim": "噪声段落进入答案，是检索增强阅读的主要退化来源",
-         "bullets": ["已有检索器把每个段落等同看待", "无关文本因此进入答案", "现有方案：DPR 74.5、FiD 76.8、Atlas 78.3"],
-         "notes": "为何值得研究：噪声是主要瓶颈，三个基线给出参照。",
-         "evidence": [{"claim": "噪声问题", "source": {"file": "paper.txt", "locator": "§1"}}]},
-        {"layout": "Title and Content", "role": "gap",
-         "claim": "已有检索器缺少在阅读前过滤候选的机制",
-         "bullets": ["无门控 → 噪声进入答案", "本文：两阶段门控先过滤再读"],
-         "notes": "缺口 + 本文主张，形成转折。",
-         "evidence": [{"claim": "缺口", "source": {"file": "paper.txt", "locator": "§1"}}]},
-        {"layout": "Title and Content", "role": "method",
-         "claim": "两阶段门控：先召回 128 段，再精选 24 段",
-         "bullets": ["阶段一：稠密检索召回 128 段", "阶段二：门控打分保留 top 24", "温度 0.1，端到端训练"],
-         "notes": "方法一页：门控是核心机制，0 额外参数。",
-         "evidence": [{"claim": "方法", "source": {"file": "paper.txt", "locator": "§2"}}]},
-        {"layout": "Title and Content", "role": "result",
-         "claim": "Ours 在 ScienceQA 上 F1 达 81.9，超过 Atlas 3.6 分",
-         "bullets": ["DPR 74.5 / FiD 76.8 / Atlas 78.3 / Ours 81.9", "延迟 340 ms，比 Atlas 低 12%"],
-         "chart": {"categories": ["DPR", "FiD", "Atlas", "Ours"],
-                   "series": [{"name": "F1", "values": [74.5, 76.8, 78.3, 81.9]}],
-                   "kind": "column", "x": 0, "y": 1400000, "cx": 6000000, "cy": 3500000,
-                   "source_note": "Table 1"},
-         "notes": "读柱状图与 Table 1，讲每个数字出处。",
-         "evidence": [{"claim": "主结果", "source": {"file": "paper.txt", "locator": "Table 1 / Fig 2"}}]},
-        {"layout": "Title and Content", "role": "result",
-         "claim": "去除门控后 F1 回落到 76.2，下降 5.7 分",
-         "bullets": ["无门控 76.2（−5.7）", "随机选择 78.1", "候选 128→256：+0.9 F1 / +18% 延迟"],
-         "figure": {"mode": "cite-original", "ref": "Fig 3", "source": "paper.txt",
-                    "caption": "门控消融实验", "locator": "Fig 3 / Table 3"},
-         "notes": "读消融：门控是关键组件，随机门控不如学得门控。",
-         "evidence": [{"claim": "消融", "source": {"file": "paper.txt", "locator": "§5 / Table 3"}}]},
-        {"layout": "Title and Content", "role": "discussion",
-         "claim": "低资源语言增益仅 +2.1，且依赖 128 候选召回质量",
-         "bullets": ["低资源语言 +2.1 F1", "6.4% 问题正确段不在候选内", "推理增量 0.3 ms"],
-         "notes": "主动暴露局限：适用边界与代价。",
-         "evidence": [{"claim": "局限", "source": {"file": "paper.txt", "locator": "§6"}}]},
-        {"layout": "Title and Content", "role": "conclusion",
-         "claim": "三个数字记住这篇工作：+7.4 F1、−12% 延迟、0 额外参数",
-         "bullets": ["F1 +7.4", "延迟 −12%", "0 额外参数"],
-         "notes": "结论与 gap 呼应，三句话收尾。",
-         "evidence": [{"claim": "结论", "source": {"file": "paper.txt", "locator": "Abstract"}}]},
+        {
+            "role": "title",
+            "layout": "Title Slide",
+            "claim": "门控检索把 ScienceQA 的 F1 从 74.5 提升到 81.9，且 0 额外参数",
+            "subtitle": "作者 · 期刊 · 年份（按原文）",
+            "bullets": [
+                "答辩汇报 · 8 页",
+                "门控检索 · 证据忠实问答"
+            ],
+            "notes": "开场 30 秒：问题——检索增强阅读的噪声污染；贡献——两级门控在 0 额外参数下 F1 74.5→81.9（+7.4），延迟降 12%。三个关键数字后面每页都会回证。",
+            "evidence": [
+                {
+                    "claim": "主贡献",
+                    "quote": "On ScienceQA, F1 improves from 74.5 to 81.9 (+7.4), latency drops by 12%",
+                    "source": {
+                        "file": "paper.txt",
+                        "locator": "Abstract"
+                    }
+                }
+            ]
+        },
+        {
+            "role": "background",
+            "layout": "Title and Content",
+            "claim": "噪声段落进入答案，是检索增强阅读的主要退化来源",
+            "bullets": [
+                "DPR 双编码器 F1 74.5",
+                "FiD 融合 100 段但 770M 参数",
+                "Atlas 联合训练达 78.3（340M 参数）"
+            ],
+            "notes": "承上：标题页的 F1 提升，先放回基线背景里。强调：三个基线（74.5/76.8/78.3）是本次对照的参照系，数字均逐字来自 §2。预判：为什么不用 FiD？→ 770M 参数与本方法 110M 的对比在结果页。",
+            "evidence": [
+                {
+                    "claim": "基线数字",
+                    "quote": "DPR trains a dual encoder on question-passage pairs and reaches F1 74.5 on ScienceQA.",
+                    "source": {
+                        "file": "paper.txt",
+                        "locator": "§2"
+                    }
+                },
+                {
+                    "claim": "FiD 基线",
+                    "quote": "FiD fuses 100 passages in the encoder and reaches F1 76.8 but costs 770M parameters.",
+                    "source": {
+                        "file": "paper.txt",
+                        "locator": "§2"
+                    }
+                }
+            ]
+        },
+        {
+            "role": "gap",
+            "layout": "Title and Content",
+            "claim": "已有检索器缺少在阅读前过滤候选的机制",
+            "bullets": [
+                "检索器按相关性召回，不判证据可信度",
+                "噪声段落在阅读器侧被平均融合，无法剔除"
+            ],
+            "notes": "承上：三个基线都吃到了噪声。强调：缺口不在检索而在「读之前没有过滤」——这是本工作唯一的主线。预判：为什么不直接缩小召回数？→ 见方法页的两级设计（先 128 后 24）。",
+            "evidence": [
+                {
+                    "claim": "噪声缺口",
+                    "quote": "an analysis of where retrieval noise",
+                    "source": {
+                        "file": "paper.txt",
+                        "locator": "§1"
+                    }
+                }
+            ]
+        },
+        {
+            "role": "method",
+            "layout": "Title and Content",
+            "claim": "两阶段门控：先召回 128 段，再精选 24 段，0 额外参数",
+            "bullets": [
+                "阶段一：稠密检索召回 128 段 [§3.2]",
+                "阶段二：门控打分保留 top 24 段 [§3.2]",
+                "门控复用现有参数，0 额外参数 [Abstract]"
+            ],
+            "notes": "承上：缺口页说读前没有过滤，方法页给出两级门控。强调：128→24 的压缩比是关键，门控不增加参数。预判：门控分数从哪来？→ 复用阅读器的表示做轻量打分，细节见 §3.2。",
+            "evidence": [
+                {
+                    "claim": "128→24",
+                    "quote": "24. The reader then conditions on only those 24 passages.",
+                    "source": {
+                        "file": "paper.txt",
+                        "locator": "§3.2"
+                    }
+                },
+                {
+                    "claim": "0 参数",
+                    "quote": "0 parameters and reduces latency by 12% on average across 4 datasets.",
+                    "source": {
+                        "file": "paper.txt",
+                        "locator": "Abstract"
+                    }
+                }
+            ],
+            "figure": {
+                "mode": "cite-original",
+                "ref": "Fig. 1",
+                "source": "paper.txt",
+                "caption": "门控检索框架（原文图，无数据不重绘）",
+                "locator": "Fig. 1"
+            }
+        },
+        {
+            "role": "results",
+            "layout": "Title and Content",
+            "claim": "Ours 在 ScienceQA 上 F1 达 81.9，超过 Atlas 3.6 分，延迟 340 ms",
+            "bullets": [
+                "DPR 74.5 / FiD 76.8 / Atlas 78.3 / Ours 81.9 [Table 1]",
+                "延迟 340 ms，比 Atlas 低 12% [Table 1]",
+                "参数量 110M，与 DPR 持平 [Table 1]"
+            ],
+            "notes": "承上：方法页的 128→24 门控，换来本页的精度收益。强调：81.9/340/12% 三个数均逐字来自 Table 1，未取整、未换单位。预判：提升是否只在 ScienceQA 上成立？→ 消融页与跨数据集结果。",
+            "evidence": [
+                {
+                    "claim": "主结果",
+                    "quote": "Ours reaches F1 81.9 on ScienceQA, an absolute gain of +7.4 over DPR and +3.6 over Atlas.",
+                    "source": {
+                        "file": "paper.txt",
+                        "locator": "Table 1 / §5.1"
+                    }
+                },
+                {
+                    "claim": "延迟",
+                    "quote": "Latency is 340 ms, which is 12% lower than the 380 ms of Atlas.",
+                    "source": {
+                        "file": "paper.txt",
+                        "locator": "Table 1 / §5.1"
+                    }
+                }
+            ],
+            "chart": {
+                "kind": "column",
+                "categories": [
+                    "DPR",
+                    "FiD",
+                    "Atlas",
+                    "Ours"
+                ],
+                "series": [
+                    {
+                        "name": "F1",
+                        "values": [
+                            74.5,
+                            76.8,
+                            78.3,
+                            81.9
+                        ]
+                    }
+                ],
+                "source_note": "ScienceQA, Table 1"
+            }
+        },
+        {
+            "role": "ablation",
+            "layout": "Title and Content",
+            "claim": "去除门控后 F1 回落到 76.2（−5.7），随机门控同样大幅回落",
+            "bullets": [
+                "无门控 76.2（−5.7）[Table 3]",
+                "温度 0.05–0.5 内 F1 稳定在 81.9 [§5.2]"
+            ],
+            "notes": "承上：结果页的 81.9 需要归因，消融页回答「是不是门控的功劳」。强调：−5.7 的回落证明门控是必要组件；温度鲁棒性说明不靠调参。预判：换个数据集还成立吗？→ 低资源语言增益只有 +2.1，见限制页。",
+            "evidence": [
+                {
+                    "claim": "消融",
+                    "quote": "Removing the gate lowers F1 from 81.9 to 76.2 (-5.7).",
+                    "source": {
+                        "file": "paper.txt",
+                        "locator": "Table 3 / §5.2"
+                    }
+                }
+            ]
+        },
+        {
+            "role": "discussion",
+            "layout": "Title and Content",
+            "claim": "低资源语言增益仅 +2.1，且依赖 128 候选的召回质量",
+            "bullets": [
+                "低资源语言 F1 增益 +2.1 [§5.3]",
+                "门控依赖稠密检索召回质量（上游上限）"
+            ],
+            "notes": "承上：消融证明了门控的作用，限制页说明它的边界。强调：+2.1 与限制条件均为原文自述，未做推测。预判：这是不是意味着方法只在英语有效？→ 原文未给更多语言证据，如实说明。",
+            "evidence": [
+                {
+                    "claim": "低资源",
+                    "quote": "Gains are smaller on low-resource languages (+2.1 F1).",
+                    "source": {
+                        "file": "paper.txt",
+                        "locator": "§5.3"
+                    }
+                }
+            ]
+        },
+        {
+            "role": "conclusion",
+            "layout": "Title and Content",
+            "claim": "三个数字记住这篇工作：+7.4 F1、−12% 延迟、0 额外参数",
+            "bullets": [
+                "问题：检索噪声污染阅读器",
+                "方法：两级门控 128→24",
+                "结果：81.9 F1 / 340 ms / 110M",
+                "限制：低资源语言 +2.1"
+            ],
+            "notes": "承上：把问题-方法-结果-限制四件事压成一页收尾。强调：结论强度与证据一致——只主张原文数据支持的范围。预判：下一步？→ 原文未给出，如实说明。",
+            "evidence": [
+                {
+                    "claim": "结论",
+                    "quote": "This paper makes three contributions: a learned gating mechanism, an analysis of where retrieval noise",
+                    "source": {
+                        "file": "paper.txt",
+                        "locator": "Conclusion"
+                    }
+                }
+            ]
+        }
     ],
+    "evidence": []
 }
-
-
+""")
 CASE_JSON = {
     "case_id": "synthetic-caseA",
     "task": "生成一篇论文汇报学术 PPT（听众：答辩委员会；时长 12 分钟；页数 6-10 页）",

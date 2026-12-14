@@ -1,16 +1,116 @@
 {
   "edits": [
-    {"op": "set_text", "target": {"page": 0, "shape_id": "2"}, "text": "新标题"},
-    {"op": "set_text", "target": {"page": 1, "selector": {"text": "旧要点"}}, "text": "新要点"},
-    {"op": "set_notes", "target": {"page": 0}, "text": "新备注"},
-    {"op": "replace_image", "target": {"page": 2, "shape_id": "4"}, "image": "/input/fig_new.png", "mode": "contain"},
-    {"op": "add_table", "target": {"page": 1}, "rows": [["指标", "数值"], ["准确率", "0.92"]], "x": 0, "y": 4000000, "cx": 9144000, "cy": 2500000},
-    {"op": "add_chart", "target": {"page": 2}, "categories": ["A", "B"], "series": [{"name": "s", "values": [0.92, 0.94]}], "kind": "column", "x": 0, "y": 1400000, "cx": 6000000, "cy": 3500000, "source_note": "Table 1"},
-    {"op": "add_slide", "layout": "Title and Content", "position": 2},
-    {"op": "reorder", "order": [0, 2, 1]},
-    {"op": "replace_text_global", "old": "Fig 3", "new": "Fig 2"}
+    {
+      "op": "set_text",
+      "target": {
+        "page": 0,
+        "shape_id": "2"
+      },
+      "text": "新标题"
+    },
+    {
+      "op": "set_text",
+      "target": {
+        "page": 1,
+        "selector": {
+          "text": "旧要点"
+        }
+      },
+      "text": "新要点"
+    },
+    {
+      "op": "set_notes",
+      "target": {
+        "page": 0
+      },
+      "text": "新备注"
+    },
+    {
+      "op": "replace_image",
+      "target": {
+        "page": 2,
+        "shape_id": "4"
+      },
+      "image": "/input/fig_new.png",
+      "mode": "contain"
+    },
+    {
+      "op": "add_table",
+      "target": {
+        "page": 1
+      },
+      "rows": [
+        [
+          "指标",
+          "数值"
+        ],
+        [
+          "准确率",
+          "0.92"
+        ]
+      ],
+      "x": 0,
+      "y": 4000000,
+      "cx": 9144000,
+      "cy": 2500000
+    },
+    {
+      "op": "add_chart",
+      "target": {
+        "page": 2
+      },
+      "categories": [
+        "A",
+        "B"
+      ],
+      "series": [
+        {
+          "name": "s",
+          "values": [
+            0.92,
+            0.94
+          ]
+        }
+      ],
+      "kind": "column",
+      "x": 0,
+      "y": 1400000,
+      "cx": 6000000,
+      "cy": 3500000,
+      "source_note": "Table 1"
+    },
+    {
+      "op": "add_slide",
+      "layout": "Title and Content",
+      "position": 2
+    },
+    {
+      "op": "reorder",
+      "order": [
+        0,
+        2,
+        1
+      ]
+    },
+    {
+      "op": "replace_text_global",
+      "old": "Fig 3",
+      "new": "Fig 2"
+    }
   ],
   "evidence": [
-    {"page": 0, "claim": "标题修改", "source": {"file": "paper.pdf", "locator": "§2.1"}}
+    {
+      "claim": "标题修改",
+      "quote": "原文逐字示例",
+      "source": {
+        "file": "paper.pdf",
+        "locator": "§2.1"
+      }
+    }
+  ],
+  "edited_slides": [
+    1,
+    2,
+    3
   ]
 }

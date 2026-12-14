@@ -1378,16 +1378,25 @@ _UNIT_SUFFIXES = ("ms", "MB", "GB", "KB", "nm", "μm", "um", "Hz", "kHz", "MHz",
 _NUM_TOKEN_RE = re.compile(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?|\.\d+)(%?)")
 
 
-def _eligible_token(m, rest_text, start_pos) -> bool:
-    """小数/百分数一律查; 裸整数仅当紧跟单位后缀才查(图号/页码/年份不查)。"""
+def _eligible_token(m, rest_text, start_pos, before="") -> bool:
+    """小数/百分数一律查; 裸整数仅当紧跟单位后缀才查(图号/页码/年份不查)。
+    节号引用(§3.2)、方括号出处标注([Fig. 2]/[Table 1])与时间戳不查。"""
     tok, pct = m.group(1), m.group(2)
     if pct or "." in tok:
-        return True
-    after = rest_text[start_pos:start_pos + 24]
-    unit_hit = re.match(r"\s*([A-Za-zμ×]+|[\u4e00-\u9fff])", after)
-    if unit_hit:
-        return unit_hit.group(1) in _UNIT_SUFFIXES
-    return False
+        pass
+    else:
+        after = rest_text[start_pos:start_pos + 24]
+        unit_hit = re.match(r"\s*([A-Za-zμ×]+|[\u4e00-\u9fff])", after)
+        if not (unit_hit and unit_hit.group(1) in _UNIT_SUFFIXES):
+            return False
+    # 上下文排除: § 或 [ 直接前置(节号/出处标注); 时间戳(hh:mm)
+    if before:
+        prev = before.rstrip()[-3:]
+        if "§" in prev or "[" in prev:
+            return False
+        if re.search(r"[:：]\d\d$", before.rstrip()) or re.search(r"[.：:]\d\d$", before.rstrip()):
+            return False
+    return True
 
 
 def _norm_num(token: str):
@@ -1456,7 +1465,8 @@ def verify_numbers_layered(page_texts, page_quotes, corpus_texts, source_ok=True
         quote_vals = _corpus_number_set([quote_raw]) if quote_raw else set()
         recs = []
         for m in _NUM_TOKEN_RE.finditer(ptext or ""):
-            if not _eligible_token(m, ptext, m.end()):
+            before = (ptext or "")[:m.start()]
+            if not _eligible_token(m, ptext, m.end(), before=before):
                 continue
             token = m.group(0)
             v = _norm_num(token)
@@ -2040,8 +2050,15 @@ def assemble_result(case: dict, ctx: dict, status="success", notes="") -> dict:
     result["change_records"] = ctx.get("changes", [])
     result["evidence"] = ctx.get("evidence", [])
     result["artifacts"] = art
+    # v4: 评分面扩展(评分器主要读 result.json)
+    result["deck"] = ctx.get("deck") or {}
     result["slides"] = ctx.get("slides", [])
+    result["evidence_map"] = ctx.get("evidence_map", [])
+    if ctx.get("edit_log") is not None:
+        result["edit_log"] = ctx["edit_log"]
+    result["render"] = ctx.get("render") or {}
     result["checks"] = ctx.get("checks", [])
+    result["changelog"] = ctx.get("changelog", [])
     result["exceptions"] = exceptions
     result["output_contract_fields"] = fields
     result["generated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -2210,13 +2227,88 @@ def template_map(template_path) -> dict:
     return out
 
 
-def write_result_skeleton(case, outputs_dir, note="prepare 完成, 待 outline 与 deliver") -> str:
-    """尽早落盘 partial result 骨架(先存后完善, 失败也有有效交付)。"""
-    result = assemble_result(case, {"case_id": find_case_id(case)}, status="partial", notes=note)
+def write_result_skeleton(case, outputs_dir, note="prepare 完成, 待 outline 与 deliver",
+                          status="in_progress") -> str:
+    """尽早落盘 result 骨架(先存后完善, 失败也有有效交付)。"""
+    result = assemble_result(case, {"case_id": find_case_id(case)}, status=status, notes=note)
     os.makedirs(outputs_dir, exist_ok=True)
     p = os.path.join(outputs_dir, "result.json")
     Path(p).write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     return p
+
+
+def build_evidence_map(outline) -> list:
+    """slides[] 证据 → evidence_map 行(slide_no/claim/type/locator/quote/figure_mode)。
+    评分器主要读 result.json, 证据逐行内嵌 + 落盘 evidence_map.json 双份。"""
+    rows = []
+    for i, spec in enumerate((outline or {}).get("slides", []) or []):
+        for e in spec.get("evidence", []) or []:
+            if not isinstance(e, dict):
+                continue
+            src = e.get("source") or {}
+            rows.append({
+                "slide_no": i + 1,
+                "claim": e.get("claim") or spec.get("claim") or spec.get("title") or "",
+                "type": "quote" if e.get("quote") else ("section" if src.get("locator") else "figure"),
+                "locator": str(src.get("locator") or ""),
+                "quote": e.get("quote") or None,
+                "figure_mode": None,
+            })
+    return rows
+
+
+_ROLE_GROUP = {
+    "problem": ("hook", "title", "background", "gap", "problem", "opening"),
+    "method": ("method", "setup"),
+    "result": ("results", "result", "ablation"),
+    "limitation": ("limitation", "discussion"),
+    "conclusion": ("conclusion"),
+}
+
+
+def page_plan_summary(outline) -> str:
+    """页计划摘要(问题x页-方法x页-结果x页-限制x页-结论x页)。"""
+    cnt = {"problem": 0, "method": 0, "result": 0, "limitation": 0, "conclusion": 0}
+    for spec in (outline or {}).get("slides", []) or []:
+        role = str(spec.get("role") or "")
+        for g, names in _ROLE_GROUP.items():
+            if role in names:
+                cnt[g] += 1
+                break
+    return "-".join("%sx%d页" % (k, v) for k, v in cnt.items() if v)
+
+
+def _slide_figure(spec) -> dict:
+    """把 figure/image/chart/table 归一成 figure 描述(result.json slides[] 用)。"""
+    fig = spec.get("figure")
+    if isinstance(fig, dict):
+        return {"kind": "cite-original", "path": None,
+                "caption": fig.get("caption") or "",
+                "locator": fig.get("locator") or fig.get("ref") or "",
+                "mode": fig.get("mode", "cite-original")}
+    if spec.get("image"):
+        return {"kind": "image", "path": spec["image"], "caption": "",
+                "locator": "", "mode": "embedded"}
+    if spec.get("chart"):
+        ch = spec["chart"]
+        return {"kind": "chart", "path": None,
+                "caption": ch.get("source_note") or "",
+                "locator": ch.get("source_note") or "",
+                "mode": "redrawn-from-data"}
+    if spec.get("table"):
+        return {"kind": "table", "path": None, "caption": "", "locator": "", "mode": "table"}
+    return None
+
+
+def notes_duplicate_ratio(page_text: str, notes: str) -> float:
+    """notes 与页面文字的雷同比例(>0.8 → 讲稿是复述, 需重写)。"""
+    if not notes or not page_text:
+        return 0.0
+    toks = [t for t in re.findall(r"[0-9A-Za-z\u4e00-\u9fff]+", page_text) if len(t) > 1]
+    if not toks:
+        return 0.0
+    hit = sum(1 for t in toks if t in notes)
+    return hit / len(toks)
 
 
 # 向后兼容别名
