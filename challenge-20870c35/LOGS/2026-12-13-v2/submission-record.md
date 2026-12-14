@@ -30,3 +30,16 @@
 | 提交包 | 31 个 UTF-8 文本文件，192 591 B；无符号链接/二进制/凭据（自检全过） |
 | GitHub | main @ 22ca7d50（与提交包一致；repo/目录/SKILL.md 匿名访问均 200） |
 | 前次 | 159804=71.67（v2 回归）；158323=75.67（历史最佳） |
+
+## 2026-12-14 v4 提交（回 v1 主循环 + 修复 v3 三处致命伤；第 4/5 次有效提交）
+
+| 项 | 值 |
+|---|---|
+| Attempt ID | **161127** |
+| 提交时间 | 2026-12-14T03:5x+00:00（UTC） |
+| 提交方式 | Playground CLI 0.1.61（`playground submit --outputs submission --trace agent-trace.json --model claude-sonnet-4-5 --harness SciMaster`） |
+| bundle_sha256 | 4fdd041ed4e95b8e5cdfb9560097d2de9e7586dbc1107910bc5fac51febfc70e |
+| dry-run | 通过（sha256 b3c028ad…，614 508 B） |
+| 预检 | trace validate valid=true（137 步：v2 82 + v3 27 + v4 28）；6 套测试全绿；32 文件 206 KB 全 UTF-8、无凭据/符号链接/二进制；GitHub 匿名访问 200（main @ e6616d8） |
+| GitHub | main @ e6616d8（与提交包一致） |
+| 前次 | 158323=75.67（最佳）/ 159804=71.67 / 160551=70.33 |
