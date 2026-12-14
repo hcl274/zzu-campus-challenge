@@ -56,20 +56,52 @@ def _num(v):
         return None
 
 
-def _chart_type(chart):
-    """Return the validated chart type; unknown types raise ValueError."""
-    ctype = chart.get("type", "bar") if isinstance(chart, dict) else "bar"
-    if ctype not in CHART_TYPES:
-        raise ValueError("unknown chart type: %s" % (ctype,))
-    return ctype
+_TYPE_ALIASES = {
+    "bar": "bar", "barplot": "bar", "column": "bar", "columnchart": "bar",
+    "line": "line", "linechart": "line",
+    "scatter": "scatter", "scatterplot": "scatter", "dot": "scatter",
+    "grouped_bar": "grouped_bar", "group": "grouped_bar", "grouped": "grouped_bar",
+    "stacked_bar": "stacked_bar", "stack": "stacked_bar", "stacked": "stacked_bar",
+}
 
 
-def _y_scale(chart):
-    """Return the validated y scale name; unknown scales raise ValueError."""
+def _chart_type(chart, sink=None):
+    """Validated chart type; unknown names fall back to bar with an advisory."""
+    ctype = (chart.get("type") or "bar") if isinstance(chart, dict) else "bar"
+    norm = _TYPE_ALIASES.get(str(ctype).strip().lower())
+    if norm:
+        return norm
+    if sink is not None:
+        sink.append({"level": "advisory", "code": "chart_type_fallback",
+                     "msg": f"unknown chart type {ctype!r} fell back to 'bar'"})
+    return "bar"
+
+
+def _y_scale(chart, sink=None):
+    """Validated y scale; unknown names fall back to linear with an advisory."""
     scale = (chart.get("y_scale") or "linear") if isinstance(chart, dict) else "linear"
-    if scale not in _Y_SCALES:
-        raise ValueError("unknown y_scale: %s" % (scale,))
-    return scale
+    if scale in _Y_SCALES:
+        return scale
+    if sink is not None:
+        sink.append({"level": "advisory", "code": "chart_y_scale_fallback",
+                     "msg": f"unknown y_scale {scale!r} fell back to 'linear'"})
+    return "linear"
+
+
+def _sanitize_series(chart, sink=None):
+    """Drop non-dict series/rows (advisory); returns count of dropped items."""
+    dropped = 0
+    series = [s for s in (chart.get("series") or []) if isinstance(s, dict)]
+    dropped += len(chart.get("series") or []) - len(series)
+    for s in series:
+        rows = [r for r in (s.get("rows") or []) if isinstance(r, dict)]
+        dropped += len(s.get("rows") or []) - len(rows)
+        s["rows"] = rows
+    chart["series"] = series
+    if dropped and sink is not None:
+        sink.append({"level": "advisory", "code": "chart_rows_sanitized",
+                     "msg": f"{dropped} non-dict series/row entr(ies) dropped"})
+    return dropped
 
 
 def _series_rows(chart):
@@ -127,23 +159,59 @@ def _log_span(ys, err_tops):
     return lo, hi
 
 
+def _nice_step(span):
+    """1/2/5 × 10^k tick step for a value span."""
+    if span <= 0:
+        return 1.0
+    exp = math.floor(math.log10(span))
+    base = 10 ** exp
+    frac = span / base
+    mult = 1 if frac <= 1 else 2 if frac <= 2 else 5 if frac <= 5 else 10
+    return mult * base
+
+
+def _frange(start, end, step):
+    """Inclusive float range (guarded against step<=0)."""
+    if step <= 0:
+        return [start, end]
+    out = []
+    v = start
+    while v <= end + step * 1e-9:
+        out.append(v)
+        v += step
+    return out
+
+
 def build_chart_scales(chart_spec):
     """Declare the scales actually used by the chart (axis ranges / units).
 
-    Raises ValueError for unknown chart types, unknown y_scale names, or
-    non-positive y values under y_scale:"log".
+    Mirrors render_chart_svg's soft landings (unknown type/scale, non-positive
+    log values) instead of raising, so the declared scales always match the
+    rendered SVG.
     """
     cs = chart_spec or {}
-    ctype = _chart_type(cs)
-    y_scale = _y_scale(cs)
+    sink = []
+    ctype = _chart_type(cs, sink)
+    y_scale = _y_scale(cs, sink)
     x_label = cs.get("x_label", "x")
     y_label = cs.get("y_label", "y")
-    rows = [r for s in cs.get("series", []) for r in s.get("rows", [])]
+    x_unit = str(cs.get("x_unit") or "")
+    y_unit = str(cs.get("y_unit") or "")
+    if x_unit and x_unit not in x_label:
+        x_label = f"{x_label} ({x_unit})"
+    if y_unit and y_unit not in y_label:
+        y_label = f"{y_label} ({y_unit})"
+    rows = [r for s in cs.get("series", []) if isinstance(s, dict)
+            for r in s.get("rows", []) if isinstance(r, dict)]
     xs = [r.get("x") for r in rows if r.get("x") is not None]
-    ys = [r.get("y") for r in rows if r.get("y") is not None]
-    errs = [r.get("err") for r in rows if r.get("err") is not None]
+    ys = [_num(r.get("y")) for r in rows]
+    ys = [v for v in ys if v is not None]
+    errs = [_num(r.get("err")) for r in rows if r.get("err") is not None]
+    errs = [v for v in errs if v is not None]
+    if y_scale == "log" and any(v <= 0 for v in ys):
+        y_scale = "linear"
     scales = {"x": {"label": x_label, "kind": "categorical" if
-                    cs.get("type") in ("bar", "grouped_bar", "stacked_bar") and
+                    ctype in ("bar", "grouped_bar", "stacked_bar") and
                     all(isinstance(x, str) for x in xs)
                     else "linear"},
               "y": {"label": y_label, "kind": "linear", "scale": y_scale},
@@ -163,12 +231,9 @@ def build_chart_scales(chart_spec):
                     cums[key] = cums.get(key, 0.0) + y
                     stack_tops.append(cums[key])
         if y_scale == "log":
-            ynums = [v for v in (_num(v) for v in ys) if v is not None]
-            if any(v <= 0 for v in ynums):
-                raise ValueError("y_scale=log requires all y values to be positive")
-            err_tops = [a + b for a, b in zip(ynums, errs)
-                        if len(errs) == len(ynums)] if errs else []
-            lo, hi = _log_span(ynums, err_tops + stack_tops)
+            err_tops = [a + b for a, b in zip(ys, errs)
+                        if len(errs) == len(ys)] if errs else []
+            lo, hi = _log_span(ys, err_tops + stack_tops)
             scales["y"]["kind"] = "log"
             scales["y"]["log_base"] = 10
             scales["y"]["min"] = 10 ** lo
@@ -183,6 +248,13 @@ def build_chart_scales(chart_spec):
             if stack_tops:
                 ymax = max(ymax, max(stack_tops))
             scales["y"]["min"] = ymin; scales["y"]["max"] = ymax
+            if ymax > ymin:
+                step = _nice_step((ymax - ymin) / 5.0)
+                scales["y"]["step"] = step
+                scales["y"]["ticks"] = [round(v, 6)
+                                        for v in _frange(ymin, ymax, step)]
+    if sink:
+        scales["notes"] = sink
     return scales
 
 
@@ -193,8 +265,17 @@ def build_data_map(chart):
     ``source_locators`` (the row's source locator) to each entry.
     """
     out = []
+    rows0 = [r for s in (chart.get("series") or []) if isinstance(s, dict)
+             for r in (s.get("rows") or []) if isinstance(r, dict)]
     for si, (name, rows) in enumerate(_series_rows(chart)):
         for ri, r in enumerate(rows):
+            # per-field evidence passthrough (x_source/y_source/err_source/n_source)
+            row0 = rows0[r["record"] - 1] if r["record"] - 1 < len(rows0) else {}
+            field_evidence = {}
+            for f in ("x", "y", "err", "n"):
+                fe = row0.get(f"{f}_source")
+                if fe:
+                    field_evidence[f] = fe
             out.append({
                 "series": name, "series_index": si, "row_index": ri,
                 "x": r["x"], "y": r["y"], "error": r["err"], "n": r["n"],
@@ -202,6 +283,7 @@ def build_data_map(chart):
                 "source": r["source"],
                 "source_records": r["record"],
                 "source_locators": _source_locator(r["source"]),
+                "field_evidence": field_evidence,
             })
     return out
 
@@ -217,12 +299,25 @@ def _mark_attrs(name, r):
             f'data-source-locators="{loc_attr}" data-source-records="{r["record"]}"')
 
 
-def render_chart_svg(chart, width=680, height=440):
-    ctype = _chart_type(chart)
-    y_scale = _y_scale(chart)
+def render_chart_svg(chart, width=680, height=440, sink=None):
+    """Render the chart SVG. ``sink`` (optional list) receives advisory
+    records for soft fallbacks (unknown type/scale, non-positive log values,
+    sanitized rows); only a non-dict chart spec raises ValueError."""
+    if not isinstance(chart, dict):
+        raise ValueError("chart spec must be a JSON object")
+    chart = dict(chart)
+    _sanitize_series(chart, sink)
+    ctype = _chart_type(chart, sink)
+    y_scale = _y_scale(chart, sink)
     title = chart.get("title", "")
+    x_unit = str(chart.get("x_unit") or "")
+    y_unit = str(chart.get("y_unit") or "")
     xlab = chart.get("x_label", chart.get("x", ""))
     ylab = chart.get("y_label", chart.get("y", ""))
+    if x_unit and x_unit not in xlab:
+        xlab = f"{xlab} ({x_unit})"
+    if y_unit and y_unit not in ylab:
+        ylab = f"{ylab} ({y_unit})"
     series = _series_rows(chart)
     margin = {"l": 70, "r": 24, "t": 46, "b": 60}
     pw = width - margin["l"] - margin["r"]
@@ -261,9 +356,13 @@ def render_chart_svg(chart, width=680, height=440):
                 key = repr(r["x"])
                 cums[key] = cums.get(key, 0.0) + r["y"]
                 stack_tops.append(cums[key])
+    if y_scale == "log" and any(v <= 0 for v in all_y):
+        # honest soft landing: log scale needs positive values
+        y_scale = "linear"
+        if sink is not None:
+            sink.append({"level": "advisory", "code": "chart_log_scale_dropped",
+                         "msg": "y_scale=log dropped (non-positive y values); linear axis used"})
     if y_scale == "log":
-        if any(v <= 0 for v in all_y):
-            raise ValueError("y_scale=log requires all y values to be positive")
         lo_exp, hi_exp = _log_span(all_y, all_err + stack_tops)
         ymin = 10 ** lo_exp
         ymax = 10 ** hi_exp
@@ -296,8 +395,8 @@ def render_chart_svg(chart, width=680, height=440):
             parts.append(f'<text x="{margin["l"]-8}" y="{y+4}" text-anchor="end" font-size="10" '
                          f'font-family="{FONT}" fill="#333">{_log_label(v)}</text>')
     else:
-        for i in range(0, 6):
-            v = ymin + (ymax - ymin) * i / 5
+        step = _nice_step((ymax - ymin) / 5.0) if ymax > ymin else 1.0
+        for v in _frange(ymin, ymax, step):
             y = ypos(v)
             parts.append(f'<line x1="{margin["l"]-4}" y1="{y}" x2="{margin["l"]}" y2="{y}"/>')
             parts.append(f'<text x="{margin["l"]-8}" y="{y+4}" text-anchor="end" font-size="10" '

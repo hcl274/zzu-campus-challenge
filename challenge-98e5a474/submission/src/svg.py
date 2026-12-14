@@ -123,14 +123,31 @@ def generate_svg(entities, relations, positions, canvas, style=None, legend=True
     bg = style.get("background", "#ffffff")
     ewidth = _num(style.get("edge_width", 1.4), 1.4)
     estroke = style.get("edge_stroke", "#33475b")
+    # optional figure title (style["title"]): centered at the top; every
+    # layer group is wrapped in translate(0, title_h) and the canvas grows
+    # by title_h. Without a title the output is byte-identical to before.
+    title = style.get("title") or ""
+    title = str(title)
+    title_h = int(round(_num(style.get("title_h", 26), 26)))
+    title_font = _num(style.get("title_font", 15), 15)
+    height = canvas["height"] + title_h if title else canvas["height"]
     parts = []
     parts.append('<?xml version="1.0" encoding="UTF-8"?>')
     parts.append(
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{canvas["width"]}" '
-        f'height="{canvas["height"]}" viewBox="0 0 {canvas["width"]} {canvas["height"]}">'
+        f'height="{height}" viewBox="0 0 {canvas["width"]} {height}">'
     )
     parts.append(_marker_defs())
-    parts.append(f'<rect x="0" y="0" width="{canvas["width"]}" height="{canvas["height"]}" fill="{bg}"/>')
+    parts.append(f'<rect x="0" y="0" width="{canvas["width"]}" height="{height}" fill="{bg}"/>')
+    if title:
+        parts.append('<g id="layer-title">')
+        parts.append(
+            f'<text x="{canvas["width"]/2:.1f}" y="{title_h/2 + title_font*0.35:.1f}" '
+            f'text-anchor="middle" font-family="{_esc(font)}" '
+            f'font-size="{title_font:.1f}" font-weight="bold" fill="#111111">{_esc(title)}</text>'
+        )
+        parts.append('</g>')
+        parts.append(f'<g id="layer-content" transform="translate(0 {title_h})">')
     # containment containers (drawn behind everything)
     if compartments:
         parts.append('<g id="layer-containers">')
@@ -150,12 +167,18 @@ def generate_svg(entities, relations, positions, canvas, style=None, legend=True
             )
         parts.append('</g>')
     parts.append('<g id="layer-edges">')
+    alt_dash = False  # any relation drew a strength-based dash
     for r in relations:
         src = positions.get(r["source"]); dst = positions.get(r["target"])
         if not src or not dst:
             continue
         d, marker = _edge_path(src, dst, r["arrow"], feedback=r.get("feedback"))
-        dash = ' stroke-dasharray="6 4"' if (r.get("line") == "dashed" or r.get("feedback")) else (' stroke-dasharray="2 3"' if r.get("line") == "dotted" else "")
+        sdash = _STRENGTH_DASH.get(r.get("strength", "established"))
+        if sdash:
+            dash = f' stroke-dasharray="{sdash}"'
+            alt_dash = True
+        else:
+            dash = ' stroke-dasharray="6 4"' if (r.get("line") == "dashed" or r.get("feedback")) else (' stroke-dasharray="2 3"' if r.get("line") == "dotted" else "")
         parts.append(
             f'<g id="edge-{_esc(r["id"])}" data-relation-id="{_esc(r["id"])}" '
             f'data-type="{_esc(r["type"])}" data-feedback="{str(bool(r.get("feedback"))).lower()}" '
@@ -179,7 +202,7 @@ def generate_svg(entities, relations, positions, canvas, style=None, legend=True
         # if label longer than box, wrap not supported in v1: shrink font
         tw, _ = estimate_text_size(label, fs)
         fs_used = fs if tw <= w - 8 else max(8, int(fs * (w - 8) / tw))
-        parts.append(
+        node_parts = [(
             f'<g id="node-{_esc(e["id"])}" data-entity-id="{_esc(e["id"])}" '
             f'data-category="{_esc(e.get("category", "concept"))}" '
             f'data-label="{_esc(label)}" '
@@ -188,8 +211,45 @@ def generate_svg(entities, relations, positions, canvas, style=None, legend=True
             f'<rect x="0" y="0" width="{w:.1f}" height="{h:.1f}" rx="6" fill="{fill}" stroke="{stroke}" stroke-width="1.3"/>'
             f'<text x="{w/2:.1f}" y="{h/2 + fs_used*0.35:.1f}" text-anchor="middle" '
             f'font-family="{_esc(font)}" font-size="{fs_used:.1f}" fill="#111111">{_esc(label)}</text>'
-            f'</g>'
-        )
+        )]
+        # optional panel badge in the node's top-left corner (inside the node
+        # span so it moves with the node)
+        panel = e.get("panel")
+        if panel is not None and str(panel) != "":
+            p = str(panel)
+            bx, by = -4.0, -12.0
+            if x < 4 or y < 12:
+                bx, by = 2.0, 2.0  # too close to the canvas edge: inside
+            node_parts.append(
+                f'<rect x="{bx:.1f}" y="{by:.1f}" width="12" height="12" rx="3" '
+                f'fill="#33475b" stroke="none"/>'
+                f'<text x="{bx+6:.1f}" y="{by+9:.1f}" text-anchor="middle" '
+                f'font-family="{_esc(font)}" font-size="10" fill="#ffffff">{_esc(p)}</text>'
+            )
+        # optional attrs value/unit annotations under the node box (inside
+        # the node span), one line per attr, +11px per extra line
+        attrs = e.get("attrs")
+        if isinstance(attrs, dict):
+            attrs = [attrs]
+        if attrs:
+            ay = h + 13
+            for a in attrs:
+                if not isinstance(a, dict):
+                    continue
+                val, unit = a.get("value"), a.get("unit")
+                if val is None and unit is None:
+                    continue
+                shown = " ".join(str(x) for x in (val, unit)
+                                 if x is not None and str(x) != "")
+                dv = f' data-value="{_esc(val)}"' if val is not None else ""
+                du = f' data-unit="{_esc(unit)}"' if unit is not None else ""
+                node_parts.append(
+                    f'<text x="0" y="{ay:.1f}" font-family="{_esc(font)}" '
+                    f'font-size="9" fill="#666666"{dv}{du}>{_esc(shown)}</text>'
+                )
+                ay += 11
+        node_parts.append('</g>')
+        parts.append("".join(node_parts))
     parts.append('</g>')
     if legend:
         parts.append('<g id="layer-legend">')
@@ -200,7 +260,7 @@ def generate_svg(entities, relations, positions, canvas, style=None, legend=True
             if c not in seen:
                 seen.add(c); cats.append(c)
         lx = 10
-        ly = canvas["height"] - 12
+        ly = height - 12
         parts.append(f'<g id="legend" data-role="legend" transform="translate({lx} {ly - 16})">')
         parts.append(f'<text x="0" y="0" font-family="{_esc(font)}" font-size="10" fill="#555">Legend:</text>')
         lx = 46
@@ -209,7 +269,21 @@ def generate_svg(entities, relations, positions, canvas, style=None, legend=True
             parts.append(f'<rect x="{lx}" y="-9" width="12" height="12" fill="{fill}" stroke="{stroke}" stroke-width="1"/>')
             parts.append(f'<text x="{lx+16}" y="1" font-family="{_esc(font)}" font-size="10" fill="#333">{_esc(c)}</text>')
             lx += 16 + max(30, len(c) * 6)
+        if alt_dash:
+            # relation-strength line-style samples (real <path> + text)
+            parts.append(f'<text x="0" y="14" font-family="{_esc(font)}" font-size="10" fill="#555">Line:</text>')
+            sx = 46
+            for sname, sval in (("established", None), ("proposed", "9,6"),
+                                ("uncertain", "4,4"), ("conflicting", "2,3")):
+                dash_attr = f' stroke-dasharray="{sval}"' if sval else ""
+                parts.append(f'<path d="M {sx} {10} L {sx+20} {10}" fill="none" '
+                             f'stroke="{estroke}" stroke-width="1.4"{dash_attr}/>')
+                parts.append(f'<text x="{sx+24}" y="14" font-family="{_esc(font)}" '
+                             f'font-size="10" fill="#333">{sname}</text>')
+                sx += 24 + 20 + max(30, len(sname) * 6)
         parts.append('</g></g>')
+    if title:
+        parts.append('</g>')  # close layer-content translate wrapper
     parts.append('</svg>')
     return "\n".join(parts) + "\n"
 
@@ -248,6 +322,25 @@ def _node_children(node):
 _ID_PATTERN = re.compile(
     r'<([a-zA-Z][\w:.-]*)\b[^>]*?(?<![\-\w])id\s*=\s*(?:"([^"]*)"|\'([^\']*)\')[^>]*?>')
 
+# comment / CDATA regions with a same-length space mask so id patterns (and
+# tag scans) can never match "phantom" markup inside them; offsets are
+# preserved, so spans computed on the masked copy slice the original text.
+_MASK_PATTERN = re.compile(r'<!--.*?-->|<!\[CDATA\[.*?\]\]>', re.DOTALL)
+
+
+def _mask_nonmarkup(text):
+    """Same-length copy with <!--...--> and <![CDATA[...]]> blanked out."""
+    if "<!--" not in text and "<![CDATA[" not in text:
+        return text
+    out = []
+    pos = 0
+    for m in _MASK_PATTERN.finditer(text):
+        out.append(text[pos:m.start()])
+        out.append(" " * (m.end() - m.start()))
+        pos = m.end()
+    out.append(text[pos:])
+    return "".join(out)
+
 _ATTR_WHITELIST = {"x", "y", "width", "height", "rx", "ry", "fill", "stroke",
                    "stroke-width", "font-size", "font-family", "opacity",
                    "text-anchor", "transform"}
@@ -257,11 +350,34 @@ _MARKER_MAP = {"activates": "url(#arrowhead)", "causes": "url(#arrowhead)",
                "inhibits": "url(#teehead)", "interacts": "", "parallel": "",
                "spatial": ""}
 
+# external structures flagged by the advisory guard (never blocked: the engine
+# only splices byte spans and never executes or fetches anything)
+_EXTERNAL_STRUCTURES = [
+    ("script", re.compile(r"<\s*script\b", re.IGNORECASE)),
+    ("foreignObject", re.compile(r"<\s*foreignObject\b", re.IGNORECASE)),
+    ("DOCTYPE", re.compile(r"<!\s*DOCTYPE\b", re.IGNORECASE)),
+    ("ENTITY", re.compile(r"<!\s*ENTITY\b", re.IGNORECASE)),
+    ("href=http", re.compile(r'href\s*=\s*["\']\s*https?://', re.IGNORECASE)),
+    ("xlink:href=http", re.compile(r'xlink:href\s*=\s*["\']\s*https?://', re.IGNORECASE)),
+    ("url(http)", re.compile(r"url\s*\(\s*['\"]?\s*https?://", re.IGNORECASE)),
+    ("@import", re.compile(r"@import\b", re.IGNORECASE)),
+]
+
+# relation strength -> stroke-dasharray (established = solid, no dash)
+_STRENGTH_DASH = {"proposed": "9,6", "inferred": "4,4", "uncertain": "4,4",
+                  "putative": "4,4", "conflicting": "2,3"}
+
+
+def _scan_external_structures(svg_text):
+    """Names of dangerous/external structures present in svg_text."""
+    return [name for name, pat in _EXTERNAL_STRUCTURES if pat.search(svg_text)]
+
 
 def _element_spans(svg_text):
     """Map every element id -> (start, end) byte span of the whole element."""
     spans = {}
-    for m in _ID_PATTERN.finditer(svg_text):
+    text = _mask_nonmarkup(svg_text)  # phantom ids in comments/CDATA excluded
+    for m in _ID_PATTERN.finditer(text):
         eid = m.group(2) if m.group(2) is not None else m.group(3)
         if eid in spans:
             continue
@@ -273,18 +389,18 @@ def _element_spans(svg_text):
         close_pat = re.compile(r"</" + re.escape(tag) + r"(?=[\s/>])")
         depth, pos = 1, m.end()
         while depth:
-            cm = close_pat.search(svg_text, pos)
+            cm = close_pat.search(text, pos)
             if cm is None:                       # unbalanced: take to EOF (honest, not a crash)
-                spans[eid] = (m.start(), len(svg_text))
+                spans[eid] = (m.start(), len(text))
                 break
-            om = open_pat.search(svg_text, pos)
+            om = open_pat.search(text, pos)
             while om is not None and om.start() < cm.start():
-                if svg_text[om.end()] == "/":    # self-closing <tag/>
+                if text[om.end()] == "/":    # self-closing <tag/>
                     pos = om.end() + 1
                 else:
                     depth += 1
                     pos = om.end() + 1
-                om = open_pat.search(svg_text, pos)
+                om = open_pat.search(text, pos)
             depth -= 1
             if depth == 0:
                 spans[eid] = (m.start(), cm.end() + 1)
@@ -314,6 +430,7 @@ def _patch_attr(open_tag, attr, value):
 def _tag_spans(text, tag):
     """All element byte spans for <tag> (depth-aware; handles nesting)."""
     spans = []
+    text = _mask_nonmarkup(text)  # ignore tags inside comments/CDATA
     open_pat = re.compile(r"<" + re.escape(tag) + r"(?=[\s/>])")
     close_pat = re.compile(r"</" + re.escape(tag) + r"(?=[\s/>])")
     pos = 0
@@ -379,11 +496,18 @@ def _snip(s, n=120):
     return s[:n] + ("…" if len(s) > n else "")
 
 
+def _norm_cmp(s):
+    """Whitespace/full-width tolerant comparison key for 'expected'."""
+    s = "" if s is None else str(s)
+    s = s.replace("\u3000", " ")  # ideographic space -> ascii space
+    return re.sub(r"\s+", " ", s).strip()
+
+
 def _expect_fail(rec, op, current):
     """op-level 'expected' precondition: current value must match."""
     if "expected" not in op:
         return False
-    if str(op["expected"]) != str(current):
+    if _norm_cmp(op["expected"]) != _norm_cmp(current):
         rec["status"] = "stale_op"
         rec["msg"] = f"expected {op['expected']!r} but current value is {current!r}"
         return True
@@ -399,15 +523,39 @@ def apply_edits(svg_text, ops, expected_sha256=None):
     """
     if expected_sha256 is not None and _sha(svg_text) != expected_sha256:
         return svg_text, [{"op": "__precondition__", "id": None,
-                           "status": "stale_source",
+                           "status": "stale_source", "reason": None,
+                           "evidence": None,
                            "msg": "expected_sha256 mismatch: source SVG changed"}]
     spans = None
     text = svg_text
     changelog = []
+    # advisory guard: external structures are recorded but never block the
+    # edit (this engine only splices byte spans and executes nothing).
+    ext = _scan_external_structures(svg_text)
+    if ext:
+        changelog.append({
+            "op": "guard", "id": None, "status": "advisory",
+            "code": "edit_external_structure", "reason": None, "evidence": None,
+            "msg": "external/dangerous structures detected: "
+                   + ", ".join(ext)
+                   + "; engine splices byte spans only and does not "
+                     "execute or fetch content"})
+    # drop non-dict entries instead of crashing on op.get (recorded honestly)
+    clean_ops = []
+    for op in ops:
+        if not isinstance(op, dict):
+            changelog.append({"op": "guard", "status": "bad_value",
+                              "reason": None, "evidence": None,
+                              "msg": "non-dict op entry"})
+            continue
+        clean_ops.append(op)
+    ops = clean_ops
     for op in ops:
         kind = op.get("op")
         elid = str(op.get("id", ""))
-        rec = {"op": kind, "id": elid, "before": None, "after": None, "status": "ok"}
+        rec = {"op": kind, "id": elid, "before": None, "after": None,
+               "status": "ok",
+               "reason": op.get("reason"), "evidence": op.get("evidence")}
         if kind in ("group", "add_node"):
             # structural ops are applied byte-level at the end (below)
             continue
@@ -432,7 +580,8 @@ def apply_edits(svg_text, ops, expected_sha256=None):
                 pass
         if target not in spans and op.get("from") and op.get("to"):
             frm, to = str(op["from"]), str(op["to"])
-            for m in re.finditer(r"<g\b[^>]*>", text):
+            masked_text = _mask_nonmarkup(text)
+            for m in re.finditer(r"<g\b[^>]*>", masked_text):
                 if (re.search(r'\bdata-from="' + re.escape(frm) + r'"', m.group(0))
                         and re.search(r'\bdata-to="' + re.escape(to) + r'"', m.group(0))):
                     gspans = _tag_spans(text, "g")
@@ -447,7 +596,8 @@ def apply_edits(svg_text, ops, expected_sha256=None):
         if target.startswith("@"):
             count = 1
         else:
-            count = sum(1 for m in _ID_PATTERN.finditer(text)
+            # count on the masked copy: ids inside comments/CDATA are phantom
+            count = sum(1 for m in _ID_PATTERN.finditer(_mask_nonmarkup(text))
                         if (m.group(2) or m.group(3)) == target)
         if count != 1:
             rec["status"] = "ambiguous"; changelog.append(rec); continue
@@ -476,16 +626,65 @@ def apply_edits(svg_text, ops, expected_sha256=None):
                     new_span = re.sub(r'data-label="[^"]*"',
                                       'data-label="' + _esc(new_label) + '"',
                                       new_span, count=1)
+                visible_changed = False
                 if tm:
+                    # plain single text node: replace its content
                     new_span = re.sub(r"(<text[^>]*>)[^<]*(</text>)",
                                       r"\g<1>" + _esc(new_label) + r"\g<2>",
                                       new_span, count=1)
+                    visible_changed = True
+                else:
+                    # content embeds child tags (<tspan>) or CDATA: locate a
+                    # writable text node inside the first <text> element
+                    # (DOTALL so multi-line CDATA content still matches)
+                    container = re.search(r"<text[^>]*>(.*?)</text>",
+                                          new_span, re.DOTALL)
+                    inner = container.group(1) if container else new_span
+                    tsm = re.search(r"<tspan\b([^>]*)>([^<]*)</tspan>", inner)
+                    if tsm:
+                        # replace the first tspan's text, keep its attributes
+                        new_span = new_span.replace(
+                            tsm.group(0),
+                            f"<tspan{tsm.group(1)}>{_esc(new_label)}</tspan>", 1)
+                        visible_changed = True
+                        rec["before"]["text"] = tsm.group(2)
+                    else:
+                        cdm = re.search(r"<!\[CDATA\[(.*?)\]\]>",
+                                        inner, re.DOTALL)
+                        if cdm:
+                            if "]]>" in new_label:
+                                # cannot appear verbatim inside CDATA: write
+                                # the same visible text as escaped plain text
+                                repl = _esc(new_label)
+                            else:
+                                repl = f"<![CDATA[{new_label}]]>"
+                            new_span = new_span.replace(cdm.group(0), repl, 1)
+                            visible_changed = True
+                            rec["before"]["text"] = cdm.group(1)
+                if not visible_changed:
+                    # no writable visible text node found: honest noop, never
+                    # fake success on the data-label attribute alone
+                    rec["status"] = "noop"
+                    rec["msg"] = ("no writable visible text node found "
+                                  "(tspan/CDATA structure unsupported); "
+                                  "visible text unchanged")
+                    changelog.append(rec); continue
                 rec["after"] = {"label": new_label, "text": new_label}
             elif kind == "move":
-                tm = re.search(r"translate\(([-\d.]+)\s+([-\d.]+)\)", open_tag)
-                cx, cy = (float(tm.group(1)), float(tm.group(2))) if tm else (0.0, 0.0)
+                # translate(x y) or translate(x,y): both are common in the wild
+                tm = re.search(r"translate\(([-\d.]+)[\s,]+([-\d.]+)\)", open_tag)
                 if _expect_fail(rec, op, tm.group(0) if tm else None):
                     changelog.append(rec); continue
+                if tm is None and "x" not in op and "y" not in op \
+                        and re.search(r"\btransform\s*=", open_tag):
+                    # an unrecognized transform form (matrix/rotate/scale) is
+                    # present: a relative dx/dy cannot compose safely
+                    rec["status"] = "noop"
+                    rec["msg"] = ("target element carries an unsupported "
+                                  "transform form; the dx/dy move was refused "
+                                  "(nothing changed)")
+                    changelog.append(rec); continue
+                cx, cy = (float(tm.group(1)), float(tm.group(2))) if tm else (0.0, 0.0)
                 if "x" in op or "y" in op:
                     nx = float(op.get("x", cx)); ny = float(op.get("y", cy))
                 else:
@@ -495,6 +694,7 @@ def apply_edits(svg_text, ops, expected_sha256=None):
                 if tm:
                     new_span = span_before.replace(tm.group(0), new_trans, 1)
                 else:
+                    # absolute x/y on an element without transform: safe to add
                     new_span = span_before.replace(
                         open_tag, _patch_attr(open_tag, "transform", new_trans), 1)
                 rec["after"] = {"transform": new_trans}
@@ -659,12 +859,16 @@ def apply_edits(svg_text, ops, expected_sha256=None):
                             "op": op.get("op"), "id": op.get("id"),
                             "before": None, "after": None,
                             "status": "structural_fallback",
+                            "reason": op.get("reason"),
+                            "evidence": op.get("evidence"),
                             "msg": "byte-level span cut failed; "
                                    "document re-serialized"})
             except Exception:
                 for op in structural:
                     changelog.append({"op": op.get("op"), "id": op.get("id"),
                                       "status": "structural_failed",
+                                      "reason": op.get("reason"),
+                                      "evidence": op.get("evidence"),
                                       "msg": str(exc)[:120]})
     return text, changelog
 
@@ -716,7 +920,8 @@ def _apply_structural_bytelevel(text, ops):
     for op in ops:
         kind = op.get("op")
         rec = {"op": kind, "id": op.get("id"), "before": None, "after": None,
-               "status": "ok"}
+               "status": "ok",
+               "reason": op.get("reason"), "evidence": op.get("evidence")}
         if kind == "add_node" and op.get("id"):
             nid = str(op["id"])
             if any(c in spans for c in (f"node-{nid}", nid)):
@@ -752,9 +957,23 @@ def _apply_structural_bytelevel(text, ops):
         elif kind == "group" and op.get("ids"):
             gid = str(op.get("group_id", "g1"))
             layer = spans.get("layer-nodes")
+            # deduplicate the requested ids (order-preserving): a duplicated
+            # id would make the same span get cut twice, silently deleting
+            # unrelated nodes
+            deduped_ids = []
+            seen_ids = set()
+            dupes = []
+            for raw in op["ids"]:
+                key = str(raw)
+                if key in seen_ids:
+                    dupes.append(key)
+                    continue
+                seen_ids.add(key)
+                deduped_ids.append(key)
             members = []
             missing = []
-            for eid in op["ids"]:
+            resolved = set()
+            for eid in deduped_ids:
                 target = None
                 for cand in (str(eid), f"node-{eid}", f"edge-{eid}"):
                     if cand in spans:
@@ -763,19 +982,22 @@ def _apply_structural_bytelevel(text, ops):
                 if target is None:
                     missing.append(str(eid))
                     continue
+                if target in resolved:
+                    # aliased duplicate (e.g. "a" and "node-a"): keep the
+                    # first member only, never cut the same span twice
+                    dupes.append(f"{eid}->{target}")
+                    continue
+                resolved.add(target)
                 s, e = spans[target]
                 if layer is not None and not (layer[0] < s and e < layer[1]):
                     missing.append(f"{str(eid)}(not in layer)")
                     continue
                 members.append((target, s, e))
+            if dupes:
+                rec["msg"] = "deduplicated ids: " + ", ".join(dupes)
             if missing:
                 rec["status"] = "not_found"
                 rec["msg"] = "member ids missing/outside layer: " + ", ".join(missing)
-                records.append(rec)
-                continue
-            if len(members) < len(op["ids"]):
-                rec["status"] = "not_found"
-                rec["msg"] = "some member ids not found"
                 records.append(rec)
                 continue
             first_pos = min(m[1] for m in members)

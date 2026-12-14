@@ -41,6 +41,48 @@ def _g_ids(svg_text):
     return set(_G_ID_RE.findall(svg_text))
 
 
+def _mark_xy_pairs(svg_text):
+    """(data-x, data-y) value pairs of every mark <g> element (either
+    attribute order), used to distinguish marks sharing the same y value."""
+    pairs = []
+    for m in re.finditer(
+            r'<g\b[^>]*\bdata-x="([^"]*)"[^>]*\bdata-y="([^"]*)"', svg_text):
+        pairs.append((m.group(1), m.group(2)))
+    for m in re.finditer(
+            r'<g\b[^>]*\bdata-y="([^"]*)"[^>]*\bdata-x="([^"]*)"', svg_text):
+        pairs.append((m.group(2), m.group(1)))
+    return pairs
+
+
+def _old_value_absent(svg_before, svg_after, v):
+    """True when the old mark value can no longer be found in svg_after.
+
+    Locates the mark in the *before* figure whose data-y equals the old value
+    (the same way the caller's `data-y="..."` string does; the first match is
+    the mark the caller perturbed) and requires that mark's full (data-x,
+    data-y) combination to occur strictly fewer times in the after figure. A
+    different mark that merely shares the same y value keeps its own (x, y)
+    pair and therefore no longer causes a false failure. Falls back to a
+    plain whole-text absence check when no mark matches.
+    """
+    y_val = str(v)
+    m = re.search(r'\bdata-y\s*=\s*["\']([^"\']*)', y_val)
+    if m:
+        y_val = m.group(1)
+    before_pairs = _mark_xy_pairs(svg_before)
+    match = None
+    for p in before_pairs:
+        if p[1] == y_val:
+            match = p
+            break
+    if match is None:
+        return not _text_present(svg_after, v)
+    from collections import Counter
+    bcount = Counter(before_pairs)
+    acount = Counter(_mark_xy_pairs(svg_after))
+    return acount.get(match, 0) < bcount.get(match, 0)
+
+
 def _png_check(path):
     """Pixel-level blank check -> (ok, reason, size_bytes, nonwhite_ratio).
 
@@ -174,7 +216,7 @@ def prove_datadriven(svg_before, svg_after, render_fn, work_dir,
         base["new_value_present"] = (
             expect_new_text is None or _text_present(svg_after, expect_new_text))
         base["old_value_absent"] = all(
-            not _text_present(svg_after, v) for v in olds)
+            _old_value_absent(svg_before, svg_after, v) for v in olds)
         png_b = os.path.join(work_dir, f"proof_data_{pid}_before.png")
         png_a = os.path.join(work_dir, f"proof_data_{pid}_after.png")
         rb = bool(render_fn(svg_before, png_b))
@@ -193,7 +235,8 @@ def prove_datadriven(svg_before, svg_after, render_fn, work_dir,
         if not base["old_value_absent"]:
             problems.append("old value(s) still present: "
                             + str([v for v in olds
-                                   if _text_present(svg_after, v)]))
+                                   if not _old_value_absent(svg_before,
+                                                            svg_after, v)]))
         if not (rb and ra):
             problems.append("render_fn returned False for before/after SVG")
         if not okb:

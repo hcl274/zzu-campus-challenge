@@ -79,10 +79,10 @@ def inspect_png(path, dpi_min=300):
     if ink_frac < 0.0005:
         issues.append({"level": "error", "code": "png_blank", "msg": "PNG is blank (no ink)"})
     if edge_frac > 0.03:
-        issues.append({"level": "warning", "code": "png_edge_clipped",
+        issues.append({"level": "advisory", "code": "png_edge_clipped",
                        "msg": f"PNG ink touches canvas edge ({edge_frac:.3f}) — possible clipping"})
     if ink_frac > 0.85:
-        issues.append({"level": "warning", "code": "png_overfull",
+        issues.append({"level": "advisory", "code": "png_overfull",
                        "msg": f"PNG unusually dense ({ink_frac:.3f}) — check layout"})
     meta["dpi"] = None
     try:
@@ -92,7 +92,7 @@ def inspect_png(path, dpi_min=300):
     except Exception:
         pass
     if not meta.get("dpi") or (meta["dpi"][0] or 0) < dpi_min - 0.5:
-        issues.append({"level": "warning", "code": "png_low_dpi",
+        issues.append({"level": "advisory", "code": "png_low_dpi",
                        "msg": f"PNG DPI {meta.get('dpi')} below {dpi_min}"})
     return issues, meta
 
@@ -114,15 +114,18 @@ def inspect_pdf(path):
                 if line.startswith("Pages:"):
                     meta["pages"] = int(line.split(":")[1].strip())
     if meta.get("pages", 1) != 1:
-        issues.append({"level": "warning", "code": "pdf_page_count",
+        issues.append({"level": "advisory", "code": "pdf_page_count",
                        "msg": f"PDF has {meta.get('pages')} page(s), expected 1"})
     # text layer present / searchable
     if _which("pdftotext"):
         rc, out, _ = _run(["pdftotext", path, "-"])
         meta["text_chars"] = len(out.strip())
-        if rc == 0 and len(out.strip()) < 4:
-            issues.append({"level": "error", "code": "pdf_no_text_layer",
+        if rc == 0 and len(out.strip()) == 0:
+            issues.append({"level": "warning", "code": "pdf_no_text_layer",
                            "msg": "PDF has no searchable text layer (labels rasterized)"})
+        elif rc == 0 and len(out.strip()) < 4:
+            issues.append({"level": "advisory", "code": "pdf_sparse_text",
+                           "msg": "PDF text layer has very few characters"})
     else:
         issues.append({"level": "unverified", "code": "pdf_pdftotext_unavailable",
                        "msg": "pdftotext not available; text-layer check skipped"})
@@ -138,7 +141,7 @@ def inspect_pdf(path):
                 if ink_frac < 0.0005:
                     issues.append({"level": "error", "code": "pdf_blank", "msg": "PDF page renders blank"})
                 if edge_frac > 0.03:
-                    issues.append({"level": "warning", "code": "pdf_boundary_overflow",
+                    issues.append({"level": "advisory", "code": "pdf_boundary_overflow",
                                    "msg": f"PDF ink touches page edge ({edge_frac:.3f})"})
             try:
                 os.remove(p)

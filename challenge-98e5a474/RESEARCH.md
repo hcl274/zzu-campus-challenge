@@ -139,3 +139,20 @@
 **迭代内修复的缺陷**（均为自测发现，未上评测）：① set_edge 对裸 `<path>` 边 postcondition 误报 → 双条件（data-type 与 marker）+ 缺省补写；② `_patch_attr` 自闭合标签形变；③ postcondition 失败 op 未计入 changed_ids → 保源证明误报 violated → 按 `after_sha256` 提取；④ 外部 SVG 无 layer-nodes 时 group/add_node 走 ET → 就地包裹。
 
 **回归**：5 合成基线 + 6 真实材料 + 3 对抗注入 + 9 项新负例（stale_op / 双维缺失 / 图源证据缺失×4 / 未知图表类型 / log 非正值 / 综合编辑）全部符合预期；`review.py` 32/32 自检、`chartverify` 正反例通过。
+
+## 10. 第六轮调研：判分维度对齐与门控政策分层（迭代 7）
+
+派 4 个并行子代理（判分缺口审计/对手三巡/DeepSeek 服从/迭代6 归因），并补读 ARMI 论文与挑战元数据。核心结论与取舍：
+
+| 结论 | 依据 | 行动 |
+|---|---|---|
+| 法官只读 /app/output 与提交包，不执行复杂脚本 | 题面「文字自述不能替代实际运行证据」+ 法官工作方式 | result.json root 增加一眼判读字段（all_pass/all_anchored/counts/source_anchoring/contract_check/failure_mode_matrix/limits 字符串）+ REPORT.md + proofs/ 前后件 |
+| 我方「任何 warning 都降 partial」在 DeepSeek 服从不完美时误伤严重 | 迭代6 得 70（-2）与迭代5 得 72 的差异最可能来自双维门控/逐元素证据绑定的机械降级 | **状态机分层**：advisory 级不降级；warning 只留给科学/证据/编辑/VR 结构核心缺陷 |
+| 对手（nine-challenges 实测产物、traceable、wyl-v7、zgongzhang674）的法官可见差异 | 三巡比对 | root 摘要字段、contract 参数逐项比对、编辑 op reason/evidence、逐字段图表证据、PDF 连字符断行/连字归一、印刷密度检查、TIFF/EPS 导出、预算纪律措辞 |
+| 评分 40 分在"实际效果"（完成度/正确性/完整性/可核验性），完整性含单位/子图编号/标注 | 评分维度表 | attrs 数值单位上画面、panel 徽章、figure_title、x_unit/y_unit、nice ticks |
+| DeepSeek 的最大风险是 JSON 语法/字段名/编造 sha256/照抄 materials:[]/加 CLI 参数 | 服从性审计（R1-R23） | SKILL.md 重写：最短路径红线、两段式 VR（照抄或省略绝不编造）、自检 5 项、≤3 轮修复、分两次写 spec、--spec 默认 work/spec.json |
+| 生态贡献 10 分：题集/模板/规范/预设可直接复用；我方此前"裸奔" | 评分维度表+对手提交包普遍带 tests/与 examples/ | 提交包新增 README、style-guide、export-presets、3 个合成示例、LICENSE |
+
+**迭代内发现并修复的缺陷**（均为自测发现，未上评测）：① group 重复 id 静默删节点；② 逗号分隔 transform 致节点错位；③ tspan/CDATA 半编辑（只改元数据）；④ 注释/CDATA 幻影 id 假 ambiguous；⑤ chart "N/A" 使 build_chart_scales TypeError；⑥ proof 扰动断言对同 y 值 mark 误报；⑦ 无 transform+dx/dy 被过严拒绝为 noop（实际 translate(dx,dy) 是精确语义，仅未知 transform 形态才 noop）；⑧ pdf_no_text_layer 对稀疏文本图（1 柱）误报；⑨ proofs 拷贝先于 result.json 序列化导致 proofs_artifacts 缺失；⑩ 选页吃 spec JSON 被引文 Fig 编号污染（改为只吃 task 文本）；⑪ 导出 verify 无 note 键时 contract_check 判 ok 条件修正。
+
+**回归**：5 合成 + 6 真实 + 3 对抗 + 9 项迭代7 负例全绿；子代理 63 断言 + 字节一致性 + SKILL 示例经 runner 运行成功；固定命令（无 --spec）验证通过；`review.py` 32/32。

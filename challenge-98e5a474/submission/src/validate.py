@@ -112,4 +112,5 @@ def summarize(issues):
     return {"total": len(issues),
             "errors": sum(1 for i in issues if i["level"] == "error"),
             "warnings": sum(1 for i in issues if i["level"] == "warning"),
+            "advisory": sum(1 for i in issues if i["level"] == "advisory"),
             "info": sum(1 for i in issues if i["level"] == "info")}

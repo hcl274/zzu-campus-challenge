@@ -1,0 +1,77 @@
+{
+  "synthetic_example": true,
+  "usage_note": "Synthetic minimal example only - NOT an official case answer. All names, values, paths and quotes are fictional. Phase 1: run once with visual_review as []. Phase 2: copy source/page/sha256 verbatim from /app/output/materials.json rendered_pages (or from result.json.rendered_source_pages) and re-run. Never fabricate page/sha256; omit the field if it cannot be copied verbatim.",
+  "layout_type": "flow",
+  "figure_title": "Synthetic: Ligand L - Kinase X - TF Y cascade (illustrative only)",
+  "materials": [
+    {"type": "pdf", "path": "synthetic-figure03.pdf"},
+    {"type": "text", "path": "synthetic-figure03.txt"}
+  ],
+  "entities": [
+    {
+      "id": "ligand_l",
+      "label": "Ligand L",
+      "category": "metabolite",
+      "panel": "a",
+      "attrs": {"EC50": {"value": 1.2, "unit": "nM",
+                         "source": {"locator": "synthetic-figure03.txt L3", "quote": "EC50 = 1.2 nM"}}},
+      "sources": [
+        {"locator": "synthetic-figure03.pdf p2", "quote": "Ligand L binds Kinase X"}
+      ]
+    },
+    {
+      "id": "kinase_x",
+      "label": "Kinase X",
+      "category": "protein",
+      "panel": "a",
+      "sources": [
+        {"locator": "synthetic-figure03.pdf p2", "quote": "Kinase X phosphorylates TF Y"}
+      ]
+    },
+    {
+      "id": "tf_y",
+      "label": "TF Y",
+      "category": "protein",
+      "panel": "b",
+      "compartment": "nucleus",
+      "sources": [
+        {"locator": "synthetic-figure03.pdf p3", "quote": "TF Y accumulates in the nucleus"}
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "id": "r1",
+      "source": "ligand_l",
+      "target": "kinase_x",
+      "type": "activates",
+      "strength": "established",
+      "sources": [
+        {"locator": "synthetic-figure03.pdf p2", "quote": "Ligand L activates Kinase X"}
+      ]
+    },
+    {
+      "id": "r2",
+      "source": "kinase_x",
+      "target": "tf_y",
+      "type": "inhibits",
+      "strength": "proposed",
+      "uncertainty": "sign taken from figure T-bar; text wording is indirect",
+      "sources": [
+        {"locator": "synthetic-figure03.pdf p3", "quote": "Kinase X inhibits TF Y"}
+      ]
+    }
+  ],
+  "compartments": [
+    {
+      "id": "nucleus",
+      "label": "Nucleus",
+      "members": ["tf_y"],
+      "sources": [
+        {"locator": "synthetic-figure03.pdf p3", "quote": "TF Y accumulates in the nucleus"}
+      ]
+    }
+  ],
+  "style": {"preset": "nature_single"},
+  "visual_review": []
+}

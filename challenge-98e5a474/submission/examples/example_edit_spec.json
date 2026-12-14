@@ -1,0 +1,57 @@
+{
+  "synthetic_example": true,
+  "usage_note": "Synthetic minimal example only - NOT an official case answer. The source SVG file is intentionally NOT provided here: at runtime use the real material SVG named by /input/case.json (set source_svg to its path, or list it in materials). All ids, labels, values and quotes are fictional.",
+  "kind": "edit",
+  "source_svg": "synthetic-material/source.svg",
+  "materials": [
+    {"type": "text", "path": "synthetic-material/source.svg"},
+    {"type": "text", "path": "synthetic-material/material.txt"}
+  ],
+  "edits": [
+    {
+      "op": "set_label",
+      "id": "node-a",
+      "label": "Kinase X",
+      "expected": "Kinase?",
+      "reason": "align label with the material naming",
+      "source": {
+        "locator": "synthetic-material/material.txt L2",
+        "quote": "the kinase is named Kinase X"
+      }
+    },
+    {
+      "op": "recolor",
+      "id": "node-b",
+      "fill": "#d9f7d9",
+      "reason": "mark activated node with the green convention"
+    },
+    {
+      "op": "move",
+      "id": "node-b",
+      "dx": -20,
+      "dy": 10,
+      "reason": "separate overlapping labels after the recolor"
+    },
+    {
+      "op": "set_edge",
+      "from": "node-b",
+      "to": "node-c",
+      "type": "inhibits",
+      "reason": "material states inhibition; T-bar must sit at node-c"
+    },
+    {
+      "op": "replace_text",
+      "tag": "text",
+      "index": 3,
+      "find": "eIF2a",
+      "replace": "eIF2a-P",
+      "expected_counts": [1, 2],
+      "reason": "update the phosphorylated form label"
+    },
+    {
+      "op": "remove",
+      "id": "node-d",
+      "reason": "material does not support this node"
+    }
+  ]
+}

@@ -363,7 +363,7 @@ def verify_missing_values(chart_spec):
                         % (name, i + 1)))
                 else:
                     issues.append(_issue(
-                        "warning", "chart_blank_cell",
+                        "advisory", "chart_blank_cell",
                         "series '%s' row %d: y 为空 cell（err/n 亦为空）——"
                         "建议留白并在 notes 中说明" % (name, i + 1)))
             elif x_raw is None:

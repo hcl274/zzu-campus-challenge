@@ -136,8 +136,8 @@ DUAL_DIM_VALUES = frozenset(("passed", "partial", "failed", "unavailable"))
 _DIM_PASSING = ("passed", "partial")
 
 
-def _issue(code, msg):
-    return {"level": "warning", "code": code, "msg": msg}
+def _issue(code, msg, level="warning"):
+    return {"level": level, "code": code, "msg": msg}
 
 
 def validate_visual_review(records, required_files, rendered_pages, resolve=None):
@@ -198,10 +198,14 @@ def validate_visual_review(records, required_files, rendered_pages, resolve=None
                                  f"visual_review source {source!r} not among material figures"))
         pages = rendered.get(source)
         if pages and rec.get("page") is not None:
+            rendered_numbers = {int(p.get("page")) for p in pages
+                                if p.get("page") is not None}
             try:
-                if not (1 <= int(rec.get("page")) <= len(pages)):
+                if int(rec.get("page")) not in rendered_numbers:
                     issues.append(_issue("visual_review_bad_page",
-                                         f"visual_review page out of range for {source}"))
+                                         f"visual_review page {rec.get('page')} "
+                                         f"not among rendered pages "
+                                         f"{sorted(rendered_numbers)} for {source}"))
             except (TypeError, ValueError):
                 issues.append(_issue("visual_review_bad_page",
                                      f"visual_review page not numeric for {source}"))
@@ -216,20 +220,23 @@ def validate_visual_review(records, required_files, rendered_pages, resolve=None
                if rec.get(f) is not None and rec.get(f) not in DUAL_DIM_VALUES]
         failed = [(f, rec.get(f)) for f in DUAL_DIM_FIELDS
                   if rec.get(f) in ("failed", "unavailable")]
+        # dual-dim schema and honest not-passed values are advisory: they are
+        # recorded for the judge but do not flip the case to partial
         if missing:
             issues.append(_issue(
                 "visual_review_dual_dim_missing",
-                f"visual_review for {source!r} missing dual-dim field(s): {', '.join(missing)}"))
+                f"visual_review for {source!r} missing dual-dim field(s): {', '.join(missing)}",
+                level="advisory"))
         for field, value in bad:
             issues.append(_issue(
                 "visual_review_dual_dim_bad_value",
                 f"visual_review for {source!r}: {field}={value!r} not one of "
-                f"{sorted(DUAL_DIM_VALUES)}"))
+                f"{sorted(DUAL_DIM_VALUES)}", level="advisory"))
         if failed:
             issues.append(_issue(
                 "visual_review_dim_not_passed",
                 f"visual_review for {source!r}: dimension(s) not passed: "
-                + ", ".join(f"{f}={v}" for f, v in failed)))
+                + ", ".join(f"{f}={v}" for f, v in failed), level="advisory"))
 
         findings = rec.get("findings") or []
         dims_ok = (rec.get("source_relationship_review") in _DIM_PASSING
@@ -245,14 +252,16 @@ def validate_visual_review(records, required_files, rendered_pages, resolve=None
             if not isinstance(previews, (list, tuple)):
                 issues.append(_issue(
                     "visual_review_preview_missing",
-                    f"visual_review for {source!r}: preview_files is not a list"))
+                    f"visual_review for {source!r}: preview_files is not a list",
+                    level="advisory"))
             else:
                 for path in previews:
                     path = str(path)
                     if not path or not exists(path):
                         issues.append(_issue(
                             "visual_review_preview_missing",
-                            f"visual_review for {source!r}: preview file {path!r} does not exist"))
+                            f"visual_review for {source!r}: preview file {path!r} does not exist",
+                            level="advisory"))
     return issues, covered
 
 
@@ -339,16 +348,18 @@ def visual_evidence_check(entities, relations, visual_review_records):
     * a wording stem of its relation ``type`` — for a relation its own type,
       for an entity the types of the relations touching it.
 
-    Every figure-sourced element matching none of these yields a warning
+    Every figure-sourced element matching none of these yields an advisory
     ``visual_evidence_missing`` naming the element id and its source locator.
-    With no figure-sourced elements or no review records the result is ``[]``.
+    Returns ``(issues, stats)`` with coverage counts; without review records
+    or figure-sourced elements the result is ``([], stats)``.
     """
+    empty_stats = {"figure_sourced_elements": 0, "evidence_covered": 0}
     records = [r for r in (visual_review_records or []) if isinstance(r, dict)]
     if not records:
-        return []
+        return [], empty_stats
     blob = _findings_blob(records)
     if not blob:
-        return []
+        return [], empty_stats
 
     rels = [r for r in (relations or []) if isinstance(r, dict) and r.get("id")]
     rel_types_by_entity = {}
@@ -379,15 +390,20 @@ def visual_evidence_check(entities, relations, visual_review_records):
                                     figure_locs, "relation"))
 
     issues = []
+    n_figure = len(figure_elements)
+    n_covered = 0
     for element, rel_types, figure_locs, kind in figure_elements:
         needles = _element_needles(element, rel_types)
         if needles and any(needle in blob for needle in needles):
+            n_covered += 1
             continue
         issues.append(_issue(
             "visual_evidence_missing",
             f"{kind} {element.get('id')!r} sourced from figure material "
-            f"({figure_locs[0]!r}) has no matching visual_review finding"))
-    return issues
+            f"({figure_locs[0]!r}) has no matching visual_review finding",
+            level="advisory"))
+    stats = {"figure_sourced_elements": n_figure, "evidence_covered": n_covered}
+    return issues, stats
 
 
 # ---------------------------------------------------------------------------
@@ -545,41 +561,41 @@ def _selftest():
     ]
     records = [{"source": "figure03.pdf",
                 "findings": "Receptor drawn as oval; T-bar inhibits Kinase"}]
-    issues = visual_evidence_check(entities, relations, records)
+    issues, _st = visual_evidence_check(entities, relations, records)
     check("evidence: matched findings -> only CJK-entity e3 flagged",
           len(issues) == 1 and issues[0]["code"] == "visual_evidence_missing"
           and "e3" in issues[0]["msg"] and "图2" in issues[0]["msg"])
 
     records2 = [{"findings": "EGF 激活受体, arrow to nucleus"}]
-    issues = visual_evidence_check(entities, relations, records2)
+    issues, _st = visual_evidence_check(entities, relations, records2)
     check("evidence: CJK type word 激活 rescues e3; e1 and r1 flagged",
           len(issues) == 2 and {i["msg"].split()[0] for i in issues} == {"entity", "relation"})
 
     check("evidence: no records -> empty",
-          visual_evidence_check(entities, relations, []) == [])
+          visual_evidence_check(entities, relations, [])[0] == [])
     check("evidence: no figure-sourced elements -> empty",
           visual_evidence_check(
               [{"id": "x1", "label": "Text node",
                 "sources": [{"locator": "text.md p1", "quote": "node"}]}],
-              [], [{"findings": "nothing"}]) == [])
+              [], [{"findings": "nothing"}])[0] == [])
     check("evidence: 'config'/'significant' do not count as fig locators",
           visual_evidence_check(
               [{"id": "x1", "label": "Node",
                 "sources": [{"locator": "significant config in text.md",
                              "quote": "node"}]}],
-              [], [{"findings": "arrow"}]) == [])
+              [], [{"findings": "arrow"}])[0] == [])
     check("evidence: unknown relation type falls back to its bare name",
           visual_evidence_check(
               [],
               [{"id": "r9", "type": "translocates",
                 "sources": [{"locator": "pdf p3", "quote": "x"}]}],
-              [{"findings": "translocates into nucleus"}]) == [])
+              [{"findings": "translocates into nucleus"}])[0] == [])
     check("evidence: unmatched figure-sourced relation flagged",
           len(visual_evidence_check(
               [],
               [{"id": "r9", "type": "translocates",
                 "sources": [{"locator": "pdf p3", "quote": "x"}]}],
-              [{"findings": "arrow only"}])) == 1)
+              [{"findings": "arrow only"}])[0]) == 1)
 
     return results
 

@@ -1,0 +1,70 @@
+{
+  "synthetic_example": true,
+  "usage_note": "Synthetic minimal example only - NOT an official case answer. All names, values, paths and quotes are fictional. Rows carry a verbatim quote matching the material; numbers keep the material's exact format. The null-y row demonstrates honest missing-value handling (chart_blank_cell advisory, never invent a value).",
+  "kind": "chart",
+  "materials": [
+    {"type": "text", "path": "synthetic-data.csv"}
+  ],
+  "chart": {
+    "type": "bar",
+    "title": "Synthetic: SOD-x activity by group (illustrative only)",
+    "x_label": "Group",
+    "x_unit": null,
+    "y_label": "Activity",
+    "y_unit": "U/mg",
+    "y_scale": "linear",
+    "series": [
+      {
+        "name": "Synthetic SOD-x activity",
+        "rows": [
+          {
+            "x": "Control",
+            "y": 10.0,
+            "err": 0.8,
+            "n": 3,
+            "source": {
+              "locator": "synthetic-data.csv L2",
+              "quote": "Control,10.0,0.8,3"
+            }
+          },
+          {
+            "x": "Treated",
+            "y": 14.0,
+            "err": 1.1,
+            "n": 3,
+            "source": {
+              "locator": "synthetic-data.csv L3",
+              "quote": "Treated,14.0,1.1,3"
+            }
+          }
+        ]
+      },
+      {
+        "name": "Synthetic SOD-y activity",
+        "rows": [
+          {
+            "x": "Control",
+            "y": 6.5,
+            "err": 0.5,
+            "n": 3,
+            "source": {
+              "locator": "synthetic-data.csv L4",
+              "quote": "Control,6.5,0.5,3"
+            }
+          },
+          {
+            "x": "Treated",
+            "y": null,
+            "err": null,
+            "n": null,
+            "note": "treated value absent in material; cell intentionally left blank",
+            "source": {
+              "locator": "synthetic-data.csv L5",
+              "quote": "Treated,,,"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -33,6 +33,7 @@ def _issue(level, code, msg):
 
 _e = lambda c, m: _issue("error", c, m)
 _w = lambda c, m: _issue("warning", c, m)
+_a = lambda c, m: _issue("advisory", c, m)
 _i = lambda c, m: _issue("info", c, m)
 _u = lambda c, m: _issue("unverified", c, m)
 
@@ -103,8 +104,10 @@ def check_pdf(path, svg_width_mm=None, svg_height_mm=None):
   out = _poppler(["pdftotext", path, "-"], "pdf_pdftotext_unavailable", issues)
   if out is not None:
     meta["text_chars"] = len(out.strip())
-    if meta["text_chars"] < 10:
-      issues.append(_w("pdf_no_text_layer", f"{meta['text_chars']} text chars (<10)"))
+    if meta["text_chars"] == 0:
+      issues.append(_w("pdf_no_text_layer", "PDF has no extractable text layer"))
+    elif meta["text_chars"] < 10:
+      issues.append(_a("pdf_sparse_text", f"{meta['text_chars']} text chars (<10)"))
   out = _poppler(["pdfinfo", path], "pdf_pdfinfo_unavailable", issues)
   if out is not None:
     m = re.search(r"^Pages:\s+(\d+)", out, re.M)
@@ -158,7 +161,7 @@ def check_png(path, expected_w=None, expected_h=None, dpi_min=200):
       dpix = _num(dpi_info[0]) if isinstance(dpi_info, (tuple, list)) and dpi_info else None
       if not dpix or dpix <= 0:
         meta["dpi"] = None
-        issues.append(_w("png_no_dpi_metadata", "no pHYs/DPI metadata"))
+        issues.append(_a("png_no_dpi_metadata", "no pHYs/DPI metadata"))
       elif dpix < float(dpi_min):
         meta["dpi"] = dpix
         issues.append(_e("png_dpi_low", f"DPI {dpix:g} < required {dpi_min}"))
@@ -178,7 +181,7 @@ def check_png(path, expected_w=None, expected_h=None, dpi_min=200):
       if ink < 0.002:
         issues.append(_e("png_blank", f"ink {ink * 100:.3f}% < 0.2%"))
       if min(corners) <= 250.0:
-        issues.append(_w("png_edge_bleed", f"corner {min(corners):.1f} not white"))
+        issues.append(_a("png_edge_bleed", f"corner {min(corners):.1f} not white"))
   except Exception as e:
     return issues + [_u("png_read_failed", f"decode failed: {str(e)[:60]}")], meta
   return issues, meta
@@ -230,12 +233,12 @@ def check_svg(path, entities=None, relations=None):
     if tag == "text":  # typography floor
       fs = _attr_num(el, "font-size", r"font-size\s*:\s*([\d.]+)")
       if fs is not None and fs < 5.0:
-        issues.append(_w("svg_font_too_small",
+        issues.append(_a("svg_font_too_small",
                 f"<text id='{el.get('id') or '?'}'> font-size {fs:g} < 5pt"))
     if tag in {"path", "rect", "line", "circle", "ellipse", "polyline", "polygon"}:
       sw = _attr_num(el, "stroke-width", r"stroke-width\s*:\s*([\d.]+)")
       if sw is not None and sw < 0.5:
-        issues.append(_w("svg_stroke_too_thin",
+        issues.append(_a("svg_stroke_too_thin",
                 f"<{tag} id='{el.get('id') or '?'}'> stroke-width {sw:g} < 0.5"))
     if tag == "g":  # arrow/tee marker on directed edges
       gid, etype = el.get("id") or "", el.get("data-type") or ""

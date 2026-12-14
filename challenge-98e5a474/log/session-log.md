@@ -108,3 +108,11 @@
 - **资格核对**：挑战 status=open、roundEndAt=null、conditions=null；159481 已 scored、159480 撤销彻底；本迭代提交一次（160008）。
 - **结果**：attempt_id=160008，status=submitted/queued，2026-12-13T13:07:12Z；查询命令 `playground status --attempt-id 160008`（或 `playground attempt list`）。
 - **日志位置**：`log/session-log.md`（本条目）、`log/submission-trace.jsonl`（平台轨迹）、`RESEARCH.md`§9、`SKILL-DETAILS.md` 迭代 6、`/tmp/submit-final.log` 与 `/tmp/dryrun.log`（沙箱临时代理，可能随会话回收）。
+
+## 迭代 7：判分对齐与门控分层（未提交，仅推 GitHub）（2026-12-14）
+
+- **背景**：平台取最高分；上一轮提交未提升（历史：158750→65.33，159481→72，160008→70）。本轮目标 75+。
+- **调研**：4 并行子代理 + ARMI 论文/挑战元数据补读，结论写入 RESEARCH.md §10 与 SKILL-DETAILS 迭代 7。
+- **实施**：状态机 advisory 分层；法官可见 root 字段与 REPORT.md/contract_check.json/proofs/；SVG 编辑引擎 7 项修复 + 图面增强（title/panel/attrs/strength）；图表软着陆 + nice ticks + 轴单位 + 逐字段证据；SKILL.md 重写（412 行）+ README/规范文档/示例/LICENSE 新增；runner --spec 默认化与两段式 VR 配套；TIFF/EPS 条件导出。
+- **验证**：全量回归 + 迭代7 负例组全绿；固定命令验证通过；包检查后推 GitHub。
+- **未提交评测**（按本轮要求）。

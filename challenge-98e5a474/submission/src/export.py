@@ -251,3 +251,51 @@ def verify_svg(path):
     with open(path, "r", encoding="utf-8") as f:
         text = f.read(2000)
     return {"exists": True, "kind": "svg", "valid": "<svg" in text, "size": os.path.getsize(path)}
+
+
+def render_tiff(png_path, tiff_path):
+    """PNG -> RGB TIFF via Pillow (the only true-CMYK raster path is pre-press,
+    so the color mode is honestly recorded as RGB)."""
+    try:
+        from PIL import Image
+        img = Image.open(png_path).convert("RGB")
+        img.save(tiff_path, format="TIFF")
+        return os.path.exists(tiff_path), "pillow", ""
+    except Exception as e:  # noqa: BLE001
+        return False, None, f"tiff failed: {str(e)[:120]}"
+
+
+def render_eps(svg_path, eps_path):
+    """SVG -> EPS via inkscape; honest failure when inkscape is absent."""
+    if not _which("inkscape"):
+        return False, None, "inkscape not available"
+    rc, _, err = _run(["inkscape", svg_path, "--export-filename", eps_path], timeout=120)
+    if rc == 0 and os.path.exists(eps_path):
+        return True, "inkscape", ""
+    return False, None, f"eps failed: {err[:120]}"
+
+
+def verify_tiff(path):
+    if not os.path.exists(path):
+        return {"exists": False}
+    try:
+        from PIL import Image
+        with Image.open(path) as img:
+            return {"exists": True, "format": img.format, "mode": img.mode,
+                    "size": img.size,
+                    "note": "RGB TIFF; CMYK conversion is a pre-press step"}
+    except Exception as e:  # noqa: BLE001
+        return {"exists": False, "note": str(e)[:100]}
+
+
+def verify_eps(path):
+    if not os.path.exists(path):
+        return {"exists": False}
+    head = b""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(16)
+    except OSError:
+        pass
+    return {"exists": True, "format": "eps",
+            "magic_ok": head.startswith(b"%!PS-Adobe")}

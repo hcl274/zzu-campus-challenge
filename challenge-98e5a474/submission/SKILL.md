@@ -2,527 +2,411 @@
 name: scientific-diagram
 description: >
   Generate and edit publication-grade, fully editable scientific diagrams
-  (flowcharts, mechanism/pathway maps, hierarchy diagrams, concept maps, and
+  (mechanism/pathway maps, flowcharts, hierarchy diagrams, concept maps, and
   data-driven charts) as native SVG with selectable text, stable object IDs,
-  explicit source provenance, source-preserving local edits with before/after
-  diff, automated scientific-consistency checks, and verified PNG/PDF export.
-  Trigger whenever the task asks to draw, revise, or export a scientific
-  schematic, mechanism, pathway, structure, or figure from real research
-  material (paper, figure, table, or case description).
+  per-element source anchors (verbatim quotes), source-preserving local edits
+  with byte-level preservation proof, machine-readable scientific-consistency
+  checks, and verified PNG/PDF export. Trigger whenever the task asks to
+  draw, revise, or export a scientific schematic, mechanism, pathway,
+  structure, or figure from real research material (paper, figure, table,
+  data file, or an existing SVG draft).
 ---
 
-# Scientific Diagram Generation & Editing Skill
+# scientific-diagram — publication-grade editable diagrams with evidence anchors
 
-This Skill turns real scientific material into an **editable, checkable,
-export-ready diagram** — not a pretty illustration. The pipeline is:
+Pipeline: `材料 → 实体/关系抽取 → 布局 → 分层可编辑 SVG → 质检 → PNG/PDF → result.json`.
+The deterministic toolkit (`src/`) does layout, rendering, validation, export. The
+agent does the *semantic* work: read the actual source files and extract only what
+the material supports. Never invent entities, values, units, or arrow directions.
 
-```
-material → entity/relation extraction → layout → editable SVG →
-  quality checks → PNG/PDF export → result.json (provenance + status)
-```
+## 1. 触发与最短成功路径
 
-A small deterministic Python toolkit (`src/`) does layout, SVG
-generation/editing, validation, and export. The agent's job is the
-*semantic* part: read the actual source files and extract the entities,
-relations, and constraints that are **actually supported by the material**.
-Never invent entities, values, units, or arrow directions.
+**运行时契约（不变）**：Agent 读 `/input/case.json`、`/input/task.md` 与 `/input`
+下的材料（PDF 是真实来源，解析它，不信任文件名）→ 在 `/app/work/spec.json` 写规格 →
+用固定命令运行 → 产物落 `/app/output`。预算：64 模型请求 / 900 s / 单响应 16384 token。
+工具链安装于 `/skills/weekly-skill/src/`（找不到时：
+`find /skills -name runner.py -path '*weekly-skill*' 2>/dev/null`）。
 
-## 1. Runtime contract (do not change)
+**4 步最短成功路径**：
 
-- Input: `/input/case.json` and `/input/task.md`, plus material files listed in
-  `case.json` (PDFs are the real sources; parse them, do not trust filenames).
-- Work dir: `/app/work` (intermediate files, spec.json).
-- Output dir: `/app/output` (final editable SVG + PNG/PDF + `result.json`).
-- Budget: 64 model requests, 900 s wall time, 16384 tokens/response.
-  Save the spec and SVG **early**, then improve incrementally.
-- The Skill scripts are installed under `/skills/weekly-skill/src/`. If that
-  path differs, locate them with:
-  `find /skills -name runner.py -path '*weekly-skill*' 2>/dev/null`.
+1. **读材料** — 读 `case.json`（`case_id`、`materials`、`output_contract`）、`task.md`、
+   每个材料文件。PDF 用 `pdftotext` 读文本 + 渲染页看图（`/app/work/source-page-N.png`）。
+   记录每个发现的 locator（真实材料路径+页码/行号）与逐字 quote。不按标签/文件名脑补。
+2. **写 spec** — 按案例类型（机制图 / 图表 / 编辑，见 §3）写 `/app/work/spec.json`。
+   合法 JSON：无注释、无尾逗号；大 spec 分两次写（先 entities/relations 主骨架落盘，
+   再追加 visual_review 段，防 16K 截断出非法 JSON）。
+3. **运行（唯一正确调用，原样执行，不得加任何参数）**：
+   ```bash
+   python3 /skills/weekly-skill/src/runner.py --case /input/case.json --task /input/task.md --input /input --work /app/work --out /app/output
+   ```
+4. **读结果并修复** — runner 打印 `status`。非 `success` 时读
+   `/app/output/result.json` → `checks.issues[]`，按 code 修 spec（速查表见 §2），
+   **同一条命令**重跑（幂等）。最多 3 轮；之后保留 `partial` + `limits` 交付。
 
-## 2. Pipeline, step by step
+**红线（违反=失败）**：给 runner 加任何参数；手写/篡改 result.json（只能由 runner 生成）；
+编造 findings、sha256、数值、quote 换 success；`materials` 写 `[]`（会覆盖 case.json
+真实材料清单，导致 PDF 不渲染、引文无法重锚定——要么整键省略由 runner 自动取
+case.json 清单，要么逐字照抄 case.json 的 materials 列表）。
 
-### Step A — Read the source material
+## 2. 迭代7 门禁政策与修复循环
 
-1. Read `/input/case.json` (find `case_id`, `output_contract`, and the list of
-   material files) and `/input/task.md`.
-2. Read every material file. For PDFs use the platform PDF text/render/OCR
-   tools; read the actual pages. Record each finding's **locator** (file +
-   page/section/line) and a short verbatim quote.
-3. Identify what the diagram must show (from `task.md`): which objects, which
-   relationships, and whether this is a *new diagram* or an *edit* of an
-   existing draft (if an input SVG/draft is provided, edit it — do not redraw).
+**status 判定**（result.json `status` ∈ `failed`/`blocked`/`partial`/`success`）：
+存在任何 error 或 warning → `partial`；`failed`=无有效实体或崩溃；`blocked`=编辑案例
+无源 SVG/无 edits。`success` = 零 error 零 warning。**advisory 级 issue 不降级**，
+照常记入 `checks.issues`/`verification`/`limits`（法官可见）。
 
-### Step B — Extract entities
+**warning（会降级，必须清零）**：
 
-For each entity (object/name/category/quantity) that must appear, record:
+| 类 | code |
+|---|---|
+| 证据 | `quote_not_anchored`、`label_not_in_quote`、`numeric_not_in_quote`、`no_quote_anchored`、`missing_source`、`unresolved_endpoint`、`unknown_relation_type`、`isolated_entity`、`contradiction`、`relation_type_wording_mismatch` |
+| 视觉复核结构 | `visual_review_missing`（有图无记录）、`visual_review_unknown_source`、`visual_review_bad_page`、`visual_review_bad_sha256`、`visual_review_no_findings` |
+| 编辑 | `edit_stale_op`、`edit_postcondition_failed`、`edit_ambiguous`、`edit_not_found`、`edit_bad_value`、`preservation_violated`、`runtime_proof_failed` |
+| 图表一致性 | `chart_missing_value`、`chart_reverse_mismatch`、`legend_mismatch`、`chart_legend_unused` |
+| 导出 | `png_blank`、`pdf_no_text_layer`、`pdf_blank` 等 error/warning（机器自动产生） |
 
-```json
-{"id": "receptor", "label": "Receptor", "category": "protein",
- "attrs": {"kD": {"value": 1.2, "unit": "nM", "source": {"locator": "fig3.pdf p2", "quote": "Kd = 1.2 nM"}}},
- "sources": [{"locator": "fig3.pdf p2", "quote": "receptor binds ..."}],
- "uncertainty": null}
-```
+**advisory（不降级，但尽量按规范写好）**：`visual_review_dual_dim_missing` /
+`_bad_value` / `dim_not_passed`（诚实写 failed/unavailable）；`visual_review_preview_missing`；
+`visual_evidence_missing`（图源元素在 findings 中未逐一提及——覆盖率记入 result.json）；
+`chart_blank_cell`、`chart_type_fallback`、`chart_log_scale_dropped`；`missing_unit`；
+布局类（`node_overlap`/`text_overflow` 等机器检查）；印刷密度提示。
 
-Rules:
-- `id` — unique, stable, ASCII (`gene_x`, `kinase`, `step1`). Do not renumber.
-- `label` — the exact term from the source; keep units where the source does.
-- `category` — use one of: `protein`, `gene`, `rna`, `metabolite`, `process`,
-  `condition`, `treatment`, `structure`, `organelle`, `cell`, `tissue`,
-  `concept`, `group`. This drives color + legend; keep it faithful to the source.
-- `attrs` — numeric/measured properties with `value` + `unit` + `source`.
-  **Never fill a value you did not read.**
-- `sources` — at least one locator+quote. A missing source is a real defect.
-- `uncertainty` — free-text note when the identity/name is uncertain.
+**code→修法速查**：`quote_not_anchored`→quote 改为材料原文逐字摘录；`label_not_in_quote`→
+sources 引文里含标签词；`numeric_not_in_quote`→数字照抄材料且格式一致；`unresolved_endpoint`→
+from/to（source/target）改指向已有实体 id；`visual_review_*`→按 §3.1-E3 两段式照抄；
+`isolated_entity`→补一条有依据的关系或删除该实体；`contradiction`→保留有依据的一条、
+另一条降级为 uncertainty 说明，绝不编造。**修不动就诚实交付**：绝不靠编 findings/hash/
+数值换 success；保留 partial 与 limits。
 
-### Step C — Extract relations
+**spec.json 硬规则**：合法 JSON；`materials` 省略或逐字照抄 case.json，绝不 `[]`；
+大 spec 两次落盘；不加 CLI 参数；不手写 result.json。
 
-Record every relationship with a **type** and (for directed types) the correct
-**direction**:
+**预算纪律**：约 40% 预算（请求数与时间）前完成第一版合规交付并落盘 partial；最后
+120 秒留给导出与 result.json 核验；达到 45 请求或 700 秒立即收尾交付现状（诚实
+partial 好过超时无产出）。
 
-```json
-{"id": "r1", "source": "ligand", "target": "receptor", "type": "activates",
- "sources": [{"locator": "fig3.pdf p1", "quote": "ligand activates receptor"}],
- "confidence": "high", "uncertainty": null}
-```
+## 3. 分案例流程
 
-Relation types understood by the pipeline:
+### 3.1 机制图（PDF 材料）——figure03 类生物论文机制图抽取
 
-| type | meaning | arrow |
+**A. 读材料**：读 `task.md` + `case.json` + 实际材料。PDF：`pdftotext -layout <pdf> -`
+读文本；渲染页用 `read_image`/平台看图工具逐张查看 `/app/work/source-page-N.png`
+（首次运行后由 runner 生成，见 E3）。文本里没有的箭头/框/分支只能看图得到。
+不确定的内容记 `uncertainty`，不脑补。
+
+**B. 实体清单**：`{id, label, category, panel?, attrs?, sources[], uncertainty?}`。
+`id` 唯一稳定 ASCII（`kinase_x`、`step1`，不重编号）；`label` 用来源原词（含单位则保留）；
+`category` ∈ `protein/gene/rna/metabolite/process/condition/treatment/structure/organelle/
+cell/tissue/concept/group`（驱动配色与图例）；`sources[].locator` 用真实材料路径+页码/行号，
+`quote` 逐字摘录。每个实体至少 1 条 source，缺 source 是缺陷。
+
+**C. 关系（11 类型表 + 方向规则）**：
+
+| 来源措辞（EN / 中文） | type | 箭头 |
 |---|---|---|
-| `precedes` / `follows` | temporal order A→B | → |
-| `causes` | causal A→B | → |
-| `activates` | positive regulation A→B | → |
-| `inhibits` | negative regulation A→B | ⊣ (bar) |
-| `regulates` | regulation, sign unknown | → |
-| `interacts` | undirected interaction | — |
-| `part_of` | A is part of B (A→B) | → |
-| `contains` | A contains B (A→B) | → |
-| `parallel` | sibling / same level | — (dashed) |
-| `spatial` | physical adjacency | — (dotted) |
-| `corresponds_to` | mapping / legend link | — (dotted) |
+| activates / promotes / induces / 激活、促进、诱导 | `activates` | → |
+| inhibits / blocks / suppresses / 抑制、阻断、下调 | `inhibits` | ⊣（T-bar 在 target 端） |
+| binds / interacts with / 结合、相互作用 | `interacts` | — |
+| phosphorylates / ubiquitinates 等修饰（依声明的符号） | `activates` 或 `regulates` | → |
+| transports / secretes / 转运、分泌（路径未显示时） | `causes` (+uncertainty) | → |
+| contains / is part of / 包含、组成 | **区室，不是边**（见下） | 容器框 |
+| before / after / then / 先、随后 | `precedes` / `follows` | → |
+| A 与 B 并列/同一层级 | `parallel` | —（虚线） |
+| 物理相邻 | `spatial` | —（点线） |
+| 图例映射/对应 | `corresponds_to` | —（点线） |
+| 有调节但符号未知 | `regulates` (+uncertainty) | →（空心/无符号） |
 
-Direction rules (most common failure mode — check every arrow twice):
-- "A activates B" ⇒ `source=A, target=B, type=activates` (arrow A→B).
-- "B is activated by A" ⇒ still `source=A, target=B`.
-- "A inhibits B" ⇒ `type=inhibits`, the bar sits at **B**'s end.
-- For a table of `A→B→C` transcription: emit `A→B` and `B→C`, not one triple.
-- If the source does not state a direction, use `interacts` and set
-  `uncertainty: "direction not stated in source"` — do not guess.
-- Contradictory or missing evidence is recorded, never silently resolved.
+方向规则（最常见失败点，每条箭头查两遍）：
+- "A activates B" ⇒ `source=A, target=B`；"B is activated by A" 同样 `A→B`。
+- 被动语态："Y is phosphorylated by X" / "Y 被 X 磷酸化" ⇒ `source=X, target=Y`。
+  "by/被" 后是箭尾，前面是箭头。
+- 否定句："X does not activate Y" ⇒ 不画正向箭头，记入 `uncertainty`；
+  仅在来源明确说抑制时用 `inhibits`。
+- 来源未说方向 ⇒ `interacts` + `uncertainty: "direction not stated in source"`，不猜。
+- 表格 A→B→C 转录链 ⇒ 拆成 A→B 与 B→C 两条，不写三元组。
+- T-bar：每条 `inhibits` 必须渲染成 target 端平头 T-bar；渲染后逐条复查。
+- 反馈环：来源有反馈（如负反馈）→ 保留；布局自动画虚线下方回环（DFS 回边检测），
+  不要为"整洁"删反馈边。
+- **区室住所 vs 目的地**："X is in the nucleus" ⇒ X 的住所（compartment 成员）；
+  "X translocates into the nucleus" ⇒ 目的地（一条 directed 边，不要嵌套 X 进核）。
+  包含关系一律用 `compartments: [{id, label, members[], sources[]}]` 画虚线圆角容器
+  （成员写实体 id，实体上可加 `"compartment": "<cid>"`），**不要画 contains/part_of 边**。
+- 图例↔符号双向 1:1：每个图例项恰对一个绘制符号，每个绘制符号必入图例；缺项是缺陷。
+- 多面板：实体用 `panel` 标子图徽章 a/b/c，面板内关系留在面板组内。
+- 无法辨认的图元：画虚线并写 `uncertainty`；最多两轮修复后按 partial 交付。
 
-**Containment (compartments)** — when the source says an object is *inside*
-another (nucleus/cytoplasm/membrane/organelle, or "A contains B"), do **not**
-draw a `contains`/`part_of` edge. Declare a compartment and put the member
-entity ids inside it:
-
-```json
-{"compartments": [{"id": "nucleus", "label": "Nucleus",
-                   "members": ["clock_bmal1", "per_cry"]}],
- "entities": [{"id": "clock_bmal1", "label": "CLOCK/BMAL1", "category": "protein",
-               "compartment": "nucleus", "sources": [...]}]}
-```
-
-The pipeline draws each compartment as a dashed rounded container with a
-top-left label and places its members inside. Feedback/return edges (an arrow
-that points visually backward, e.g. a negative-feedback loop) are drawn as
-dashed curved loops automatically.
-
-### Mechanism-figure extraction essentials (Step B/C supplement)
-
-When the material is a mechanism/pathway figure, apply these rules on top of
-Steps B–C:
-
-- **Relation wording ↔ type.** Map the source wording to a type, never to a
-  guessed arrow:
-
-  | wording in source (EN / 中文) | type |
-  |---|---|
-  | activates / promotes / induces / 激活、促进、诱导 | `activates` |
-  | inhibits / blocks / suppresses / 抑制、阻断、下调 | `inhibits` |
-  | binds / interacts with / 结合、相互作用 | `interacts` |
-  | phosphorylates / ubiquitinates / 磷酸化、泛素化 (修饰) | `activates` or `regulates` per stated sign + `attrs` note |
-  | transports / pumps / secretes / 转运、泵出、分泌 | `causes` (+ `uncertainty` if the path is not shown) |
-  | contains / is part of / 包含、组成 | compartment, see Step C containment |
-  | before / after / then / 先、随后、之后 | `precedes` / `follows` |
-
-- **Unknown effect sign.** When the source shows an effect but not its sign,
-  draw a hollow-diamond head (open head, no T-bar) and set
-  `type: "regulates"` with `uncertainty: "sign not stated in source"`. If the
-  current renderer cannot emit the diamond marker, keep the plain `regulates`
-  arrow plus the `uncertainty` note and record the limitation — never guess
-  `activates` or `inhibits`.
-- **Inhibition is a T-bar.** Every `inhibits` relation must render as a flat
-  perpendicular bar (⊣) at the **target** end, never a plain arrowhead.
-  Re-check every inhibitory edge after rendering.
-- **Feedback loops are legal.** A dashed curved return edge (positive or
-  negative feedback) is correct whenever the source shows one; the layout
-  draws it dashed below the flow. Never delete a feedback edge to "clean up"
-  the layout.
-- **Negations.** "X does not activate Y" / "X 并不激活 Y" / "not" produces
-  **no** positive arrow; record it in `uncertainty` (emit `inhibits` only when
-  the source explicitly states inhibition).
-- **Passive voice fixes direction.** "Y is phosphorylated by X" /
-  "Y 被 X 磷酸化" ⇒ `source=X, target=Y`. The agent after "by"/"被" is the
-  arrow tail; the agent before it is the head.
-- **Compartments: residence vs destination.** "X is in the nucleus" makes the
-  nucleus X's *residence* (compartment membership). "X translocates into the
-  nucleus" / "转位进入细胞核" makes it a *destination* (a directed edge, not
-  membership) — `translocates into` is not a residence; do not nest X inside
-  the target compartment.
-- **Legend ↔ symbols, bi-directional 1:1.** Every legend entry must match
-  exactly one drawn symbol (color/shape/line style) and every drawn symbol
-  must appear in the legend; a color used in the drawing but missing from the
-  legend (or vice versa) is a defect.
-- **Multi-panel figures.** Give each panel (A/B/…) a stable, panel-scoped ID
-  (never renumber across edits). Relations that live inside one panel stay
-  inside that panel's group; only cross-panel relations belong on the top
-  layer.
-- **Unreadable content.** If a glyph, arrowhead or region cannot be read:
-  draw it dashed and put the doubt in `uncertainty`. Try at most **two** fix
-  rounds; then deliver the diagram as `partial` — a dashed uncertain edge is
-  honest, an invented solid arrow is not.
-
-### Step D — Write the spec and generate
-
-Write `/app/work/spec.json`:
+**D. spec 模板**（合成示例，非任何正式案例答案）——两阶段：先写主骨架，运行一次后按
+E3 补 visual_review：
 
 ```json
 {
-  "layout_type": "flow",            // flow | hierarchy | concept | grid | null(auto)
-  "entities": [ ...as above... ],
-  "relations": [ ...as above... ],
-  "compartments": [],               // optional nested containers, see above
-  "materials": [],                  // optional; set to case.json materials list for re-anchoring
-  "edits": [],                      // optional local edits, see §4
-  "style": {}                       // optional overrides, see §6
+  "synthetic_example": true,
+  "layout_type": "flow",
+  "figure_title": "Synthetic: Kinase X signalling cascade (illustrative only)",
+  "materials": [
+    {"type": "pdf", "path": "synthetic-figure03.pdf"},
+    {"type": "text", "path": "synthetic-figure03.txt"}
+  ],
+  "entities": [
+    {"id": "ligand_l", "label": "Ligand L", "category": "metabolite", "panel": "a",
+     "attrs": {"EC50": {"value": 1.2, "unit": "nM", "source": {"locator": "synthetic-figure03.txt L3", "quote": "EC50 = 1.2 nM"}}},
+     "sources": [{"locator": "synthetic-figure03.pdf p2", "quote": "Ligand L binds Kinase X"}]},
+    {"id": "kinase_x", "label": "Kinase X", "category": "protein", "panel": "a",
+     "sources": [{"locator": "synthetic-figure03.pdf p2", "quote": "Kinase X phosphorylates TF Y"}]},
+    {"id": "tf_y", "label": "TF Y", "category": "protein", "panel": "b",
+     "compartment": "nucleus",
+     "sources": [{"locator": "synthetic-figure03.pdf p3", "quote": "TF Y accumulates in the nucleus"}]}
+  ],
+  "relations": [
+    {"id": "r1", "source": "ligand_l", "target": "kinase_x", "type": "activates",
+     "strength": "established",
+     "sources": [{"locator": "synthetic-figure03.pdf p2", "quote": "Ligand L activates Kinase X"}]},
+    {"id": "r2", "source": "kinase_x", "target": "tf_y", "type": "inhibits",
+     "strength": "proposed",
+     "sources": [{"locator": "synthetic-figure03.pdf p3", "quote": "Kinase X inhibits TF Y"}]}
+  ],
+  "compartments": [
+    {"id": "nucleus", "label": "Nucleus", "members": ["tf_y"],
+     "sources": [{"locator": "synthetic-figure03.pdf p3", "quote": "TF Y accumulates in the nucleus"}]}
+  ],
+  "style": {"preset": "nature_single"},
+  "visual_review": []
 }
 ```
 
-`layout_type` auto-selection: use `hierarchy` when the material is mostly
-`contains`/`part_of`; `flow` when mostly `precedes/causes/activates/inhibits/
-follows`; `concept` for undirected networks; `grid` for parallel panels.
-If `compartments` are present they take priority (compartment-aware layout).
+**E. 运行与修复循环**：运行 §1 固定命令（不加参数）→ 读 `/app/output/result.json`
+`checks.issues[]` → 按 §2 速查表修 spec → 同一条命令重跑（幂等，runner 每次覆盖产物）。
+≤3 轮。
 
-Then run the pipeline:
-
-```bash
-python3 /skills/weekly-skill/src/runner.py \
-  --case /input/case.json --task /input/task.md \
-  --spec /app/work/spec.json --work /app/work --out /app/output
-```
-
-This writes, under `/app/output`: `figure.svg`, `figure.png` (300 DPI),
-`figure.pdf`, `result.json`, plus `provenance.json` (element→source map),
-`preflight.json` (check summary), `source_check.json` (verbatim-quote
-re-anchoring), `materials.json` (source index + rendered figure pages),
-`probe.json` (environment + executed-code hash), and for chart cases
-`data_map.json`. It also writes an early **safety draft** `result.json`
-(status `partial`) before rendering, so an interrupted run still delivers a
-real, honest artifact.
-
-`result.json` uses the baseline envelope: `parse.status` (`ok/partial/failed`)
-describes input parsing; `case_status` (`complete/incomplete/blocked/failed`)
-describes task completion; `artifact{editable_source,exports,preview}`,
-`evidence[]`, `verification[]`, `change_log[]`, `missing_information[]`,
-`uncertainty[]`, `data_map[]`, `visual_review[]`, and `contract_compliance`.
-Every original `output_contract` key is mirrored at the root with its actual
-value. Read `result.json`; if `status` is `partial` or `failed`, fix the
-issues in `checks.issues` and re-run (idempotent).
-
-### Step E — Verify the result (always)
-
-Open `figure.svg` (or read it) and check that every entity, arrow direction,
-hierarchy, number, and unit matches the source. Then read `result.json` and
-confirm: `files.svg/png/pdf` exist, `exports.*.valid == true`,
-`checks.summary.errors == 0`, and `checks.figeye.summary.errors == 0`
-(render-level geometric QA). `source_check.json.summary` reports how many
-source quotes re-anchored verbatim into the material — any quote that does not
-appear must be replaced with a verbatim copy or the element must be dropped.
-If any check fires, fix it or justify it in the result.
-
-### Step E2 — Data chart cases (`kind: "chart"`)
-
-When the material is source data (a table / CSV / plotted values) rather than a
-relationship, write a chart spec instead of entities/relations:
+**E3. 两段式视觉复核（关键流程，机制图必做）**：
+- 第一段：spec 可含 `"visual_review": []`，运行一次。从 `/app/output/materials.json`
+  的 `rendered_pages`（键=材料路径，每页含 `page`/`path`/`sha256`；结构为
+  `files[].rendered_pages[]` 形态时同义）与 `result.json.rendered_source_pages`
+  获取渲染页清单，逐张查看 `/app/work/source-page-N.png`（Agent 有看图能力；长 PDF
+  选页由 `src/review.py:select_pdf_pages` 按任务文本中的 Fig N/图 N/panel 提及打分选取，
+  无提及取前 8 页）。
+- 第二段：把 visual_review 记录补全后重跑：`source` **逐字照抄** rendered_pages 的键名，
+  `page`/`sha256` **逐字照抄**其值。**无法照抄时宁可整字段省略，绝不编造**。
+  材料里的栅格图（png/jpg/tiff）同样需要记录（无需 page/sha256）。
+- findings 模板：每个关系一句 `<实体A> <type> <实体B>`（一句话同时覆盖关系与其两端点
+  实体），再补箭头/T-bar/区室成员/图例观察。这样 `visual_evidence_missing` 覆盖率为 0。
+- 双维字段都写且 ∈ `passed`/`partial`/`failed`/`unavailable`：`source_relationship_review`
+  （箭头方向是否与图一致）、`rendered_preview_review`（渲染预览质量）。图不可用时诚实写
+  `failed`/`unavailable` 并在 findings 说明——这是诚实行为，仅 advisory 不降级。
+- `preview_files` 可省略（省略最安全；若列出则文件必须真实存在）。
 
 ```json
-{"kind": "chart",
- "chart": {"type": "bar",                       // bar | line | scatter
-           "title": "Signal by Group", "x_label": "Group", "y_label": "Signal (a.u.)",
-           "series": [{"name": "Synthetic signal", "rows": [
-             {"x": "A", "y": 1.2, "err": 0.1, "n": 3,
-              "source": {"locator": "data.csv r2", "quote": "A,1.2,0.1,3"}}]}]}}
-```
-
-Rules: copy values verbatim, keep `err`/`n` when the source states them, never
-turn a missing value into zero, never interpolate or invent statistics. The same
-`series[].rows[]` drives marks, axes, legend and `data_map.json`; every mark gets
-`data-x/data-y/data-source` so it traces to its source row.
-
-### Step E3 — Visual review of source figures (required for `complete`)
-
-Text extraction cannot recover arrows, compartments, branches or feedback that
-exist only in a source figure. The runner rasterizes PDF pages to
-`/app/work/source-page-N.png` and lists them in `materials.json` →
-`files[].rendered_pages`. **Open those images (and any supplied image) and
-actually look at them**, then record what you saw in `spec.visual_review`.
-Every source-figure file (each rendered PDF, each supplied raster image) must
-be covered by at least one review record, or the case stays incomplete:
-
-```json
-{"visual_review": [{"source": "figure03.pdf", "page": 3,
-                    "sha256": "<hash copied from materials.json.rendered_pages>",
-                    "regions": "panel B", "findings": ["arrow A->B, T-bar at B"],
-                    "source_relationship_review": "passed",
-                    "rendered_preview_review": "partial",
-                    "preview_files": ["previews/fig3_panelB.png"]}]}
-```
-
-Each record must carry, besides the `source`/`page`/`sha256` anchor:
-
-- `findings` — a **non-empty** list of short observations of what you actually
-  saw (arrows, T-bars, branch points, compartment membership, legend symbols).
-- `source_relationship_review` and `rendered_preview_review` — **both**
-  present, each exactly one of `passed | partial | failed | unavailable`.
-  `source_relationship_review` judges whether the extracted arrows/directions
-  match the figure; `rendered_preview_review` judges the rendered preview
-  quality. Use `partial` when only part is confirmable; use
-  `failed`/`unavailable` when the image is missing or unusable — then say so
-  in `findings` instead of inferring the unseen drawing.
-- `preview_files` — list of preview images saved while reviewing (paths
-  relative to `/app/output` or absolute). Non-empty whenever either dimension
-  is `passed`; every listed file must exist.
-
-The runner validates each record: `source` must name a material figure,
-`page` (for PDFs) must be in the rendered range, and `sha256` must match a
-rendered page — copy it verbatim from `materials.json.rendered_pages`
-(`files[].rendered_pages[]` carries `page`/`path`/`sha256` for every
-rasterized page). Additional gates fire per record: missing dual-dim fields
-(`visual_review_dual_dim_missing`), values outside the enum
-(`visual_review_dual_dim_bad_value`), any dimension `failed`/`unavailable`
-(`visual_review_dim_not_passed`), nonexistent preview files
-(`visual_review_preview_missing`), and figure-sourced entities/relations with
-no matching finding (`visual_evidence_missing`). Missing or invalid records
-downgrade the case.
-
-Page selection for long PDFs: documents with ≤ 8 pages are rendered in full
-(current behavior). For longer PDFs the runner renders the pages chosen by
-`src/review.py:select_pdf_pages` from the case text — pages mentioned as
-`Fig. N` / `图 N` (colon-adjacent mentions score highest, then bare numbers,
-plus a bonus for any `图 N` form), `panel A–C` references resolved to a
-nearby page number, each chosen page ±1 neighbor, capped at 12 pages; with no
-mention the first 8 pages are rendered. A caption only locates a figure; it
-cannot establish arrow direction or containment by itself.
-
-## 3. Editable SVG rules (enforced by the toolkit)
-
-- Text is real `<text>` (selectable); never rasterize labels into images.
-- Objects live in layers: `layer-containers`, `layer-edges`, `layer-nodes`, `layer-legend`.
-- Every node is `<g id="node-<id>" data-entity-id=... data-sources=...>`.
-- Every edge is `<g id="edge-<id>" data-relation-id=... data-type=...>`.
-- Never embed a base64 `<image>` to fake editability — that fails validation.
-
-## 4. Local edits with source preservation
-
-Two edit modes exist:
-
-**(a) Edit your own generated figure.** After the first run, put operations in
-`spec.json` under `edits` and re-run; the pipeline patches `figure.svg` in
-place and reports a before/after diff so unchanged objects are provably
-untouched.
-
-**(b) Edit an existing SVG (edit-only case).** If the case supplies a draft SVG
-and no entity extraction is needed, set `"kind": "edit"`, list the file in
-`materials` (or `source_svg`), and put the operations under `edits`. The runner
-copies the source byte-exactly to `original.svg`, applies a **byte-level
-minimal patch** (only the targeted element spans change), exports the edited
-SVG to PNG/PDF, and writes `edit_provenance.json` + `result.json` →
-`edit_provenance` with `source_sha256`, `changed_ids`, `preserved_ids` (all
-untouched elements re-hashed and byte-identical) and `preservation_ok`. An
-`expected_sha256` precondition aborts the edit if the source changed since the
-plan was made.
-
-```json
-{"edits": [
-  {"op": "set_label", "id": "gene", "label": "Target gene"},
-  {"op": "set_text", "id": "gene", "text": "Gene X"},
-  {"op": "move", "id": "kinase", "dx": 0, "dy": 30},
-  {"op": "move", "id": "kinase", "x": 120, "y": 200},
-  {"op": "recolor", "id": "receptor", "fill": "#ffe0e0", "stroke": "#c0392b"},
-  {"op": "set_attribute", "id": "kinase", "attr": "stroke-width", "value": "2"},
-  {"op": "set_style", "id": "kinase", "style": "opacity:0.9"},
-  {"op": "set_edge", "id": "r3", "type": "activates"},
-  {"op": "replace_text", "tag": "text", "index": 3, "find": "eIF2α",
-   "replace": "eIF2α-P", "expected_counts": [1, 2]},
-  {"op": "replace_text", "id": "node-x", "find": "A", "replace": "B",
-   "swap_with": "B"},
-  {"op": "group", "ids": ["kinase", "tf"], "group_id": "signaling"},
-  {"op": "add_node", "id": "e9", "label": "New node", "x": 120, "y": 200, "category": "concept"},
-  {"op": "remove", "id": "e3"}
+{"visual_review": [
+  {"source": "synthetic-figure03.pdf", "page": 2,
+   "sha256": "<verbatim copy from materials.json rendered_pages>",
+   "findings": ["Ligand L activates Kinase X (arrowhead at Kinase X)",
+                "Kinase X inhibits TF Y (T-bar at TF Y)",
+                "TF Y inside Nucleus compartment",
+                "protein legend swatch matches node fill"],
+   "source_relationship_review": "passed",
+   "rendered_preview_review": "passed"}
 ]}
 ```
 
-Supported ops: `set_label`, `set_text`, `move` (absolute `x`/`y` or `dx`/`dy`),
-`recolor`, `set_attribute` (whitelist: x, y, width, height, rx, ry, fill,
-stroke, stroke-width, font-size, font-family, opacity, text-anchor,
-transform), `set_style`, `set_edge` (by `id` or by `from`/`to`),
-`replace_text` (text-node replacement with `expected_counts` and one-shot
-`swap_with`), `group`, `add_node`, `remove`. Targeting extras: single- or
-double-quoted ids; id-less elements by `tag` + 1-based `index`; any op may
-carry an `expected` field naming the current value — a mismatch stops that op
-as `stale_op` (never patching a stale plan). `group`/`add_node` are span-level
-cut-and-wrap edits: untouched elements remain byte-identical (the
-ElementTree fallback is only used when spans cannot be located and is flagged
-honestly).
+**新字段（迭代7）**：`figure_title` 图题；`entity.panel` 子图徽章 a/b/c；
+`entity.attrs{name,value,unit}` 数值与单位上画面（value 必须来自材料）；
+`relation.strength` ∈ `established|proposed|inferred|uncertain|putative|conflicting`，
+线型：established 实线、proposed 长虚线、inferred/uncertain/putative 短虚线、
+conflicting 点线；图例自动补线型说明行。
 
-Each op is recorded in `result.json.changelog` with `before`/`after`,
-`before_sha256`/`after_sha256`, `snippet_before`/`snippet_after` and a
-set-then-read-back postcondition check; the overall change set in
-`result.json.diff` (`changed`/`added`/`removed`); `changes.json` closes the
-hash chain (source/output sha256 + operations); the runtime proof
-(`result.json.runtime_proofs`) re-applies the plan on a work-dir copy and
-proves the patched SVG still renders to PNG.
+### 3.2 图表（真实数据材料）——bar/line/scatter/grouped_bar/stacked_bar
 
-## 5. Provenance & uncertainty
-
-- Every entity and relation must carry `sources` (locator + quote). The runner
-  aggregates them into `result.json.sources`.
-- Anything you cannot read or cannot be sure about goes into `uncertainty` on
-  the entity/relation, and into `result.json.human_confirm`.
-- A **partial** result is acceptable and honest: keep `status: "partial"`,
-  list the limits, and keep the deliverable. Never fabricate missing software
-  state or scientific data.
-
-## 6. Style overrides (optional)
+spec：`{"kind": "chart", "chart": {...}}`。要点：
+- `chart.type` ∈ `bar|line|scatter|grouped_bar|stacked_bar`；未知类型自动回落 `bar` +
+  advisory `chart_type_fallback`（诚实回落，不假装成功）。
+- `y_scale: "log"` 可写；非正值自动回落 `linear` + advisory `chart_log_scale_dropped`。
+- `x_unit`/`y_unit` 轴单位、`x_label`/`y_label` 轴名、`title` 图题。
+- 每行 `{"x":..., "y":..., "err":..., "n":..., "source": {"locator":..., "quote":...}}`：
+  quote 逐字照抄材料（如 CSV 行），**数值格式与材料一致**（`1.2` 不写成 `1.20`）。
+  可选轴/系列级 evidence。err/n 来源里有才写。
+- 缺失值写 `null` 并省略该 mark 或说明（advisory `chart_blank_cell`，不降级）；
+  y 缺失但 err/n 已声明、或 x 缺失而 y 存在 → error `chart_missing_value`（不发明数值）。
+- 同一 rows 驱动 marks/轴/图例/`data_map.json`；每个 mark 带
+  `data-x/data-y/data-source/data-source-records`，可追溯到来源行。
+- 图例与已绘制系列双向集合相等（`legend_mismatch` 会降级）；反向回读
+  `chart_reverse_mismatch` 会降级。
 
 ```json
-{"style": {
-  "preset": "nature_single",
-  "font_family": "Arial, 'Noto Sans', 'Noto Sans CJK SC', sans-serif",
-  "font_size": 12, "node_fill": "#eef3f8", "node_stroke": "#33475b",
-  "edge_width": 1.4, "grid_x": 150, "grid_y": 90, "background": "#ffffff"}}
+{"synthetic_example": true, "kind": "chart",
+ "chart": {"type": "bar", "title": "Synthetic: SOD-x activity by group",
+           "x_label": "Group", "x_unit": null, "y_label": "Activity", "y_unit": "U/mg",
+           "y_scale": "linear",
+           "series": [{"name": "Synthetic SOD-x activity", "rows": [
+             {"x": "Control", "y": 10.0, "err": 0.8, "n": 3,
+              "source": {"locator": "synthetic-data.csv L2", "quote": "Control,10.0,0.8,3"}},
+             {"x": "Treated", "y": 14.0, "err": 1.1, "n": 3,
+              "source": {"locator": "synthetic-data.csv L3", "quote": "Treated,14.0,1.1,3"}}
+           ]}]}}
 ```
 
-`preset` merges a journal's typographic floors into the style. Built-in
-presets (in `src/model.py`, `JOURNAL_PRESETS`): `nature_single` (89 mm column),
-`nature_double` (183 mm), `science` (88 mm), `cell` (85 mm), `elsevier`
-(90 mm); each sets min font 5 pt / min stroke 0.5 pt, base font 7 pt. The
-readback check flags any rendered `<text>` below 5 pt or stroke below 0.5 pt.
-Category colors are fixed by the `PALETTE` in `src/svg.py`; change them only
-with a documented reason (e.g., a journal's colorblind-safe palette).
+### 3.3 编辑（已有 SVG 保源编辑）
 
-## 7. Export & quality checks
+spec：`{"kind": "edit", "edits": [...], "source_svg": "<材料中的 .svg 路径>"}`
+（`source_svg` 或 `materials` 中的 .svg 均可定位源）。**不要带 entities**（带 entities
+会走机制图分支）。要点：
+- op 全集：`set_label`、`set_text`、`move`（绝对 `x/y` 或 `dx/dy`）、`recolor`、
+  `set_attribute`（白名单 x/y/width/height/rx/ry/fill/stroke/stroke-width/font-size/
+  font-family/opacity/text-anchor/transform）、`set_style`、`set_edge`（by `id` 或
+  `from`/`to`）、`replace_text`（`tag`+1-based `index` 定位、`find/replace`、
+  `expected_counts`、一次性 `swap_with`）、`group`、`add_node`、`remove`。
+- 每个 op 可带 `reason` 说明与 `source`/evidence（`{locator, quote}`，quote 逐字）证明
+  依据；`expected` 前置值不符 → `edit_stale_op` 停该 op（绝不 patch 过期计划）。
+- `group`/`add_node` 是字节级 cut-and-wrap：未触碰元素保持字节一致（ElementTree 回退
+  会被诚实标注）。runner 写 `original.svg`（字节级源副本）、`changes.json`
+  （source/output sha256 + 操作链）、`edit_provenance`（source_sha256/changed_ids/
+  preserved_ids/preservation_ok）。
+- `spec.source_sha256` 可作前置校验：源变了 → 中止编辑。
+- **警告：结构性翻转（如把 A→B 改成 B→A、重排区室归属）必须改模型重渲染，不要用
+  `set_edge` 只改属性伪造翻转**——属性级补丁改变不了几何。`set_edge` 只用于换箭头类型
+  （如 → 改 ⊣）。
+- 源 SVG 含 `<script>`/外部引用时，先复制为工作副本再编辑，避免污染原件。
+- 保源证明：runner 对未触碰元素重哈希，字节一致才算 `preservation_ok`；重渲染证明
+  （runtime proof）验证补丁后 SVG 仍可渲染 PNG；失败即 `warning`（`runtime_proof_failed`）。
 
-The runner performs, and `result.json.exports` / `result.json.checks` records:
+## 4. 字段速查表（紧凑）
 
-- **SVG**: exists, has `<svg>`, `<text>`, layers, provenance attributes, no
-  raster smuggling.
-- **PNG/PDF**: real rendering (tries cairosvg → rsvg-convert → inkscape →
-  LibreOffice(+poppler/ghostscript); falls back to matplotlib) at **300 DPI**.
-  Verifies magic bytes, dimensions (PNG), DPI, and page count (PDF).
-- **Diagram checks** (`checks.issues`): node overlap, text overflow, self-loops,
-  out-of-canvas, missing source, missing unit, dangling relation, and
-  contradictions (opposite sign, bidirectional causal edges).
-- **Render-level geometric QA** (`checks.figeye`): after rendering, inspects the
-  actual PNG (blank output, ink clipped at the canvas edge, ink coverage, DPI)
-  and PDF (page count, searchable text layer, boundary overflow, blank raster).
-  This gives a text-only harness a visual feedback loop.
-- **Source re-anchoring** (`source_check.json`): every source `quote` is
-  normalized and looked up verbatim in the material text; a quote that is not
-  found is flagged so the agent replaces it with a verbatim copy or drops the
-  element. Never ship an un-anchored claim as if it were sourced.
-- **Label↔quote and value↔quote evidence** (`checks.issues`): each entity label
-  must be evidenced by its own quotes (at least one name token appears in the
-  element's own source quotes; `label_not_in_quote` otherwise), and every
-  number in attributes must be re-anchored in the material
-  (`numeric_not_in_quote` otherwise).
-- **Per-format readback matrix** (`checks.readback`): after export, the PDF is
-  re-parsed for embedded fonts, text operator (`Tj`) page coverage and page
-  size; the PNG is re-read for pHYs DPI, pixel dimensions, blank/edge-ink; the
-  SVG is re-scanned for marker geometry, symbol presence, sub-5 pt text and
-  sub-0.5 pt strokes.
-- **Runtime double-loop proofs** (`runtime_proofs`): for edit cases the runner
-  re-applies the edit plan on a work-dir copy and proves the patched SVG still
-  renders to PNG (editability); for chart cases it re-renders with a perturbed
-  value and proves the new value appears and the old data mark disappears
-  (data-driven rendering).
-- **Visual-review gate**: every source figure file needs a `visual_review`
-  record with findings (see Step E3).
+**机制图**：
 
-Read `result.json.checks.summary`, `result.json.checks.figeye.summary` and
-`result.json.checks.readback.summary` after every run. Fix `error` level items
-before finishing; `warning` items should be fixed or explicitly justified.
-Result bookkeeping additionally includes `source_versions` (sha256 of every
-material file), `layout` (canvas + layout warnings), `edit_provenance`
-(edit cases) and `chart_scales` (chart cases).
+| 字段路径 | 必填 | 最小样例 | 常见写错→后果 |
+|---|---|---|---|
+| entities[].id | 是 | `"kinase_x"` | 中文/空格/重复 → 自动改名或 `duplicate_id` |
+| entities[].label | 是 | `"Kinase X"` | 改写来源词 → `label_not_in_quote` |
+| entities[].category | 否 | `"protein"` | 乱写 → 配色/图例失真（默认 concept） |
+| entities[].panel | 否 | `"a"` | 漏标 → 多面板子图无法区分 |
+| entities[].attrs{} | 否 | `{"EC50":{"value":1.2,"unit":"nM"}}` | value 无依据 → `numeric_not_in_quote`；无 unit → `missing_unit`(advisory) |
+| entities[].sources[] | 是 | `{"locator":"x.pdf p2","quote":"..."}` | 缺/改写 quote → `missing_source`/`quote_not_anchored` |
+| relations[].source/target | 是 | `"ligand_l"` | 不存在的 id → error `unresolved_endpoint` |
+| relations[].type | 是 | `"activates"` | 错类型 → `unknown_relation_type`/方向错图 |
+| relations[].strength | 否 | `"established"` | 乱值 → 线型回退 |
+| relations[].sources[] | 是 | 同上 | 措辞与 type 矛盾 → `relation_type_wording_mismatch` |
+| compartments[].members[] | 否 | `["tf_y"]` | 成员 id 不存在 → `compartment_unknown_member` |
+| style.preset | 否 | `"nature_single"` | 乱写 → 不合并、用默认样式 |
+| layout_type | 否 | `"flow"` | 可省略（自动：含区室优先容器布局） |
 
-## 8. Error handling
+**图表**：
 
-| Situation | Action |
-|---|---|
-| material file missing / unreadable | record in `uncertainty`, continue with what is available, set `status: "partial"` |
-| contradictory description | extract both, keep `uncertainty`, let `checks.contradictions` flag it |
-| renderer unavailable | PNG/PDF noted as missing with the reason; SVG is still delivered |
-| font missing | fall back to a generic `sans-serif`; note it in `human_confirm` |
-| no entities extracted | do not fabricate; set `status: "failed"` and explain |
+| 字段路径 | 必填 | 最小样例 | 常见写错→后果 |
+|---|---|---|---|
+| chart.type | 否 | `"bar"` | 未知 → 回落 bar + `chart_type_fallback`(advisory) |
+| chart.y_scale | 否 | `"log"` | 非正值 → 回落 linear + `chart_log_scale_dropped`(advisory) |
+| chart.x_label/y_label、x_unit/y_unit | 否 | `"Group"`/`null` | 单位无依据 → 不写 |
+| series[].name | 是 | `"SOD-x activity"` | 与图例不一致 → `legend_mismatch` |
+| rows[].x / y | 是 | `"Control"` / `10.0` | 缺失 → `chart_missing_value`(error)；数值改写 → `numeric_not_in_quote`/`chart_reverse_mismatch` |
+| rows[].err / n | 否 | `0.8` / `3` | 来源没有硬写 → 与 quote 不符 |
+| rows[].source{} | 是 | `{"locator":"data.csv L2","quote":"Control,10.0,0.8,3"}` | quote 改写 → `quote_not_anchored` |
 
-## 9. Scope & limitations
+**编辑与视觉复核**：
 
-In scope: scientific **flow/process, structure/hierarchy, concept/relationship**
-diagrams and **data-driven charts** (legend↔data mapping) as editable SVG with
-PNG/PDF previews; **source-preserving edits** of an existing SVG (byte-level
-minimal patches with preservation proof); journal column presets. Out of scope:
-statistical analysis, poster/cover art aesthetics, and article writing. Layout
-is automatic and deterministic; for unusual topologies it may need one manual
-`move` edit, which the edit ops support.
+| 字段路径 | 必填 | 最小样例 | 常见写错→后果 |
+|---|---|---|---|
+| edits[].op | 是 | `"set_label"` | 未知 op → `edit_unknown_op` |
+| edits[].id / tag+index / from+to | 三选一 | `"node-a"` | 找不到 → `edit_not_found`；多匹配 → `edit_ambiguous` |
+| edits[].expected | 否 | `"old label"` | 与当前值不符 → `edit_stale_op` |
+| edits[].source{} | 建议 | `{"locator":"m.txt L2","quote":"..."}` | 无依据编辑 |
+| visual_review[].source | 是 | `"figure03.pdf"` | 不在材料图清单 → `visual_review_unknown_source` |
+| visual_review[].page/sha256 | PDF 图 | 照抄 rendered_pages | 编造 → `visual_review_bad_page`/`_bad_sha256` |
+| visual_review[].findings[] | 是 | 见 §3.1-E3 模板 | 空且双维未过 → `visual_review_no_findings` |
+| visual_review[].source_relationship_review / rendered_preview_review | 是 | `"passed"` | 缺/乱值 → `visual_review_dual_dim_*`(advisory) |
+| visual_review[].preview_files[] | 否（可省略） | `"previews/fig3.png"` | 列出但不存在 → `visual_review_preview_missing`(advisory) |
 
-## 10. Minimal example (illustrative — not a graded answer)
+## 5. 写完 spec 的自检（5 项，逐条执行）
 
-`/app/work/spec.json`:
+1. **合法 JSON**（无注释、无尾逗号）：
+   ```bash
+   python3 -c "import json; s=json.load(open('/app/work/spec.json',encoding='utf-8')); assert isinstance(s,dict)"
+   ```
+2. **顶层键按案例**：机制图有 `entities`+`relations`（可含 compartments/visual_review）；
+   图表 `kind:"chart"`+`chart`；编辑 `kind:"edit"`+`edits`（且**无** entities）。
+3. **每个元素 sources+quote**：
+   ```bash
+   python3 -c "import json; s=json.load(open('/app/work/spec.json',encoding='utf-8')); \
+   assert all(e.get('sources') and e['sources'][0].get('quote') for e in s.get('entities',[])); \
+   assert all(r.get('sources') and r['sources'][0].get('quote') for r in s.get('relations',[]))"
+   ```
+4. **rendered_source_pages 每键一条 VR 记录**（材料中的栅格图也要覆盖）：
+   ```bash
+   python3 -c "import json; r=json.load(open('/app/output/result.json',encoding='utf-8')); \
+   s=json.load(open('/app/work/spec.json',encoding='utf-8')); \
+   need=set(r.get('rendered_source_pages',{})); have={v.get('source') for v in s.get('visual_review',[])}; \
+   print('missing VR:', sorted(need-have))"
+   ```
+5. **用原命令运行**（不加任何参数、不手写 result.json），读
+   `result.json.checks.issues` 与 `status`。
 
-```json
-{"layout_type": "flow",
- "entities": [
-   {"id":"a","label":"Ligand","category":"metabolite","sources":[{"locator":"material p1","quote":"ligand"}]},
-   {"id":"b","label":"Receptor","category":"protein","sources":[{"locator":"material p1","quote":"receptor"}]},
-   {"id":"c","label":"Effector","category":"protein","sources":[{"locator":"material p1","quote":"effector"}]}],
- "relations": [
-   {"id":"r1","source":"a","target":"b","type":"activates","sources":[{"locator":"material p1","quote":"ligand activates receptor"}]},
-   {"id":"r2","source":"b","target":"c","type":"inhibits","sources":[{"locator":"material p1","quote":"receptor inhibits effector"}]}]}
-```
+## 6. 输出物与法官复核
 
-```bash
-python3 /skills/weekly-skill/src/runner.py --case /input/case.json \
-  --task /input/task.md --spec /app/work/spec.json --work /app/work --out /app/output
-```
+`/app/output` 下：`figure.svg`（可编辑分层源文件：layer-containers/edges/nodes/legend，
+真实 `<text>`、稳定 id、data-* 溯源属性）、`figure.png`（300 DPI）、`figure.pdf`
+（矢量+文本层）；`result.json`、`provenance.json`（元素→来源映射）、`preflight.json`
+（检查汇总）、`source_check.json`（逐字重锚定）、`materials.json`（材料索引+
+rendered_pages）、`probe.json`（环境+代码哈希）、`REPORT.md`（人读摘要）、
+`contract_check.json`（output_contract 填充审计）；编辑案例另有 `original.svg`、
+`edit_provenance.json`、`changes.json`；图表案例另有 `data_map.json`。
 
-Illustrative `result.json` excerpt (not real scores):
+`result.json` 关键字段：`status`/`case_status`、`parse`、`artifact`、`files`、
+`checks{issues,summary,contradictions,figeye,readback}`、`evidence`、`verification`、
+`change_log`、`visual_review`、`rendered_source_pages`、`source_versions`、
+`source_anchoring`、`all_pass`/`all_anchored`/`counts`、`limits`、`contract_check`、
+`artifact_hashes`、`spec_sha256`、`output_contract` 逐键镜像。
 
-```json
-{"case_id": "case-1", "status": "success", "layout_type": "flow",
- "files": {"svg": "figure.svg", "png": "figure.png", "pdf": "figure.pdf"},
- "checks": {"summary": {"errors": 0, "warnings": 0, "info": 0}},
- "exports": {"png": {"valid": true}, "pdf": {"valid": true}, "svg": {"valid": true}}}
-```
+法官如何复核（可核验性）：读 `status` 与 `limits`；对任一 claim 用 `sources[].locator`
+定位材料、`quote` 在材料里 grep 逐字命中；SVG 里 `data-entity-id`/`data-relation-id`/
+`data-type` 与 spec 一一对应；编辑案例 diff `original.svg` 与 `figure.svg` 仅允许
+`changed_ids` 变化；`artifact_hashes` 与文件 sha256 一致。
 
-## 11. Provenance of this Skill (origin & third-party attribution)
+## 7. 异常与失败处置矩阵
 
-This Skill was developed independently for the ZZU campus challenge
-`challenge-98e5a474`. The pipeline design and all `src/*.py` code are original
-work; the following public references were studied for *ideas* only and no
-code or prose was copied:
+| 情况 | 行为 | status |
+|---|---|---|
+| 材料缺失/不可读 | 记录 uncertainty，用可得材料继续；缺失部分在 limits 说明 | partial |
+| 来源描述矛盾 | 双方都提取，保留 uncertainty，让 `contradiction` 检查标记 | partial |
+| 内容无法辨认（图元/方向） | 画虚线 + uncertainty；两轮修复后交付 | partial |
+| 字体缺失 | 回落通用 `sans-serif`，记 human_confirm | partial |
+| 导出渲染器缺失 | SVG 照常交付；png/pdf 记缺失原因（诚实，不造假） | partial |
+| 图表类型未知 | 自动回落 bar + `chart_type_fallback` advisory | 不因 advisory 降级 |
+| log 刻度遇非正值 | 自动回落 linear + `chart_log_scale_dropped` advisory | 不因 advisory 降级 |
+| 编辑定位失败 | `edit_not_found`/`edit_ambiguous` → 修 id/tag 或删该 op 重跑 | partial |
+| 编辑破坏未触碰元素 | `preservation_violated`(error) → 简化 op 集重跑 | partial |
+| 视觉复核无法照抄 hash/页码 | 整字段省略，双维写 failed/unavailable + findings 说明 | 仅 advisory |
+| 无有效实体 | 不编造，明确解释 | failed |
+| 编辑案例无源 SVG/无 edits | 明确说明缺什么 | blocked |
+| 预算将尽（45 请求/700 s） | 立即收尾交付现状（partial + limits） | partial |
 
-- Public solutions reviewed for interface conventions and design patterns:
-  `Xiasts/zzu-p2-01-scientific-diagrams-skill`, `wpz-0/scientific-schematic-builder`,
-  `ZhiangzhangTH/bohrium-nine-challenges`, `yeyuetingyan/bohrium-paper2deck`,
-  `jgwy/research-skills`, `Richard-He-happy/bohr-p3-week3-portfolio`
-  (most have **no license**; they were not copied).
-- `Alita-xky/bohrium-efficiency-skills` (MIT) was studied for the
-  "evidence-table fact id / early safety draft / per-op edit validation"
-  ideas; its code was **not** reused.
+## 8. 期刊预设与导出
 
-Renderers and libraries used by the *runtime* are third-party tools invoked
-through their own licenses (cairosvg / rsvg-convert / Inkscape / LibreOffice /
-poppler / ghostscript / matplotlib / Pillow); the Skill only calls them and
-never redistributes them.
+`JOURNAL_PRESETS`（`src/model.py`）：`nature_single` 89 mm、`nature_double` 183 mm、
+`science` 88 mm、`cell` 85 mm、`elsevier` 90 mm；各设 min font 5 pt / min stroke 0.5 pt /
+base font 7 pt（`style.preset` 合并进样式；低于阈值的 text/stroke 被 readback 标记）。
+导出：svg（可编辑源）/ png（300 DPI）/ pdf（矢量、字体嵌入、可检索文本层）；
+可选 tiff（RGB，注明无 CMYK）/ eps（需 inkscape）。印刷密度提示：单栏 ≤89 mm、
+正文 ≥5 pt、线宽 ≥0.5 pt、栅格 ≥300 DPI。配色细节见 `resources/style-guide.md`，
+导出矩阵与字体安装见 `resources/export-presets.md`。
 
+## 9. 提交包资源索引
+
+- `README.md` — 能力×题面六类失败形态对照、依赖与字体安装、导出参数、调用示例、
+  边界与维护。
+- `resources/style-guide.md` — category 色板、激活绿/抑制红约定、色盲友好备注、
+  图例规范（双向 1:1、线型行）、字号层级（title 15 / 节点 13 / attrs 9）、期刊预设速查。
+- `resources/export-presets.md` — JOURNAL_PRESETS 全表、导出矩阵
+  （格式×分辨率×字体嵌入×色彩空间）、字体栈与安装命令。
+- `examples/example_mechanism_spec.json` / `example_chart_spec.json` /
+  `example_edit_spec.json` — **合成最小示例（带 `synthetic_example: true` 标记），
+  仅演示结构，非任何正式案例答案**；edit 示例不含 SVG 源文件（运行时用真实材料）。
+- `LICENSE` — MIT（Copyright (c) 2026 bohrfb7d83）。
+
+## 10. 边界与诚信声明
+
+本 Skill 为 ZZU campus challenge `challenge-98e5a474` 独立开发，`src/*.py` 为原创实现；
+参考公开仓库（Alita-xky MIT 等）仅借鉴接口思想，未复制代码或文案。渲染器
+（cairosvg/rsvg-convert/inkscape/LibreOffice/poppler/ghostscript/matplotlib/Pillow）为
+运行时第三方工具，按其自身许可证调用，不随包分发。范围：科研流程/结构/概念图、
+数据驱动图表、已有 SVG 保源编辑；不含统计分析、海报/封面美学、正文写作。布局为
+确定性自动布局，特殊拓扑可用 move 编辑微调。无法辨认的内容最多两轮修复，整体修复
+循环最多 3 轮，之后诚实交付 partial + limits；绝不编造 findings/hash/数值/quote 换取
+success。

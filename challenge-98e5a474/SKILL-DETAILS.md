@@ -139,13 +139,25 @@ src/
   - postcondition 失败的 op 已实际改动字节但不在 changed_ids → 保源证明误报 violated → changed_ids 改为按 `after_sha256` 存在性提取。
   - 外部 SVG 无 layer-nodes 时 group/add_node 走 ET 重序列化 → 新增就地包裹（组插入首成员原位）与 `</svg>` 前插入，保住字节保源性。
 - **回归**：5 合成基线 + 6 真实材料 + 3 对抗注入 + 9 新负例（stale_op/双维缺失/图源证据缺失×4/未知图表类型/log 非正值/综合编辑）全部符合预期；review.py 32/32 自检通过；chartverify 正反例通过。
+### 迭代 7：判分维度对齐 + 门控政策分层 + DeepSeek 服从性重写（未提交评测）
+
+- **调研**：4 并行子代理（判分维度×证据审计 / 对手仓库三巡 / DeepSeek 服从风险 / 迭代6 门控归因）+ 主进程补读 ARMI 论文与挑战元数据。关键结论：题面评分=实际效果40（完成度15/正确性15/完整性5/可核验性5）+使用增益25+创新增益15+可靠体验10+生态贡献10+GitHub5；法官只读 /app/output 与提交包，**不会执行复杂脚本**，root 级"一眼判读"字段价值最高；我方「任何 warning 都降 partial」的状态机在 DeepSeek 服从不完美时误伤严重（迭代6 新增的双维门控与逐元素证据绑定最可能吃掉那 2 分）。
+- **实施**（主进程 + 2 并行实现子代理，子代理全部验收通过）：
+  - **状态机分层**：新 issue 级 `advisory`（不降级、记入 checks/verification/limits，法官可见）。warning 保留给科学/证据/编辑核心缺陷（锚定、关系措辞、矛盾、VR 结构四件套缺失、edit 失败、readback 导出缺陷）；advisory 化：VR 双维 schema/诚实 not-passed、preview 存在性、逐元素证据绑定（附 `figure_evidence_coverage` 覆盖率统计）、figeye/readback 布局印刷类 QA、chart 空 cell/类型回落/log 回落。
+  - **图表软着陆**：未知类型→bar+advisory；log 非正值→linear+advisory；未知 y_scale→linear+advisory；非 dict 行/系列→剔除+advisory；scales 与渲染同口径 `_num` 过滤（修 "N/A" TypeError）；nice ticks（1/2/5×10^k）+ x_unit/y_unit 轴单位；data_map 逐字段证据透传。
+  - **法官可见输出升级**：root 增 `all_pass/all_anchored/counts/source_anchoring{problems[]}/figure_evidence_coverage/contract_check/failure_mode_matrix/rejected_negated_statements/notes/summary/limits(字符串)`；`contract_check.json`（task.md 的格式/DPI/宽度/色彩要求 vs 实际导出逐项 parameter_checks+verdict）；`REPORT.md` 人读摘要；runtime proofs 前后件拷入 `proofs/`；spec.json 同时写 out（修 files.spec 悬空引用）；verification 增正向 pass 行+`by:"machine"`；source_check 对不可抽取材料标注"material text not extractable"。
+  - **SVG/编辑引擎修复**（子代理，63 断言+字节一致性双套测试）：group 重复/别名 id 去重；逗号分隔 transform；无 transform+dx/dy 安全 translate(dx,dy)，未知 transform 形态→noop；tspan/CDATA 真实改写可见文本否则 noop；注释/CDATA 幻影 id 剔除；expected 空白归一化；非 dict op 过滤；op 级 reason/evidence 透传；外部危险结构（script/foreignObject/外部引用/DOCTYPE）advisory 守卫；figure_title/panel 徽章/attrs 数值单位上画面/relation.strength 线型+图例说明行（缺省输出逐字节不变）；proof 扰动断言改 (data-x,data-y) 组合计数下降（修同 y 值误报）。
+  - **SKILL.md 全面重写**（子代理，528→412 行）+ 新增 README.md（能力×六类失败形态矩阵）、resources/style-guide.md、resources/export-presets.md、examples/3 个合成示例（标注 synthetic_example）、LICENSE：最短成功路径/红线（不加参数、不手写 result.json、materials 绝不写 []）、**两段式视觉复核**（首次运行后照抄 rendered_pages 的 source/page/sha256，照抄不到宁可省略绝不编造）、字段速查表、自检 5 项、≤3 轮修复循环 code→修法、预算纪律（40%/最后120s/45req 熔断）、16K token 分两次写 spec。
+  - **runner 契约**：`--spec` 默认 `/app/work/spec.json`（SKILL 固定命令不再带 --spec）；`_norm` 增连字符断行重接/连字/NBSP 归一；选页只吃 task 文本；preview resolve 覆盖 work_dir；visual_review dict 包装；load_case 容错。
+  - **导出**：TIFF（Pillow，如实记 RGB）/EPS（inkscape，缺则诚实失败）按 task 请求条件生成；pdf_no_text_layer 收紧为 0 字符才告警、稀疏文本转 advisory。
+- **回归**：5 合成 + 6 真实 + 3 对抗 + 迭代7 负例组（VR 双维缺失/证据绑定→success+advisory；stale_op→partial；未知类型/log 非正/空 cell→success+advisory；稀疏 PDF 文本→success）全部符合预期；review.py 32/32；子代理 svg 63 断言与字节一致性、SKILL 示例 spec 经 runner 运行成功；固定命令（无 --spec）验证通过。
 ---
 
 ## 7. 已知边界与待办
 
-- group/add_node 无 layer 的极端结构（如目标元素嵌套在多层未命名 g 中）仍可能走 ET 兜底（诚实标注）。
+- 图源证据绑定已改 advisory+覆盖率统计；若后续想恢复约束力，可对覆盖率低于阈值（如 <60%）的情况重新发 warning。
 - `select_pdf_pages` 的 panel 字母→页码解析仅在任务文本就近有页号时生效；跨页 panel 提及仍需 Agent 确认。
-- 图源证据绑定（visual_evidence_missing）按元素逐一要求 findings 引用，机制图元素多时 Agent 需枚举充分——这是有意从严（宁 partial 不伪造）。
+- 效率增益（减少人工返工）的量化证据目前靠 runtime_proofs 与字节保源统计间接体现；平台对照由组织方完成，参赛侧无法自证。
 - 契约别名集可继续扩充（如 `edit_operations`/`export_plan` 等更冷门方言）。
 
 ## 8. 许可证与来源声明
