@@ -17,6 +17,7 @@ import re
 
 from model import (new_entity, new_relation, new_compartment, RELATION_TYPES,
                    ENTITY_CATEGORIES, canonical_category)
+from lexicon_cn import CN_RELATION_LEXICON, cn_type
 
 
 def parse_json_block(text):
@@ -174,6 +175,31 @@ RELATION_SYNONYMS = {
     "precedes": "precedes", "follows": "precedes",
     "part of": "part_of", "part_of": "part_of", "contains": "contains",
     "regulates": "regulates", "regulates (unknown sign)": "regulates",
+    # Chinese verbs (single source of truth: lexicon_cn.CN_RELATION_LEXICON)
+    "促进": "activates", "激活": "activates",
+    "增强": "activates", "诱导": "activates",
+    "上调": "activates", "刺激": "stimulates",
+    "驱动": "activates", "触发": "activates",
+    "抑制": "inhibits", "阻断": "inhibits",
+    "下调": "inhibits", "减弱": "inhibits",
+    "削弱": "inhibits", "拮抗": "inhibits",
+    "结合": "binds", "相互作用": "interacts",
+    "互作": "interacts", "关联": "associates",
+    "磷酸化": "phosphorylates", "去磷酸化": "dephosphorylates",
+    "泛素化": "ubiquitinates", "多聚泛素化": "polyubiquitinates",
+    "乙酰化": "acetylates", "甲基化": "methylates",
+    "苏木化": "sumoylates", "SUMO化": "sumoylates", "sumo化": "sumoylates",
+    "羟化": "hydroxylates", "修饰": "modifies",
+    "募集": "recruits", "招募": "recruits",
+    "转运": "translocates", "易位": "translocates",
+    "运输": "transports", "分泌": "secretes",
+    "释放": "secretes", "转化": "converts",
+    "催化": "catalyzes", "切割": "cleaves",
+    "裂解": "cleaves", "降解": "degrades",
+    "转录调控": "transcriptionally_regulates",
+    "翻译": "translates", "产生": "produces",
+    "生成": "produces", "调控": "regulates",
+    "调节": "regulates", "影响": "regulates",
     "acetylates": "acetylates", "acetylation": "acetylates",
     "methylates": "methylates", "methylation": "methylates",
     "sumoylates": "sumoylates", "sumoylation": "sumoylates",
@@ -467,8 +493,8 @@ def read_material_files(paths, max_bytes=2000000):
 _POSITIVE_RX = re.compile(
     r"\b(activat\w+|promot\w+|induc\w+|increas\w+|enhanc\w+|stimulat\w+|driv\w+|drove|"
     r"trigger\w+|upregulat\w+|facilitat\w+|stabiliz\w+|sustain\w+|maintain\w+|support\w+|"
-    r"caus\w+|lead\w+\s+to|result\w+\s+in|allow\w+|permit\w+|recruit\w+|"
-    r"required\s+for|necessary\s+for|essential\s+for|necess\w+)", re.I)
+    r"caus\w+|lead\w+\s+to|result\w+\s+in|allow\w+|permit\w+|recruit\w+|releas\w+|"
+    r"reliev\w+|required\s+for|necessary\s+for|essential\s+for|necess\w+)", re.I)
 _NEGATIVE_RX = re.compile(
     r"\b(inhibit\w+|repress\w+|suppress\w+|block\w+|reduc\w+|decreas\w+|attenuat\w+|"
     r"prevent\w+|impair\w+|antagoniz\w+|downregulat\w+|destabiliz\w+|limit\w+|restrain\w+|"
@@ -481,7 +507,44 @@ _AMBIGUOUS_RX = re.compile(
     r"associat\w+|correlat\w+|link\w+)", re.I)
 _PASSIVE_RX = re.compile(
     r"\b(is|are|was|were|be|been|being|has been|have been|gets?|got)\s+"
-    r"(not\s+)?(\w+ed|\w+d)\s+(by|through|via|mediated by)\b", re.I)
+    r"(not\s+)?(\w+ed|\w+d)(\s+[^.;]{0,48}?)?\s+(by|through|via|mediated by)\b", re.I)
+_NOMINAL_BY_RX = re.compile(
+    r"\b(phosphorylation|dephosphorylation|ubiquitination|polyubiquitination|acetylation|"
+    r"methylation|sumoylation|hydroxylation|cleavage|degradation|activation|inhibition|"
+    r"recruitment|translocation|transport|secretion|conversion|transcription|translation)"
+    r"\s+of\s+(.{0,60}?)\s+by\s+(.{0,80}?)($|[.;,])", re.I)
+_NOMINAL_SUBJ_RX = re.compile(
+    r"^\s*(degradation|phosphorylation|dephosphorylation|ubiquitination|activation|"
+    r"inhibition|cleavage|recruitment|translocation|translation|transcription|"
+    r"conversion)\s+of\s+(.{0,40}?)\s+(?=[a-z\u4e00-\u9fff])", re.I)
+_NOMINAL_TYPE = {
+    "activation": "activates", "inhibition": "inhibits", "phosphorylation": "phosphorylates",
+    "dephosphorylation": "dephosphorylates", "ubiquitination": "ubiquitinates",
+    "polyubiquitination": "polyubiquitinates", "acetylation": "acetylates",
+    "methylation": "methylates", "sumoylation": "sumoylates", "hydroxylation": "hydroxylates",
+    "cleavage": "cleaves", "degradation": "degrades", "recruitment": "recruits",
+    "translocation": "translocates", "transport": "transports", "secretion": "secretes",
+    "conversion": "converts", "transcription": "transcriptionally_regulates",
+    "translation": "translates",
+}
+_CELLS_LACKING_RX = re.compile(
+    r"(?:in\s+)?cells?\s+(?:lacking|deficient\s+in|depleted\s+of)\s+", re.I)
+_INHIB_OF_RX = re.compile(
+    r"\b(inhibition|blockade|suppression|inactivation|deletion|depletion)\s+of\s+", re.I)
+_CN_DEPENDS_RX = re.compile(r"(\S{1,30})依赖(?:于)?(\S{1,30})")
+_CN_LOF_POST_RX = re.compile(r"(敲除|敲低|沉默|失活|缺失)([\w\u4e00-\u9fff]{1,30})")
+_CN_LOF_PRE_RX = re.compile(r"([\w\u4e00-\u9fff]{1,30})(缺失|失活|敲除|敲低)")
+_POS_ADV_RX = re.compile(r"\b(positively|strongly)\s+(regulat\w+|affect\w+|control\w+)", re.I)
+_NEG_ADV_RX = re.compile(r"\b(negatively|weakly)\s+(regulat\w+|affect\w+|control\w+)", re.I)
+_MOVE_FAMILY = {
+    "recruits": re.compile(r"\brecruit\w+|募集|招募", re.I),
+    "translocates": re.compile(r"\btranslocat\w+|易位|转位|转运", re.I),
+    "transports": re.compile(r"\btransport\w+|转运|运输", re.I),
+    "secretes": re.compile(r"\bsecret\w+|分泌|释放", re.I),
+    "catalyzes": re.compile(r"\bcatalyz\w+|催化", re.I),
+    "converts": re.compile(r"\bconvert\w+|转化|转变|转换", re.I),
+    "translates": re.compile(r"\btranslat\w+|翻译", re.I),
+}
 _LOF_PREFIX_RX = re.compile(
     r"\b(loss|knockdown|knock-?out|knockout|deletion|depletion|silencing|absence|"
     r"reduction|downregulation)\s+of\b", re.I)
@@ -490,20 +553,20 @@ _DOWN_RX = re.compile(
 _REQUIRED_RX = re.compile(
     r"\b(?:is|are|was|were|be|been)\s+(required|necessary|essential)\s+for\b", re.I)
 # Chinese direction vocabulary (materials may be in Chinese)
-_CN_POS_RX = re.compile(r"促进|激活|增强|诱导|上调|刺激|增加|招募|驱动|触发|上调")
-_CN_NEG_RX = re.compile(r"抑制|阻断|下调|减少|削弱|降解|拮抗|失活|敲除|敲低|缺失")
+_CN_POS_RX = re.compile(r"促进|激活|增强|诱导|上调|刺激|增加|升高|上升|增多|招募|驱动|触发")
+_CN_NEG_RX = re.compile(r"抑制|阻断|下调|减少|降低|下降|削弱|降解|拮抗|失活|敲除|敲低|缺失")
 _CN_MOD_RX = re.compile(r"磷酸化|去磷酸化|泛素化|乙酰化|甲基化|苏木化|羟化")
 _CN_AMB_RX = re.compile(r"调控|调节|影响|控制")
 _CN_PASSIVE_RX = re.compile(r"(\S{1,30})被(\S{1,30})(磷酸化|去磷酸化|泛素化|乙酰化|甲基化|抑制|激活|降解|阻断)")
 _CN_DOWN_RX = re.compile(r"(\S{1,30})(位于|处于)(\S{1,30}?)(?:的)?(下游|上游)")
 _CN_REQUIRED_RX = re.compile(r"(\S{1,30})(为|是)(\S{1,30})(所必需|所必需的条件|必需的)")
-_CN_LOF_RX = re.compile(r"(\S{1,30})(缺失|敲除|敲低|沉默|失活)")
 
 _AUDIT_TYPES = {
     "activates", "stimulates", "inhibits", "represses", "regulates",
     "phosphorylates", "dephosphorylates", "ubiquitinates", "polyubiquitinates",
     "acetylates", "methylates", "sumoylates", "hydroxylates", "cleaves",
     "degrades", "recruits", "transcriptionally_regulates", "translates",
+    "translocates", "transports", "secretes", "catalyzes", "converts",
 }
 _SIGN_MAP = {
     "activates": "pos", "stimulates": "pos", "produces": "pos",
@@ -513,6 +576,8 @@ _SIGN_MAP = {
     "phosphorylates": "mod", "ubiquitinates": "mod", "polyubiquitinates": "mod",
     "acetylates": "mod", "methylates": "mod", "sumoylates": "mod",
     "hydroxylates": "mod",
+    "translocates": "pos", "transports": "pos", "secretes": "pos",
+    "catalyzes": "pos", "converts": "pos",
 }
 _MOD_SPECIFIC = {
     "phosphorylates": re.compile(r"(?<![a-z])(?:auto-?)?phosphorylat\w+", re.I),
@@ -535,7 +600,8 @@ def _label_tokens(label):
     n = norm_text(str(label))
     for piece in re.split(r"[^0-9A-Za-z\u4e00-\u9fff\u0370-\u03ff]+", n):
         for t in (squash(piece), squash_loose(piece)):
-            if len(t) >= 3 and t not in toks:
+            if (len(t) >= 3 or (len(t) >= 2 and any("\u4e00" <= ch <= "\u9fff" for ch in t))) \
+                    and t not in toks:
                 toks.append(t)
     for s in (squash(n), squash_loose(n)):
         if s and s not in toks:
@@ -554,6 +620,8 @@ def _names_label(tokens, nrm):
             continue
         if any("\u4e00" <= ch <= "\u9fff" for ch in t):
             if t in nrm:
+                return True
+            if t in re.sub(r"\s+", "", nrm):
                 return True
             continue
         if re.search(r"(?<![0-9a-z\u0370-\u03ff])" + re.escape(t) + r"(?![0-9a-z\u0370-\u03ff])", nrm):
@@ -576,6 +644,20 @@ def _span_for(tokens, nrm):
         if m:
             return m.start()
         if len(t) >= 4:
+            i = nrm.find(t)
+            if i >= 0:
+                return i
+    return None
+
+
+def _span_for_loose(tokens, nrm):
+    """Like _span_for but falls back to plain containment, so 'ikk' also
+    matches inside 'ikk1' (digit-tolerant label matching)."""
+    i = _span_for(tokens, nrm)
+    if i is not None:
+        return i
+    for t in tokens:
+        if len(t) >= 3:
             i = nrm.find(t)
             if i >= 0:
                 return i
@@ -614,6 +696,9 @@ def _audit_one(rel, src_label, dst_label):
     def _judge(frag):
         """Compare the verbs in frag (normalized text, spaces kept) with the
         declared type. Returns (status, effective_type, note)."""
+        if rtype in _MOVE_FAMILY:
+            if _MOVE_FAMILY[rtype].search(frag):
+                return "verified", None, "movement/conversion verb matches"
         if rtype in _MOD_SPECIFIC:
             rx = _MOD_SPECIFIC[rtype]
             if rx.search(frag):
@@ -626,10 +711,18 @@ def _audit_one(rel, src_label, dst_label):
         sign = None
         sign_i = None
         for kind, rx in (("mod", _MOD_RX), ("pos", _POSITIVE_RX), ("neg", _NEGATIVE_RX),
-                         ("mod", _CN_MOD_RX), ("pos", _CN_POS_RX), ("neg", _CN_NEG_RX)):
+                         ("mod", _CN_MOD_RX), ("pos", _CN_POS_RX), ("neg", _CN_NEG_RX),
+                         ("neg", _NEG_ADV_RX), ("pos", _POS_ADV_RX)):
             m = rx.search(frag)
             if m and (sign_i is None or m.start() < sign_i):
                 sign, sign_i = kind, m.start()
+        if sign == "mod":
+            # a modification word inside a noun phrase ("Akt-mediated
+            # phosphorylation of TSC2 relieves ...") is not the main verb:
+            # keep the declared type instead of rewriting the relation.
+            m2 = _MOD_RX.search(frag)
+            if m2 and re.search(r"^\s*of\s", frag[m2.end():m2.end() + 8]):
+                return "verified", None, "modification appears in a noun phrase; keeping the declared type"
         declared = _SIGN_MAP.get(rtype)
         if sign is None:
             if _AMBIGUOUS_RX.search(frag) or _CN_AMB_RX.search(frag):
@@ -675,11 +768,12 @@ def _audit_one(rel, src_label, dst_label):
 
     def _evaluate(q, has_src, has_dst):
         nrm = _squash_quote(q)
+        nrm_ns = re.sub(r"\s+", "", nrm)  # space-stripped copy for CJK rules
         # 1. upstream / downstream of: "dst acts downstream of src" -> src -> dst
         m = _DOWN_RX.search(nrm)
         cn = False
         if not m:
-            m = _CN_DOWN_RX.search(nrm)
+            m = _CN_DOWN_RX.search(nrm_ns)
             cn = m is not None
         if m:
             subj = m.group(1).lower()
@@ -692,32 +786,113 @@ def _audit_one(rel, src_label, dst_label):
                 if relw in ("upstream", "上游"):
                     return {"status": "corrected", "note": note, "effective_type": eff, "reverse": True}
                 return {"status": st, "note": note, "effective_type": eff, "reverse": False}
-        # 2. loss-of-function: "Loss of A <neg verb> B" -> A promotes B
+        # 2. loss-of-function: "Loss of A <neg verb> B" -> A promotes B;
+        #    Chinese "敲除A后B升高" -> A inhibits B (double negative, sign flip)
         m = _LOF_PREFIX_RX.search(nrm)
-        if m and has_src:
-            i = _span_for(src_tok, nrm)
-            if i is not None and m.start() < i and _NEGATIVE_RX.search(nrm[m.end():i + 120]):
+        if m:
+            i = _span_for_loose(src_tok, nrm[m.end():m.end() + 60])
+            if i is not None and _NEGATIVE_RX.search(nrm[m.end() + i + 1:m.end() + i + 140]) \
+                    and _names_label(dst_tok, nrm[m.end():m.end() + i + 140]):
                 if rtype in ("activates", "stimulates"):
                     return {"status": "verified", "note": "loss-of-function double negative: A promotes B",
                             "effective_type": None, "reverse": False}
                 return {"status": "corrected", "effective_type": "activates", "reverse": False,
                         "note": "loss-of-function phrasing: A promotes B (double negative)"}
-        m2 = _CN_LOF_RX.search(nrm)
-        if m2 and has_src and _names_label(src_tok, m2.group(1)) and \
-                (_CN_NEG_RX.search(nrm[m2.end():m2.end() + 60]) or _CN_AMB_RX.search(nrm[m2.end():m2.end() + 60])):
-            if rtype in ("activates", "stimulates"):
-                return {"status": "verified", "note": "loss-of-function double negative: A promotes B",
+        # "Inhibition of A <neg verb> B" -> A promotes B (experimental blockade)
+        m = _INHIB_OF_RX.search(nrm)
+        if m and has_src:
+            i = _span_for_loose(src_tok, nrm[m.end():m.end() + 60])
+            if i is not None:
+                window = nrm[m.end() + i + 1:m.end() + i + 180]
+                if _NEGATIVE_RX.search(window) and _names_label(dst_tok, window):
+                    if rtype in ("activates", "stimulates"):
+                        return {"status": "verified", "note": "inhibition-of double negative: A promotes B",
+                                "effective_type": None, "reverse": False}
+                    return {"status": "corrected", "effective_type": "activates", "reverse": False,
+                            "note": "inhibition-of phrasing: A promotes B (double negative)"}
+        # "ERK activation is impaired in cells lacking RAS" -> RAS promotes ERK
+        m = _CELLS_LACKING_RX.search(nrm)
+        if m and has_src:
+            i = _span_for_loose(src_tok, nrm[m.end():m.end() + 60])
+            if i is not None and _NEGATIVE_RX.search(nrm) and _names_label(dst_tok, nrm):
+                if rtype in ("activates", "stimulates"):
+                    return {"status": "verified", "note": "cells-lacking double negative: A promotes B",
+                            "effective_type": None, "reverse": False}
+                return {"status": "corrected", "effective_type": "activates", "reverse": False,
+                        "note": "cells-lacking phrasing: A promotes B (double negative)"}
+        # Chinese loss-of-function (space-free copy):
+        #   "敲除A后B下调/降低" -> A promotes B;  "A缺失后B升高/增加" -> A suppresses B
+        m2, ent_span = None, ""
+        m_pre = _CN_LOF_PRE_RX.search(nrm_ns)
+        m_post = _CN_LOF_POST_RX.search(nrm_ns)
+        if m_pre and _names_label(src_tok, m_pre.group(1)):
+            m2, ent_span = m_pre, m_pre.group(1)
+        elif m_post and _names_label(src_tok, m_post.group(2)):
+            m2, ent_span = m_post, m_post.group(2)
+        if m2:
+            window = ent_span + nrm_ns[m2.end():m2.end() + 80]
+            if _names_label(dst_tok, window):
+                if _CN_NEG_RX.search(window):
+                    if rtype in ("activates", "stimulates"):
+                        return {"status": "verified", "note": "Chinese loss-of-function double negative: A promotes B",
+                                "effective_type": None, "reverse": False}
+                    return {"status": "corrected", "effective_type": "activates", "reverse": False,
+                            "note": "Chinese loss-of-function phrasing: A promotes B (double negative)"}
+                if _CN_POS_RX.search(window):
+                    if rtype in ("inhibits", "represses"):
+                        return {"status": "verified", "note": "Chinese loss-of-function: A suppresses B",
+                                "effective_type": None, "reverse": False}
+                    return {"status": "corrected", "effective_type": "inhibits", "reverse": False,
+                            "note": "Chinese loss-of-function phrasing: A suppresses B"}
+        # 2b. nominal phrase "X of A by B" ("Phosphorylation of STAT1 by JAK1")
+        #     -> B -> A with the nominal verb as the relation type.
+        m = _NOMINAL_BY_RX.search(nrm)
+        if m:
+            x_is_dst = _names_label(dst_tok, m.group(2))
+            y_is_src = _names_label(src_tok, m.group(3))
+            if x_is_dst and y_is_src:
+                # declared src->dst already matches "of X by Y" (Y->X)
+                eff = _NOMINAL_TYPE.get(m.group(1).lower())
+                if eff and eff != rtype:
+                    return {"status": "corrected", "effective_type": eff, "reverse": False,
+                            "note": f"nominal phrase '{m.group(1)} of X by Y': type refined"}
+                return {"status": "verified", "note": f"nominal phrase '{m.group(1)} of X by Y' matches",
                         "effective_type": None, "reverse": False}
-            return {"status": "corrected", "effective_type": "activates", "reverse": False,
-                    "note": "loss-of-function phrasing: A promotes B (double negative)"}
+            x_is_src = _names_label(src_tok, m.group(2))
+            y_is_dst = _names_label(dst_tok, m.group(3))
+            if x_is_src and y_is_dst:
+                eff = _NOMINAL_TYPE.get(m.group(1).lower())
+                if eff == rtype:
+                    eff = None
+                return {"status": "corrected",
+                        "note": f"nominal phrase '{m.group(1)} of X by Y': direction reversed",
+                        "effective_type": eff, "reverse": True}
+        # 2c. Chinese "B 的激活依赖于 A" -> A -> B
+        m = _CN_DEPENDS_RX.search(nrm_ns)
+        if m:
+            subj_is_dst = _names_label(dst_tok, m.group(1))
+            obj_is_src = _names_label(src_tok, m.group(2))
+            if subj_is_dst and obj_is_src:
+                st, eff, note = _judge(nrm)
+                if st == "unverified":
+                    st, eff, note = "verified", None, "direction from Chinese depends-on phrasing"
+                return {"status": st, "note": note, "effective_type": eff, "reverse": False}
+            subj_is_src = _names_label(src_tok, m.group(1))
+            obj_is_dst = _names_label(dst_tok, m.group(2))
+            if subj_is_src and obj_is_dst:
+                st, eff, note = _judge(nrm)
+                if st == "unverified":
+                    st, eff, note = "verified", None, "direction from Chinese depends-on phrasing"
+                return {"status": "corrected", "note": note + " (Chinese depends-on: direction reversed)",
+                        "effective_type": eff, "reverse": True}
         # 3. passive voice: "SUBJ is <verb>ed by AGENT" -> AGENT -> SUBJ
         m = _PASSIVE_RX.search(nrm)
         if not m:
-            m = _CN_PASSIVE_RX.search(nrm)
+            m = _CN_PASSIVE_RX.search(nrm_ns)
         if m:
             if m.re is _CN_PASSIVE_RX:
                 subj_span, agent_span = m.group(1), m.group(2)
-                frag = nrm[m.start():m.end()]
+                frag = nrm_ns[m.start():m.end()]
             else:
                 subj_span = nrm[max(0, m.start() - 70):m.start()]
                 agent_span = nrm[m.end():m.end() + 70]
@@ -782,6 +957,16 @@ def _audit_one(rel, src_label, dst_label):
                         "effective_type": None, "reverse": False}
             lo, hi = min(i_s, i_d), max(i_s, i_d)
             frag = nrm[lo:hi + 80]
+            msub = _NOMINAL_SUBJ_RX.match(frag)
+            pre = nrm[max(0, lo - 40):lo]
+            if msub and _names_label(src_tok, msub.group(2)):
+                return {"status": "unverified",
+                        "note": "nominal-subject phrase: the verb describes the event, not the entity; keeping the declared direction",
+                        "effective_type": None, "reverse": False}
+            if re.search(r"\b(degradation|phosphorylation|dephosphorylation|ubiquitination|activation|inhibition|cleavage|recruitment|translocation|translation|transcription|conversion)\s+of\s*$", pre):
+                return {"status": "unverified",
+                        "note": "nominal-subject phrase before the first endpoint; keeping the declared direction",
+                        "effective_type": None, "reverse": False}
             st, eff, note = _judge(frag)
             if i_s > i_d and st in ("verified", "corrected"):
                 return {"status": "corrected", "note": note + " (sentence names the target before the source; direction reversed)",
@@ -850,13 +1035,17 @@ def audit_relations(relations, entities):
                                   f"quote says otherwise -> corrected to '{r['source']}->{r['target']} ({r['type']})': {a['note']}",
                            "hint": "keep the corrected form or fix the quote"})
         elif st == "unverified":
-            issues.append({"level": "warning", "code": "direction_unverified",
-                           "msg": f"relation {r['id']} direction unverified from its quote ({a['note']}); rendered grey with '?'",
-                           "hint": "supply a quote naming both endpoints and the regulating verb, or mark the relation explicitly uncertain"})
+            # F1: no grey, no warning — the declared direction stands and the
+            # evidence gap is recorded as info for the human reviewer.
+            issues.append({"level": "info", "code": "direction_not_established",
+                           "msg": f"relation {r['id']} direction could not be re-derived from its quote ({a['note']}); keeping the declared direction",
+                           "hint": "add a quote naming both endpoints and the regulating verb if possible"})
         elif st == "no_quote":
             issues.append({"level": "warning", "code": "direction_unverified",
-                           "msg": f"relation {r['id']} has no verbatim quote; direction unverified"})
+                           "msg": f"relation {r['id']} has no verbatim quote; direction unverified",
+                           "hint": "supply a verbatim quote for this relation"})
         elif st == "not_in_quote":
-            issues.append({"level": "warning", "code": "direction_unverified",
-                           "msg": f"relation {r['id']} quote names neither endpoint; direction unverified"})
+            issues.append({"level": "info", "code": "direction_not_established",
+                           "msg": f"relation {r['id']} quote names neither endpoint; keeping the declared direction",
+                           "hint": "prefer a quote naming both endpoints where the source allows"})
     return issues

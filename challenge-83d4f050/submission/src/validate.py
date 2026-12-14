@@ -37,7 +37,8 @@ def _seg_seg_cross(p1, p2, p3, p4):
            ((d3 > 0 and d4 < 0) or (d3 < 0 and d4 > 0))
 
 
-def check_diagram(entities, relations, positions, canvas, style=None, compartments=None):
+def check_diagram(entities, relations, positions, canvas, style=None, compartments=None,
+                   data_encoding=None):
     style = style or {}
     issues = []
     ids = [e["id"] for e in entities]
@@ -128,15 +129,40 @@ def check_diagram(entities, relations, positions, canvas, style=None, compartmen
         if unassigned:
             issues.append({"level": "info", "code": "no_compartment",
                            "msg": f"{len(unassigned)} entities have no compartment: {unassigned}"})
-    # 10. legend consistency: a custom fill/stroke not matching the category palette
+    # 10. legend consistency: a custom fill/stroke not matching the category
+    # palette must be explained, either by a data_encoding channel in the
+    # legend or by a legend_note on the entity.
+    enc_fills, enc_strokes, enc_widths = set(), set(), set()
+    for ch in (data_encoding or []):
+        if not isinstance(ch, dict):
+            continue
+        vals = {(it.get("value") if isinstance(it, dict) else None) for it in (ch.get("items") or [])}
+        if ch.get("channel") == "fill":
+            enc_fills |= vals
+        elif ch.get("channel") == "stroke":
+            enc_strokes |= vals
+        elif ch.get("channel") == "width":
+            enc_widths |= {str(v) for v in vals}
     for e in entities:
         from model import ENTITY_CATEGORIES as CAT
         cat = e.get("category", "other")
         default_fill, default_stroke = CAT.get(cat, CAT["other"])["fill"], CAT.get(cat, CAT["other"])["stroke"]
-        if (e.get("style") or {}).get("fill") and e["style"]["fill"] != default_fill:
+        st = e.get("style") or {}
+        note = st.get("legend_note")
+        if st.get("fill") and st["fill"] != default_fill \
+                and st["fill"] not in enc_fills and not note:
             issues.append({"level": "warning", "code": "legend_mismatch",
                            "msg": f"entity {e['id']} has custom fill that the legend does not explain",
                            "hint": "document the custom color in the legend or use the category palette"})
+        if st.get("stroke") and st["stroke"] != default_stroke \
+                and st["stroke"] not in enc_strokes and not note:
+            issues.append({"level": "warning", "code": "legend_mismatch",
+                           "msg": f"entity {e['id']} has custom stroke that the legend does not explain",
+                           "hint": "document the custom color in the legend or use the category palette"})
+        if st.get("stroke_width") and str(st["stroke_width"]) not in enc_widths and not note:
+            issues.append({"level": "warning", "code": "legend_mismatch",
+                           "msg": f"entity {e['id']} has custom stroke width that the legend does not explain",
+                           "hint": "document the width mapping in the legend or drop the custom width"})
     # 11. arrow shape sanity (each arrow type is a defined marker)
     for r in relations:
         if r.get("arrow") not in ARROW_TYPES:
@@ -323,15 +349,24 @@ def check_biology(entities, relations, compartments=None, style=None):
     from model import ENTITY_CATEGORIES, MEMBRANE_CATEGORIES
     issues = []
     comp_by_id = {c["id"]: c for c in (compartments or [])}
-    # membrane-role entities must sit on a membrane compartment
+    # membrane-role entities must sit on a membrane compartment — but only
+    # when the figure actually has one; a material without spatial statements
+    # must not be punished (info instead of error).
+    has_membrane = any((c.get("style") or {}).get("shape") == "membrane"
+                       for c in comp_by_id.values())
     for e in entities:
         if e.get("category") in MEMBRANE_CATEGORIES:
             c = comp_by_id.get(e.get("compartment") or "")
             shape = ((c or {}).get("style") or {}).get("shape")
             if not c or shape != "membrane":
-                issues.append({"level": "error", "code": "receptor_off_membrane",
-                               "msg": f"entity {e['id']} ({e['label']}, category {e['category']}) must sit on a membrane compartment",
-                               "hint": "assign it to the membrane compartment (style.shape='membrane')"})
+                if has_membrane:
+                    issues.append({"level": "error", "code": "receptor_off_membrane",
+                                   "msg": f"entity {e['id']} ({e['label']}, category {e['category']}) must sit on the membrane compartment",
+                                   "hint": "assign it to the membrane compartment (style.shape='membrane')"})
+                else:
+                    issues.append({"level": "info", "code": "membrane_not_stated",
+                                   "msg": f"entity {e['id']} ({e['label']}) is a membrane-role entity but the source states no membrane compartment",
+                                   "hint": "add a membrane compartment if the source locates it there"})
     # WCAG AA: label text on a custom node fill must keep >= 4.5:1 contrast
     text_color = "#111111"
     for e in entities:

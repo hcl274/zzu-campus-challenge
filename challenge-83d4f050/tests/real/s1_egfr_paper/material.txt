@@ -1,0 +1,11 @@
+EGFR signaling in human epithelial cells.
+
+Stimulation of quiescent cells with EGF promotes dimerization of the EGFR.
+Binding of the ligand induces dimerization of EGFR. This binding activates the
+receptor tyrosine kinase, leading to trans-autophosphorylation of the
+cytoplasmic domain. Phosphorylated EGFR recruits GRB2, and SOS is recruited to
+the receptor by GRB2. Assembly of the GRB2-SOS complex promotes exchange of GDP
+for GTP on RAS. RAS activates RAF, which phosphorylates MEK; MEK in turn
+phosphorylates ERK. Phosphorylated ERK translocates to the nucleus and
+activates transcription factors such as ELK1, thereby inducing target gene
+expression.

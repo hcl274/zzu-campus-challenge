@@ -27,3 +27,15 @@
 {"role": "user", "content": "查询提交状态。"}
 {"role": "tool", "content": "GET /api/attempts/158278 -> changelog「未进入沙盒测评 · 格式不匹配(不扣次数)：outputs/ 缺少顶层 SKILL.md；results/ 缺少顶层 SKILL.md」。"}
 {"role": "assistant", "content": "定位：Harbor Skill 提交要求 SKILL.md 位于 outputs/ 顶层（resources 同层），之前误用 --skill 打包到 skills/。修正为 --outputs submission（SKILL.md + src/ + GITHUB_URL.txt 均在顶层），重新预检并提交。"}
+{"role": "user", "content": "开始迭代3：按四波提升计划实现——方向审计、受体图标与跨膜门禁、draw.io双源、可编辑性往返证明、证据分级与PTM徽标扩充、WCAG与确定性、图例四语言；完成后推送GitHub，不提交平台。"}
+{"role": "assistant", "content": "extract.py 新增 audit_relations：每条有向关系重读自身逐字引文重推方向，覆盖被动语态/upstream-downstream/required-for/loss-of-function/中文句式/最早动词优先/自环豁免；判定 verified/corrected/unverified/no_quote/not_in_quote，corrected 自动翻转端点或更正类型，unverified 渲染灰虚线+?。"}
+{"role": "assistant", "content": "修复审计器回归：squash 丢空格致词边界失效（改空格保留归一化）；EGF⊂EGFR 子串误匹配（词边界感知标签匹配）；被动语态判定逻辑错误；downstream 主宾语颠倒；autophosphorylates 词边界；中文长句 \\S{1,30} 回溯；15 项单元用例全对。"}
+{"role": "assistant", "content": "model.py 新增 receptor/ion_channel/transporter 类别与 11 种关系类型（acetylates/methylates/sumoylates/hydroxylates/polyubiquitinates/transcriptionally_regulates/translates/cleaves/degrades/recruits/secretes）+ PTM_BADGES（+P/-P/Ub(n)/Ac/Me/SUMO/OH/Cut/Deg/Tx/Tl）+ EVIDENCE_STYLES 证据线型 + 区室规范排序。"}
+{"role": "assistant", "content": "icons.py（12 图标纯标准库）与 drawio.py（同 layout 的 mxGraph 双源）由子代理完成并自测通过；layout.py 膜区室改两段式布局（胞内分子在上、受体骑跨双层带并留缺口）；svg.py 支持受体图标节点、WCAG 4.5:1 文字色、四语言图例、证据分级线型；validate.py 新增 receptor_off_membrane/wcag_low_contrast/over_dense 门禁。"}
+{"role": "assistant", "content": "runner.py 接入方向审计与 check_biology，导出 diagram.drawio，editability_proof.json 在副本上改名→重导出PNG→像素校验证明可编辑；verification 增加 layout_fingerprint。"}
+{"role": "assistant", "content": "测试扩充：新增 MAPK（EGFR 受体跨膜）/NF-κB（TNFR1+Ub+LOF）/PI3K（INSR+被动语态）三套自撰真实材料回归 + spec_direction_flip 负例；jakstat/pi3k 测试材料修正弱引文。15 用例全通过；真实通路 5 套 success + 二次渲染字节一致 + editability=proven + drawio=true。"}
+{"role": "assistant", "content": "gain_check.py 升级为 8 类缺陷注入矩阵（unsourced/number/paraphrase/flip/dangling/receptor_off_membrane/contradiction/unknown_category），实测 8/8 拦截，flip 被自动更正为正确方向；GAIN_REPORT.md 重新生成。"}
+{"role": "assistant", "content": "提交包检查：11 个 UTF-8 文本文件、合计约 198KB、无符号链接、无二进制成品、无测试用例混入；SKILL.md 含使用说明与最小调用示例（题面无 SUBMISSION.md 要求）；GITHUB_URL.txt 第一行仓库链接、第二行 SKILL.md。"}
+{"role": "assistant", "content": "经 Contents API 推送 GitHub（github.com git 端点 503），核验远端内容与本地一致并匿名可访问；本地 reset 同步远端 ac7877f。执行 playground submit --dry-run 预检通过（outputs/SKILL.md 顶层 + src/）。"}
+{"role": "user", "content": "整理提交材料：只提交 Skill 和必要资源；检查最新题面是否要求 SUBMISSION.md；按 50 文件/500KB/2MB/无符号链接约束检查；GITHUB_URL 验证匿名可访问；保存日志并执行官方预检；预检通过且具备资格后正式提交一次。"}
+{"role": "assistant", "content": "重新下载官方题面确认：无 SUBMISSION.md 要求；GITHUB_URL.txt 格式与现有文件一致；Harbor 约定 /app/submission/SKILL.md 顶层；roundEndAt 为空。trace validate 通过（对话记录格式）。正在做敏感信息/依赖/路径终检与 dry-run 预检，随后正式提交一次。"}

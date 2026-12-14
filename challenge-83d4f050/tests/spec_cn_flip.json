@@ -1,0 +1,13 @@
+{
+  "title": "中文 LOF 方向翻转（负例）",
+  "entities": [
+    {"id": "a", "label": "蛋白 A", "category": "protein"},
+    {"id": "b", "label": "蛋白 B", "category": "protein"}
+  ],
+  "relations": [
+    {"id": "r1", "source": "a", "target": "b", "type": "activates",
+     "sources": [{"locator": "m", "quote": "敲除蛋白 A 后，蛋白 B 的表达明显升高"}]}
+  ],
+  "negations": [{"statement": "蛋白 A 不直接结合蛋白 B", "source": "m"}],
+  "_material_text": "敲除蛋白 A 后，蛋白 B 的表达明显升高。蛋白 A 不直接结合蛋白 B。"
+}

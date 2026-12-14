@@ -1,0 +1,127 @@
+{
+  "title": "A-B-C 信号通路（中文材料）",
+  "conclusion": "A 激活 B，B 磷酸化 C，A 分泌 D",
+  "entities": [
+    {
+      "id": "a",
+      "label": "蛋白 A",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "m",
+          "quote": "蛋白 A 促进蛋白 B 的活化"
+        }
+      ]
+    },
+    {
+      "id": "b",
+      "label": "蛋白 B",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "m",
+          "quote": "蛋白 A 促进蛋白 B 的活化"
+        }
+      ]
+    },
+    {
+      "id": "c",
+      "label": "转录因子 C",
+      "category": "protein",
+      "compartment": "nucleus",
+      "sources": [
+        {
+          "locator": "m",
+          "quote": "蛋白 B 磷酸化转录因子 C"
+        }
+      ]
+    },
+    {
+      "id": "d",
+      "label": "细胞因子 D",
+      "category": "molecule",
+      "compartment": "extracellular",
+      "sources": [
+        {
+          "locator": "m",
+          "quote": "蛋白 A 促进细胞因子 D 的分泌"
+        }
+      ]
+    }
+  ],
+  "compartments": [
+    {
+      "id": "extracellular",
+      "label": "细胞外"
+    },
+    {
+      "id": "cytosol",
+      "label": "细胞质"
+    },
+    {
+      "id": "nucleus",
+      "label": "细胞核",
+      "style": {
+        "shape": "nucleus"
+      }
+    }
+  ],
+  "relations": [
+    {
+      "id": "r1",
+      "source": "a",
+      "target": "b",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "m",
+          "quote": "蛋白 A 促进蛋白 B 的活化"
+        }
+      ]
+    },
+    {
+      "id": "r2",
+      "source": "b",
+      "target": "c",
+      "type": "phosphorylates",
+      "sources": [
+        {
+          "locator": "m",
+          "quote": "蛋白 B 磷酸化转录因子 C"
+        }
+      ]
+    },
+    {
+      "id": "r3",
+      "source": "a",
+      "target": "d",
+      "type": "secretes",
+      "sources": [
+        {
+          "locator": "m",
+          "quote": "蛋白 A 促进细胞因子 D 的分泌"
+        }
+      ]
+    }
+  ],
+  "required": [
+    {
+      "item": "蛋白 A",
+      "kind": "entity",
+      "match": "蛋白 A"
+    },
+    {
+      "item": "磷酸化关系",
+      "kind": "relation",
+      "match": "phosphorylates"
+    },
+    {
+      "item": "细胞核",
+      "kind": "compartment",
+      "match": "细胞核"
+    }
+  ],
+  "_material_text": "信号通路研究。蛋白 A 促进蛋白 B 的活化。蛋白 B 磷酸化转录因子 C，磷酸化后的转录因子 C 易位至细胞核并启动转录。此外蛋白 A 促进细胞因子 D 的分泌。"
+}

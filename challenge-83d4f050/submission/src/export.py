@@ -9,6 +9,7 @@ is reproducible.
 """
 
 import os
+import re
 import shutil
 import subprocess
 
@@ -31,7 +32,11 @@ def _try_cairosvg(svg_path, png_path, scale, dpi):
     except Exception:
         return None
     try:
-        w = int(scale * 96 * 2)  # approximate; cairosvg scales by output_width
+        # size from the SVG's own width attribute (with unit stripping), scaled
+        w = 960
+        m = re.search(r'<svg[^>]*\bwidth="([0-9.]+)', open(svg_path, encoding="utf-8").read(3000))
+        if m:
+            w = int(float(m.group(1)) * scale)
         cairosvg.svg2png(url=svg_path, write_to=png_path, output_width=w)
         return "cairosvg"
     except Exception:

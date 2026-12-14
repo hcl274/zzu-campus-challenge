@@ -180,14 +180,34 @@ def _node_shape_fragment(e, w, h, fill, stroke):
             f'fill="{fill}" stroke="{stroke}" stroke-width="1.3"{dashed}/>')
 
 
+def _attr_lines(e, w, h, font, th, y_top):
+    attrs = e.get("attrs") or {}
+    out = []
+    for j, (name, av) in enumerate(attrs.items()):
+        if isinstance(av, dict):
+            value, unit, source = av.get("value"), av.get("unit"), av.get("source")
+        else:
+            value, unit, source = av, "", ""
+        unit = f" {unit}" if unit else ""
+        txt = f"{name} {value}{unit}" if name else f"{value}{unit}"
+        src_attr = f' data-attr-source="{_esc(str(source))}"' if source else ""
+        out.append((y_top + (j + 1) * 11.0, txt, src_attr, name))
+    return out
+
+
 def _render_label(e, w, h, font, fs, max_w, text_color="#111111"):
     lines = wrap_label(e["label"], fs, max_w)
     th = estimate_text_size("Ag", fs)[1]
+    attrs = e.get("attrs") or {}
+    attr_h = len(attrs) * 11
     total = th * len(lines)
-    y0 = (h - total) / 2 + th * 0.75
+    y0 = (h - attr_h - total) / 2 + th * 0.75
     italic = ' font-style="italic"' if _recipe(e.get("category", "other")).get("italic") else ""
     tspans = "".join(f'<tspan x="{w/2:.1f}" y="{y0 + i*th:.1f}">{_esc(ln)}</tspan>'
                      for i, ln in enumerate(lines))
+    for ty, txt, src_attr, name in _attr_lines(e, w, h, font, th, y0 + total / 2 - th * 0.5):
+        tspans += (f'<tspan x="{w/2:.1f}" y="{ty:.1f}" font-size="9" fill="#666666" '
+                   f'data-attr-name="{_esc(str(name))}"{src_attr}>{_esc(txt)}</tspan>')
     return (f'<text x="{w/2:.1f}" y="{y0:.1f}" text-anchor="middle" '
             f'font-family="{_esc(font)}" font-size="{fs:.1f}"{italic} fill="{text_color}">{tspans}</text>')
 
@@ -197,17 +217,22 @@ def _render_label_side(e, w, h, font, fs, max_w, x0, text_color="#111111"):
     avail = max(w - x0 - 8, 30)
     lines = wrap_label(e["label"], fs, avail)
     th = estimate_text_size("Ag", fs)[1]
+    attr_h = len(e.get("attrs") or {}) * 11
     total = th * len(lines)
-    y0 = (h - total) / 2 + th * 0.75
+    y0 = (h - attr_h - total) / 2 + th * 0.75
     italic = ' font-style="italic"' if _recipe(e.get("category", "other")).get("italic") else ""
     tspans = "".join(f'<tspan x="{x0 + 6:.1f}" y="{y0 + i*th:.1f}">{_esc(ln)}</tspan>'
                      for i, ln in enumerate(lines))
+    for ty, txt, src_attr, name in _attr_lines(e, w, h, font, th, y0 + total / 2 - th * 0.5):
+        tspans += (f'<tspan x="{x0 + 6:.1f}" y="{ty:.1f}" font-size="9" fill="#666666" '
+                   f'data-attr-name="{_esc(str(name))}"{src_attr}>{_esc(txt)}</tspan>')
     return (f'<text x="{x0 + 6:.1f}" y="{y0:.1f}" text-anchor="start" '
             f'font-family="{_esc(font)}" font-size="{fs:.1f}"{italic} fill="{text_color}">{tspans}</text>')
 
 
 def generate_svg(entities, relations, positions, canvas, style=None,
-                 compartments=None, comp_boxes=None, legend=True):
+                 compartments=None, comp_boxes=None, legend=True,
+                 title=None, conclusion=None, data_encoding=None):
     style = style or {}
     fs = float(style.get("font_size", 12))
     font = style.get("font_family", 'Arial, "Helvetica Neue", "Noto Sans", "Noto Sans CJK SC", sans-serif')
@@ -215,6 +240,9 @@ def generate_svg(entities, relations, positions, canvas, style=None,
     ewidth = float(style.get("edge_width", 1.5))
     estroke = style.get("edge_stroke", DEFAULT_EDGE)
     max_w = float(style.get("max_node_w", 210))
+    title_h = 34 if title else 0
+    if title:
+        canvas["height"] = canvas["height"] + title_h
     body = [_marker_defs()]
 
     # compartments behind everything
@@ -282,8 +310,9 @@ def generate_svg(entities, relations, positions, canvas, style=None,
         if not src or not dst:
             continue
         audit = r.get("audit") or {}
-        gray = bool(r.get("uncertainty")) or audit.get("status") in (
-            "unverified", "no_quote", "not_in_quote")
+        # F1: only a relation with no quote at all renders grey + '?'; a quote
+        # that cannot establish the direction keeps the declared style.
+        gray = bool(r.get("uncertainty")) or audit.get("status") == "no_quote"
         obstacles = [pos for eid, pos in positions.items()
                      if eid not in (r["source"], r["target"])]
         n = pair_count[(r["source"], r["target"])]
@@ -380,7 +409,9 @@ def generate_svg(entities, relations, positions, canvas, style=None,
     body.append('</g>')
 
     if legend:
-        leg_frag, leg_h = _legend_fragment(entities, relations, canvas, font)
+        leg_frag, leg_h = _legend_fragment(entities, relations, canvas, font,
+                                           data_encoding=data_encoding,
+                                           conclusion=conclusion)
         content_bottom = 0
         for pos in positions.values():
             content_bottom = max(content_bottom, pos[1] + pos[3])
@@ -388,7 +419,9 @@ def generate_svg(entities, relations, positions, canvas, style=None,
             content_bottom = max(content_bottom, box[1] + box[3])
         if int(content_bottom + leg_h + 20) > canvas["height"]:
             canvas["height"] = int(content_bottom + leg_h + 20)
-            leg_frag, leg_h = _legend_fragment(entities, relations, canvas, font)
+            leg_frag, leg_h = _legend_fragment(entities, relations, canvas, font,
+                                               data_encoding=data_encoding,
+                                               conclusion=conclusion)
     else:
         leg_frag = ""
     header = ('<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -396,14 +429,20 @@ def generate_svg(entities, relations, positions, canvas, style=None,
               f'height="{canvas["height"]}" viewBox="0 0 {canvas["width"]} {canvas["height"]}">')
     bg_rect = (f'<rect x="0" y="0" width="{canvas["width"]}" '
                f'height="{canvas["height"]}" fill="{bg}"/>')
-    parts = [header, bg_rect] + body
+    parts = [header, bg_rect]
+    if title:
+        parts.append(f'<text x="{canvas["width"]/2:.1f}" y="24" text-anchor="middle" '
+                     f'font-family="{_esc(font)}" font-size="14" font-weight="bold" '
+                     f'fill="#111111" data-role="title">{_esc(title)}</text>')
+        body = [f'<g transform="translate(0 {title_h})">'] + body + ['</g>']
+    parts += body
     if legend:
         parts.append(leg_frag)
     parts.append('</svg>')
     return "\n".join(parts) + "\n"
 
 
-def _legend_fragment(entities, relations, canvas, font):
+def _legend_fragment(entities, relations, canvas, font, data_encoding=None, conclusion=None):
     from model import RELATION_TYPES
     used_cats = []
     seen = set()
@@ -450,8 +489,7 @@ def _legend_fragment(entities, relations, canvas, font):
         items.append((f'{evsample}<text x="34" y="4" font-family="{_esc(font)}" font-size="11" fill="#333">'
                       f'{_esc(evlbl)}</text>', 40 + max(30, len(evlbl) * 7)))
     # unknown-direction mark (grey + '?')
-    if any((r.get("audit") or {}).get("status") in ("unverified", "no_quote", "not_in_quote")
-           for r in relations):
+    if any((r.get("audit") or {}).get("status") == "no_quote" for r in relations):
         unk = (f'<line x1="-2" y1="0" x2="26" y2="0" stroke="{GRAY_EDGE}" stroke-width="1.5" '
                f'stroke-dasharray="3 4"/><text x="30" y="4" font-family="{_esc(font)}" font-size="12" '
                f'fill="{GRAY_EDGE}">?</text>')
@@ -470,6 +508,36 @@ def _legend_fragment(entities, relations, canvas, font):
         blbl = "modification badge · 修饰标记 · marca · badge"
         items.append((f'{badge}<text x="14" y="4" font-family="{_esc(font)}" font-size="11" fill="#333">{_esc(blbl)}</text>',
                       26 + len(blbl) * 7))
+    # data encoding channels: swatch + meaning, driven by the same spec
+    ch_name = {"fill": "fill · 填充", "stroke": "stroke · 描边", "width": "width · 线宽"}
+    for ch in (data_encoding or []):
+        if not isinstance(ch, dict):
+            continue
+        chan = ch.get("channel")
+        for it in (ch.get("items") or []):
+            if not isinstance(it, dict):
+                continue
+            val, meaning = it.get("value"), it.get("meaning")
+            if not meaning:
+                continue
+            if chan == "fill":
+                sw = (f'<rect x="-8" y="-8" width="16" height="16" rx="3" fill="{_esc(str(val))}" '
+                      f'stroke="#999" stroke-width="1"/>')
+            elif chan == "width":
+                wd = max(1.0, min(6.0, float(val or 1.5)))
+                sw = f'<line x1="-10" y1="0" x2="10" y2="0" stroke="#333" stroke-width="{wd}"/>'
+            else:
+                sw = f'<line x1="-10" y1="0" x2="10" y2="0" stroke="{_esc(str(val))}" stroke-width="2"/>'
+            lbl = f"{meaning} [{ch_name.get(chan, chan)}]"
+            items.append((f'{sw}<text x="18" y="4" font-family="{_esc(font)}" font-size="10.5" '
+                          f'fill="#333" data-encoding-channel="{_esc(str(chan))}" '
+                          f'data-encoding-value="{_esc(str(val))}">{_esc(lbl)}</text>',
+                          22 + max(24, len(lbl) * 6.5)))
+    if conclusion:
+        conl = f"Mechanism · 机制: {conclusion}"
+        items.append((f'<text x="0" y="0" font-family="{_esc(font)}" font-size="10.5" '
+                      f'font-style="italic" fill="#444444" data-role="conclusion">{_esc(conl)}</text>',
+                      18 + len(conl) * 5.6))
     # multilingual caption
     cap = "图例 · Legend · Leyenda · Légende"
     items.insert(0, (f'<text x="0" y="0" font-family="{_esc(font)}" font-size="11" '

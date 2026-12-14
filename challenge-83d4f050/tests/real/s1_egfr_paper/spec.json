@@ -1,0 +1,247 @@
+{
+  "layout_type": "compartments",
+  "compartments": [
+    {
+      "id": "extracellular",
+      "label": "Extracellular"
+    },
+    {
+      "id": "membrane",
+      "label": "Plasma membrane",
+      "style": {
+        "shape": "membrane"
+      }
+    },
+    {
+      "id": "cytosol",
+      "label": "Cytosol"
+    },
+    {
+      "id": "nucleus",
+      "label": "Nucleus",
+      "style": {
+        "shape": "nucleus"
+      }
+    }
+  ],
+  "entities": [
+    {
+      "id": "egf",
+      "label": "EGF",
+      "category": "molecule",
+      "compartment": "extracellular",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "Stimulation of quiescent cells with EGF promotes dimerization of the EGFR"
+        }
+      ]
+    },
+    {
+      "id": "egfr",
+      "label": "EGFR",
+      "category": "receptor",
+      "compartment": "membrane",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "dimerization of EGFR"
+        }
+      ]
+    },
+    {
+      "id": "grb2",
+      "label": "GRB2",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "Phosphorylated EGFR recruits GRB2"
+        }
+      ]
+    },
+    {
+      "id": "sos",
+      "label": "SOS",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "SOS is recruited to the receptor by GRB2"
+        }
+      ]
+    },
+    {
+      "id": "ras",
+      "label": "RAS",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "exchange of GDP for GTP on RAS"
+        }
+      ]
+    },
+    {
+      "id": "raf",
+      "label": "RAF",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "RAS activates RAF"
+        }
+      ]
+    },
+    {
+      "id": "mek",
+      "label": "MEK",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "which phosphorylates MEK"
+        }
+      ]
+    },
+    {
+      "id": "erk",
+      "label": "ERK",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "MEK in turn phosphorylates ERK"
+        }
+      ]
+    },
+    {
+      "id": "elk1",
+      "label": "ELK1",
+      "category": "protein",
+      "compartment": "nucleus",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "activates transcription factors such as ELK1"
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "id": "r1",
+      "source": "egf",
+      "target": "egfr",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "Binding of the ligand induces dimerization of EGFR"
+        }
+      ]
+    },
+    {
+      "id": "r2",
+      "source": "egf",
+      "target": "egfr",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "This binding activates the receptor tyrosine kinase, leading to trans-autophosphorylation of the cytoplasmic domain"
+        }
+      ]
+    },
+    {
+      "id": "r3",
+      "source": "egfr",
+      "target": "grb2",
+      "type": "recruits",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "Phosphorylated EGFR recruits GRB2"
+        }
+      ]
+    },
+    {
+      "id": "r4",
+      "source": "grb2",
+      "target": "sos",
+      "type": "recruits",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "SOS is recruited to the receptor by GRB2"
+        }
+      ]
+    },
+    {
+      "id": "r5",
+      "source": "sos",
+      "target": "ras",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "Assembly of the GRB2-SOS complex promotes exchange of GDP for GTP on RAS"
+        }
+      ]
+    },
+    {
+      "id": "r6",
+      "source": "ras",
+      "target": "raf",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "RAS activates RAF, which phosphorylates MEK"
+        }
+      ]
+    },
+    {
+      "id": "r7",
+      "source": "raf",
+      "target": "mek",
+      "type": "phosphorylates",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "RAS activates RAF, which phosphorylates MEK"
+        }
+      ]
+    },
+    {
+      "id": "r8",
+      "source": "mek",
+      "target": "erk",
+      "type": "phosphorylates",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "MEK in turn phosphorylates ERK"
+        }
+      ]
+    },
+    {
+      "id": "r9",
+      "source": "erk",
+      "target": "elk1",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "Phosphorylated ERK translocates to the nucleus and activates transcription factors such as ELK1"
+        }
+      ]
+    }
+  ]
+}

@@ -76,8 +76,10 @@ def _node_size(entity, style):
     lines = wrap_label(entity["label"], fs, max_w)
     tw = max((estimate_text_size(ln, fs)[0] for ln in lines), default=0)
     th = estimate_text_size("Ag", fs)[1]
+    n_attr = len(entity.get("attrs") or {})
     w = max(style.get("min_node_w", 64), tw + style.get("node_h_pad", 16))
-    h = max(style.get("min_node_h", 32), th * len(lines) + style.get("node_v_pad", 10))
+    h = max(style.get("min_node_h", 32),
+            th * len(lines) + style.get("node_v_pad", 10) + n_attr * 11)
     return w, h, lines
 
 

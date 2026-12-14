@@ -1,0 +1,9 @@
+Wnt/β-catenin signaling.
+
+Wnt ligands bind Frizzled receptors and LRP5/6 co-receptors at the cell
+surface. Wnt binding to Frizzled and LRP6 inhibits the destruction complex,
+allowing β-catenin to accumulate in the cytoplasm and translocate to the
+nucleus. In the absence of Wnt, GSK3 phosphorylates β-catenin, marking it for
+ubiquitination and degradation. In the nucleus, β-catenin associates with TCF
+and activates target genes such as MYC. Loss of APC is associated with
+constitutive activation of the pathway.

@@ -1,0 +1,110 @@
+{
+  "layout_type": "flow",
+  "entities": [
+    {
+      "id": "tnfr1",
+      "label": "TNFR1",
+      "category": "receptor",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "TNFR1 recruits TRAF2 to the receptor complex"
+        }
+      ]
+    },
+    {
+      "id": "traf2",
+      "label": "TRAF2",
+      "category": "protein",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "TNFR1 recruits TRAF2 to the receptor complex"
+        }
+      ]
+    },
+    {
+      "id": "ikk",
+      "label": "IKK complex",
+      "category": "protein_complex",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "TRAF2 activates the IKK complex"
+        }
+      ]
+    },
+    {
+      "id": "ikba",
+      "label": "IκBα",
+      "category": "protein",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "which phosphorylates IκBα"
+        }
+      ]
+    },
+    {
+      "id": "nemo",
+      "label": "NEMO",
+      "category": "protein",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "The adaptor protein NEMO is required for IKK activation"
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "id": "r1",
+      "source": "tnfr1",
+      "target": "traf2",
+      "type": "recruits",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "TNFR1 recruits TRAF2 to the receptor complex"
+        }
+      ]
+    },
+    {
+      "id": "r2",
+      "source": "traf2",
+      "target": "ikk",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "TRAF2 activates the IKK complex"
+        }
+      ]
+    },
+    {
+      "id": "r3",
+      "source": "ikk",
+      "target": "ikba",
+      "type": "phosphorylates",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "which phosphorylates IκBα"
+        }
+      ]
+    },
+    {
+      "id": "r4",
+      "source": "nemo",
+      "target": "ikk",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "The adaptor protein NEMO is required for IKK activation"
+        }
+      ]
+    }
+  ]
+}

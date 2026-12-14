@@ -1,0 +1,271 @@
+{
+  "layout_type": "compartments",
+  "compartments": [
+    {
+      "id": "extracellular",
+      "label": "Extracellular"
+    },
+    {
+      "id": "membrane",
+      "label": "Plasma membrane",
+      "style": {
+        "shape": "membrane"
+      }
+    },
+    {
+      "id": "cytosol",
+      "label": "Cytosol"
+    },
+    {
+      "id": "nucleus",
+      "label": "Nucleus",
+      "style": {
+        "shape": "nucleus"
+      }
+    }
+  ],
+  "entities": [
+    {
+      "id": "tnfa",
+      "label": "TNF-α",
+      "category": "molecule",
+      "compartment": "extracellular",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "Stimulation of the TNF receptor by TNF-α"
+        }
+      ]
+    },
+    {
+      "id": "tnfr1",
+      "label": "TNF receptor",
+      "category": "receptor",
+      "compartment": "membrane",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "Stimulation of the TNF receptor by TNF-α"
+        }
+      ]
+    },
+    {
+      "id": "tradd",
+      "label": "TRADD",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "recruitment of TRADD and RIP1"
+        }
+      ]
+    },
+    {
+      "id": "rip1",
+      "label": "RIP1",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "activates the receptor-associated kinase RIP1"
+        }
+      ]
+    },
+    {
+      "id": "ikk",
+      "label": "IKK complex",
+      "category": "protein_complex",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "activates the IKK complex"
+        }
+      ]
+    },
+    {
+      "id": "ikba",
+      "label": "IκBα",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "IKK-mediated phosphorylation of IκBα at Ser32"
+        }
+      ]
+    },
+    {
+      "id": "scf",
+      "label": "SCFβTrCP",
+      "category": "protein_complex",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "ubiquitination by the SCFβTrCP ligase"
+        }
+      ]
+    },
+    {
+      "id": "proteasome",
+      "label": "Proteasome",
+      "category": "protein_complex",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "subsequent proteasomal degradation"
+        }
+      ]
+    },
+    {
+      "id": "nfkb",
+      "label": "NF-κB",
+      "category": "protein_complex",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "Degradation of IκBα releases NF-κB"
+        }
+      ]
+    },
+    {
+      "id": "il6",
+      "label": "IL6",
+      "category": "gene",
+      "compartment": "nucleus",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "target genes such as IL6"
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "id": "r1",
+      "source": "tnfa",
+      "target": "tnfr1",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "Stimulation of the TNF receptor by TNF-α"
+        }
+      ]
+    },
+    {
+      "id": "r2",
+      "source": "tnfr1",
+      "target": "rip1",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "This binding activates the receptor-associated kinase RIP1"
+        }
+      ]
+    },
+    {
+      "id": "r3",
+      "source": "tnfr1",
+      "target": "tradd",
+      "type": "recruits",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "leads to the recruitment of TRADD and RIP1"
+        }
+      ]
+    },
+    {
+      "id": "r4",
+      "source": "rip1",
+      "target": "ikk",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "RIP1, which in turn activates the IKK complex"
+        }
+      ]
+    },
+    {
+      "id": "r5",
+      "source": "ikk",
+      "target": "ikba",
+      "type": "phosphorylates",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "IKK-mediated phosphorylation of IκBα at Ser32 and Ser36"
+        }
+      ]
+    },
+    {
+      "id": "r6",
+      "source": "scf",
+      "target": "ikba",
+      "type": "ubiquitinates",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "targets it for ubiquitination by the SCFβTrCP ligase"
+        }
+      ]
+    },
+    {
+      "id": "r7",
+      "source": "proteasome",
+      "target": "ikba",
+      "type": "degrades",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "subsequent proteasomal degradation"
+        }
+      ]
+    },
+    {
+      "id": "r8",
+      "source": "ikba",
+      "target": "nfkb",
+      "type": "inhibits",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "Degradation of IκBα releases NF-κB"
+        }
+      ]
+    },
+    {
+      "id": "r9",
+      "source": "nfkb",
+      "target": "il6",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "NF-κB binds the promoters of target genes such as IL6 and induces their transcription"
+        }
+      ]
+    },
+    {
+      "id": "r10",
+      "source": "ikk",
+      "target": "nfkb",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "Knockdown of IKK1 markedly reduces NF-κB activation"
+        }
+      ]
+    }
+  ]
+}

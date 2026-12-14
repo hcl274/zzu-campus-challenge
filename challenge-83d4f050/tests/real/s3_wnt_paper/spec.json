@@ -1,0 +1,211 @@
+{
+  "layout_type": "compartments",
+  "compartments": [
+    {
+      "id": "extracellular",
+      "label": "Extracellular"
+    },
+    {
+      "id": "membrane",
+      "label": "Plasma membrane",
+      "style": {
+        "shape": "membrane"
+      }
+    },
+    {
+      "id": "cytosol",
+      "label": "Cytosol"
+    },
+    {
+      "id": "nucleus",
+      "label": "Nucleus",
+      "style": {
+        "shape": "nucleus"
+      }
+    }
+  ],
+  "entities": [
+    {
+      "id": "wnt",
+      "label": "Wnt",
+      "category": "molecule",
+      "compartment": "extracellular",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "Wnt ligands bind Frizzled receptors"
+        }
+      ]
+    },
+    {
+      "id": "fzd",
+      "label": "Frizzled",
+      "category": "receptor",
+      "compartment": "membrane",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "Wnt ligands bind Frizzled receptors and LRP5/6 co-receptors"
+        }
+      ]
+    },
+    {
+      "id": "lrp",
+      "label": "LRP5/6",
+      "category": "receptor",
+      "compartment": "membrane",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "Wnt ligands bind Frizzled receptors and LRP5/6 co-receptors"
+        }
+      ]
+    },
+    {
+      "id": "gsk3",
+      "label": "GSK3",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "GSK3 phosphorylates β-catenin"
+        }
+      ]
+    },
+    {
+      "id": "bcat",
+      "label": "β-catenin",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "β-catenin to accumulate in the cytoplasm"
+        }
+      ]
+    },
+    {
+      "id": "tcf",
+      "label": "TCF",
+      "category": "protein",
+      "compartment": "nucleus",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "β-catenin associates with TCF"
+        }
+      ]
+    },
+    {
+      "id": "myc",
+      "label": "MYC",
+      "category": "gene",
+      "compartment": "nucleus",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "activates target genes such as MYC"
+        }
+      ]
+    },
+    {
+      "id": "apc",
+      "label": "APC",
+      "category": "protein",
+      "compartment": "cytosol",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "Loss of APC is associated with"
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "id": "r1",
+      "source": "wnt",
+      "target": "fzd",
+      "type": "binds",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "Wnt ligands bind Frizzled receptors"
+        }
+      ]
+    },
+    {
+      "id": "r2",
+      "source": "wnt",
+      "target": "lrp",
+      "type": "binds",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "Wnt ligands bind Frizzled receptors and LRP5/6 co-receptors"
+        }
+      ]
+    },
+    {
+      "id": "r3",
+      "source": "wnt",
+      "target": "gsk3",
+      "type": "inhibits",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "Wnt binding to Frizzled and LRP6 inhibits the destruction complex"
+        }
+      ]
+    },
+    {
+      "id": "r4",
+      "source": "gsk3",
+      "target": "bcat",
+      "type": "phosphorylates",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "GSK3 phosphorylates β-catenin"
+        }
+      ]
+    },
+    {
+      "id": "r5",
+      "source": "bcat",
+      "target": "tcf",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "β-catenin associates with TCF and activates target genes such as MYC"
+        }
+      ]
+    },
+    {
+      "id": "r6",
+      "source": "bcat",
+      "target": "myc",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "β-catenin associates with TCF and activates target genes such as MYC"
+        }
+      ]
+    },
+    {
+      "id": "r7",
+      "source": "apc",
+      "target": "bcat",
+      "type": "inhibits",
+      "sources": [
+        {
+          "locator": "excerpt p1",
+          "quote": "Loss of APC is associated with constitutive activation of the pathway"
+        }
+      ]
+    }
+  ]
+}

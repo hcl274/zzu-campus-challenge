@@ -1,0 +1,5 @@
+Intracellular signaling study.
+
+TNFR1 recruits TRAF2 to the receptor complex. TRAF2 activates the IKK complex,
+which phosphorylates IκBα. The adaptor protein NEMO is required for IKK
+activation.

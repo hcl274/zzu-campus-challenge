@@ -1,0 +1,10 @@
+TNF receptor signaling in innate immunity.
+
+Stimulation of the TNF receptor by TNF-α leads to the recruitment of TRADD and
+RIP1. This binding activates the receptor-associated kinase RIP1, which in turn
+activates the IKK complex. IKK-mediated phosphorylation of IκBα at Ser32 and
+Ser36 targets it for ubiquitination by the SCFβTrCP ligase and subsequent
+proteasomal degradation. Degradation of IκBα releases NF-κB, which
+translocates to the nucleus. In the nucleus, NF-κB binds the promoters of
+target genes such as IL6 and induces their transcription. Knockdown of IKK1
+markedly reduces NF-κB activation.

@@ -30,6 +30,8 @@ POSITIVE = [
     "spec_samename.json",
     "spec_unknown_direction.json",
     "spec_complex_labels.json",
+    "spec_cn_linear.json",
+    "spec_data_encoding.json",
 ]
 # name -> expected issue code that must appear
 NEGATIVE = {
@@ -37,6 +39,8 @@ NEGATIVE = {
     "spec_fabricated_number.json": "number_not_in_materials",
     "spec_paraphrased_quote.json": "quote_not_found",
     "spec_direction_flip.json": "direction_corrected",
+    "spec_cn_flip.json": "direction_corrected",
+    "spec_required_miss.json": "coverage_missing",
 }
 # real canonical pathways (real genes/proteins/compartments; material text supplied)
 REAL = {
@@ -45,6 +49,12 @@ REAL = {
     "real/mapk": "real/mapk/material.txt",
     "real/nfkb": "real/nfkb/material.txt",
     "real/pi3k": "real/pi3k/material.txt",
+    # paper-style prose cases (iteration-4 audit regression): these must stay
+    # clean with zero grey edges and zero wrong direction corrections
+    "real/s1_egfr_paper": "real/s1_egfr_paper/material.txt",
+    "real/s2_nfkb_paper": "real/s2_nfkb_paper/material.txt",
+    "real/s3_wnt_paper": "real/s3_wnt_paper/material.txt",
+    "real/s4_receptor_gate": "real/s4_receptor_gate/material.txt",
 }
 
 
@@ -147,6 +157,14 @@ def main():
         except Exception as e:
             rows.append({"spec": name, "error": f"{type(e).__name__}: {e}"})
             failures.append(f"{name}: {e}")
+    # direction-audit corpus (mis-correction = 0 on real-paper sentence patterns)
+    import subprocess
+    for extra in ("tests/test_audit_corpus.py", "tests/test_features.py"):
+        rc = subprocess.call([sys.executable, os.path.join(HERE, "..", extra)],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        rows.append({"suite": extra, "ok": rc == 0})
+        if rc != 0:
+            failures.append(f"{extra}: returned {rc}")
     print(json.dumps(rows, ensure_ascii=False, indent=2))
     if failures:
         print("FAILURES:", failures, file=sys.stderr)
