@@ -15,6 +15,8 @@ import xml.etree.ElementTree as ET
 
 from layout import estimate_text_size
 
+import glyphs
+
 SVG_NS = "http://www.w3.org/2000/svg"
 ET.register_namespace("", SVG_NS)
 
@@ -99,14 +101,14 @@ def _script_runs(label):
     return runs
 
 
-def _text_spans(label, cjk_font, latin_font, x, y, anchor="middle", fs=12, fill="#111111"):
+def _text_spans(label, cjk_font, latin_font, x, y, anchor="middle", fs=12, fill="#111111", extra=""):
     """Return SVG <text> markup with per-script <tspan> children."""
     spans = []
     for run, cjk in _script_runs(label):
         font = cjk_font if cjk else latin_font
         spans.append(f'<tspan font-family="{_esc(font)}">{_esc(run)}</tspan>')
     return (f'<text x="{x}" y="{y}" text-anchor="{anchor}" '
-            f'font-family="{_esc(latin_font)}" font-size="{fs}" fill="{fill}">'
+            f'font-family="{_esc(latin_font)}" font-size="{fs}" fill="{fill}" {extra}>'
             + "".join(spans) + "</text>")
 
 
@@ -126,6 +128,15 @@ def _marker_defs(colors):
             f'<marker id="teehead-{key}" viewBox="0 0 10 10" refX="9" refY="5" '
             'markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
             f'<path d="M9,0 L9,10" stroke="{c}" stroke-width="2"/></marker>'
+            f'<marker id="openhead-{key}" viewBox="0 0 10 10" refX="9" refY="5" '
+            'markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
+            f'<path d="M1,1 L9,5 L1,9" fill="none" stroke="{c}" stroke-width="1.6"/></marker>'
+            f'<marker id="circhead-{key}" viewBox="0 0 10 10" refX="7" refY="5" '
+            'markerWidth="6" markerHeight="6" orient="auto-start-reverse">'
+            f'<circle cx="5" cy="5" r="4" fill="white" stroke="{c}" stroke-width="1.6"/></marker>'
+            f'<marker id="circfillhead-{key}" viewBox="0 0 10 10" refX="7" refY="5" '
+            'markerWidth="6" markerHeight="6" orient="auto-start-reverse">'
+            f'<circle cx="5" cy="5" r="4" fill="{c}"/></marker>'
         )
     parts.append('</defs>')
     return "".join(parts)
@@ -137,52 +148,39 @@ def _polyline(pts):
 
 
 def _edge_visual(edge):
-    """Return (color, dash, marker) for an edge."""
-    t = edge["type"]
-    if t in FLOW_COLORS:
-        color = FLOW_COLORS[t]
-    elif t in LINK_COLORS:
-        color = LINK_COLORS[t]
-    elif t in BIO_COLORS:
-        color = BIO_COLORS[t]
+    """Return (color, dash, marker) for an edge, honouring per-edge overrides."""
+    sem = glyphs.edge_semantics(edge["type"])
+    st = edge.get("style") or {}
+    color = edge.get("color") or st.get("color") or sem["color"]
+    dash = DASH.get(edge.get("line") or sem["dash"], "")
+    head = edge.get("head") or st.get("head") or sem["head"]
+    if head == "none":
+        marker = ""
     else:
-        color = "#555555"
-    dash = DASH.get(edge.get("line", "solid"), "")
-    key = color.replace("#", "")
-    marker = f"url(#arrowhead-{key})" if edge.get("arrow") == "arrow" else (
-        f"url(#teehead-{key})" if edge.get("arrow") == "tee" else "")
+        key = color.replace("#", "")
+        marker = f"url(#{glyphs.HEAD_MARKERS.get(head, 'arrowhead')}-{key})"
     return color, dash, marker
 
 
 def _type_visual(etype):
     """Visual (color, dash, marker) implied by a bare edge type, for set_edge."""
-    if etype in FLOW_COLORS:
-        color = FLOW_COLORS[etype]
-        line = FLOW_TYPES_DASH.get(etype, "solid")
-        arrow = "arrow" if etype != "unspecified" else ""
-    elif etype in LINK_COLORS:
-        color = LINK_COLORS[etype]
-        line = {"parallel": "dashed", "feedback": "dashed", "depends_on": "dotted"}.get(etype, "solid")
-        arrow = "" if etype == "parallel" else "arrow"
-    elif etype in BIO_COLORS:
-        color = BIO_COLORS[etype]
-        line = "solid"
-        arrow = "tee" if etype == "inhibits" else (
-            "arrow" if etype in ("activates", "regulates", "translocates", "part_of", "contains") else "")
-    else:
-        color, line, arrow = "#555555", "solid", ""
+    sem = glyphs.edge_semantics(etype)
+    color, line, head = sem["color"], sem["dash"], sem["head"]
     dash = DASH.get(line, "")
-    key = color.replace("#", "")
-    marker = f"url(#arrowhead-{key})" if arrow == "arrow" else (
-        f"url(#teehead-{key})" if arrow == "tee" else "")
+    if head == "none":
+        marker = ""
+    else:
+        key = color.replace("#", "")
+        marker = f"url(#{glyphs.HEAD_MARKERS.get(head, 'arrowhead')}-{key})"
     return color, dash, marker
 
 
 def _ensure_marker_def(root, color):
     key = color.replace("#", "")
-    for el in root.iter(_tag("marker")):
-        if el.get("id") in (f"arrowhead-{key}", f"teehead-{key}"):
-            return
+    want = {f"{m}-{key}" for m in ("arrowhead", "teehead", "openhead", "circhead", "circfillhead")}
+    have = {el.get("id") for el in root.iter(_tag("marker"))}
+    if want <= have:
+        return
     defs = root.find(_tag("defs"))
     if defs is None:
         defs = ET.Element(_tag("defs"))
@@ -254,9 +252,15 @@ def generate_svg(nodes, edges, positions, anchors, routes, canvas, style=None,
             continue
         color, dash, marker = _edge_visual(e)
         dashattr = f' stroke-dasharray="{dash}"' if dash else ""
-        lab = f'<text x="{(pts[0][0]+pts[-1][0])/2:.1f}" y="{(pts[0][1]+pts[-1][1])/2 - 4:.1f}" ' \
-              f'font-family="{_esc(font)}" font-size="10" fill="{color}" text-anchor="middle">{_esc(e["label"])}</text>' \
-              if e.get("label") else ""
+        if e.get("label"):
+            mx, my = (pts[0][0] + pts[-1][0]) / 2, (pts[0][1] + pts[-1][1]) / 2
+            lw_est = max(10, len(str(e["label"])) * 5.5)
+            lab = (f'<rect x="{mx - lw_est/2:.1f}" y="{my - 9:.1f}" width="{lw_est:.1f}" '
+                   f'height="12" rx="3" fill="white" opacity="0.92"/>'
+                   f'<text x="{mx:.1f}" y="{my:.1f}" font-family="{_esc(font)}" font-size="10" '
+                   f'fill="{color}" text-anchor="middle">{_esc(e["label"])}</text>')
+        else:
+            lab = ""
         parts.append(
             f'<g id="edge-{_esc(e["id"])}" data-edge-id="{_esc(e["id"])}" '
             f'data-type="{_esc(e["type"])}" data-flow-type="{_esc(e.get("flow_type", e["type"]))}" '
@@ -283,25 +287,34 @@ def generate_svg(nodes, edges, positions, anchors, routes, canvas, style=None,
         qty_suffix = f" ×{n['qty']}" if (n.get("qty") or 1) != 1 else ""
         tw, _ = estimate_text_size(label + qty_suffix, fs)
         fs_used = fs if tw <= w - 8 else max(8, int(fs * (w - 8) / tw))
-        shape = "diamond" if n.get("category") == "decision" else (
-            "round" if n.get("category") in ("start", "end") else "rect")
-        if shape == "diamond":
-            body = (f'<polygon points="{w/2:.1f},0 {w:.1f},{h/2:.1f} {w/2:.1f},{h:.1f} 0,{h/2:.1f}" '
-                    f'fill="{fill}" stroke="{stroke}" stroke-width="1.3"/>')
-        elif shape == "round":
-            body = (f'<rect x="0" y="0" width="{w:.1f}" height="{h:.1f}" rx="{h/2:.1f}" '
-                    f'fill="{fill}" stroke="{stroke}" stroke-width="1.3"/>')
+        shape = n.get("shape") or glyphs.node_shape(n.get("category"))
+        gfill = glyphs.node_fill(n.get("category"))
+        if gfill is not None and not n.get("style", {}).get("fill"):
+            fill, stroke = gfill[0], n.get("style", {}).get("stroke") or gfill[1]
+        body = glyphs.shape_svg(shape, 0, 0, w, h, fill, stroke, 1.3)
+        icon = n.get("icon")
+        sub = n.get("sub") or ""
+        italic = 'font-style="italic"' if n.get("italic") else ""
+        # icon sits above the title; title/sub share the lower part of the box
+        ic_svg = glyphs.icon_svg(icon, w / 2, h * 0.26, min(w * 0.20, h * 0.16), stroke) if icon else ""
+        if sub:
+            title_y, sub_y = h * 0.40, h - 5
+        elif icon:
+            title_y = h * 0.66
         else:
-            body = (f'<rect x="0" y="0" width="{w:.1f}" height="{h:.1f}" rx="6" '
-                    f'fill="{fill}" stroke="{stroke}" stroke-width="1.3"/>')
+            title_y = h / 2 + fs_used * 0.35
+        title_el = _text_spans(label + qty_suffix, CJK_FONT, font, w / 2, title_y,
+                               "middle", fs_used, "#1A1A1A", italic)
+        sub_el = _text_spans(sub, CJK_FONT, font, w / 2, sub_y, "middle",
+                             max(8, int(fs * 0.82)), "#555555") if sub else ""
         parts.append(
             f'<g id="node-{_esc(n["id"])}" data-entity-id="{_esc(n["id"])}" '
             f'data-category="{_esc(n.get("category", "unit"))}" '
             f'data-label="{_esc(label)}" data-qty="{n.get("qty", 1)}" '
+            f'data-shape="{_esc(shape)}" data-icon="{_esc(icon or "")}" '
             f'data-sources="{_esc(json.dumps(n.get("sources", []), ensure_ascii=False))}" '
             f'transform="translate({x:.1f} {y:.1f})">'
-            f'{body}'
-            f'{_text_spans(label + qty_suffix, CJK_FONT, font, w/2, h/2 + fs_used*0.35, "middle", fs_used)}'
+            f'{body}{ic_svg}{title_el}{sub_el}'
             f'</g>'
         )
     parts.append('</g>')
@@ -336,7 +349,7 @@ def generate_svg(nodes, edges, positions, anchors, routes, canvas, style=None,
     seen_f = set()
     for e in edges:
         t = e.get("flow_type", e["type"])
-        if t in FLOW_COLORS and t not in seen_f:
+        if t not in seen_f:
             seen_f.add(t); flow_types.append(t)
     lx, ly = 12, canvas["height"] - 14
     if cats:
@@ -350,16 +363,19 @@ def generate_svg(nodes, edges, positions, anchors, routes, canvas, style=None,
     if flow_types:
         if cats:
             lx += 18
-        parts.append(f'<text x="{lx}" y="{ly}" font-family="{_esc(font)}" font-size="10" fill="#555">Flows:</text>')
-        lx += 42
+        parts.append(f'<text x="{lx}" y="{ly}" font-family="{_esc(font)}" font-size="10" fill="#555">Edges:</text>')
+        lx += 40
         for t in flow_types:
-            color = FLOW_COLORS[t]
-            dash = DASH.get(FLOW_TYPES_DASH.get(t, "solid"), "")
+            sem = glyphs.edge_semantics(t)
+            color = sem["color"]
+            dash = DASH.get(sem["dash"], "")
             dashattr = f' stroke-dasharray="{dash}"' if dash else ""
             key = color.replace("#", "")
-            parts.append(f'<line x1="{lx}" y1="{ly-4}" x2="{lx+22}" y2="{ly-4}" stroke="{color}" stroke-width="1.6"{dashattr} marker-end="url(#arrowhead-{key})"/>')
-            parts.append(f'<text x="{lx+27}" y="{ly}" font-family="{_esc(font)}" font-size="10" fill="#333">{_esc(t)}</text>')
-            lx += 30 + max(36, len(t) * 7)
+            mkey = glyphs.HEAD_MARKERS.get(sem["head"], "arrowhead")
+            marker = f' marker-end="url(#{mkey}-{key})"' if sem["head"] != "none" else ""
+            parts.append(f'<line x1="{lx}" y1="{ly-4}" x2="{lx+20}" y2="{ly-4}" stroke="{color}" stroke-width="1.6"{dashattr}{marker}/>')
+            parts.append(f'<text x="{lx+25}" y="{ly}" font-family="{_esc(font)}" font-size="10" fill="#333">{_esc(t)}</text>')
+            lx += 28 + max(30, len(t) * 6)
     parts.append('</g>')
 
     parts.append('</svg>')

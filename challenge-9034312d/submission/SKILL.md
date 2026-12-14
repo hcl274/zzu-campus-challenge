@@ -107,6 +107,7 @@ Apparatus parts additionally carry `ports` and `qty`; route steps carry
 
 ```json
 {"id": "reactor", "label": "反应器", "category": "reactor", "qty": 1,
+ "shape": "cylinder", "icon": "reactor", "sub": "1.0 g, 5% Ni/Al2O3",
  "ports": [
    {"id": "reactor.in", "side": "left", "label": "进料口", "kind": "material",
     "direction": "in"},
@@ -123,8 +124,19 @@ Rules:
 - `label` — the exact term from the source; keep units where the source does.
 - `category` — apparatus: `vessel/reactor/tank/pump/valve/mixer/heater/cooler/
   exchanger/separator/column/filter/sensor/controller/source/sink/instrument/
-  unit`; route: `process/stage/decision/start/end/concept`. Drives colour +
-  legend; keep it faithful to the source.
+  unit`; route: `process/stage/decision/start/end/concept`; biological:
+  `protein/gene/rna/complex/small_molecule/receptor/ligand/enzyme/
+  transcription_factor/cell/ion`. Drives colour + legend.
+- `shape` — optional override; auto-picked from `category` otherwise. Values:
+  `rect/round/stadium/ellipse/circle/diamond/hexagon/document/note/chevron/
+  vial/cylinder/transmembrane/membrane`. Cylinders for vessels/reactors,
+  `stadium` for process steps, `chevron` for stages, `diamond` for decisions.
+- `icon` — apparatus pictogram drawn inside the node: `pump/valve/flask/
+  furnace/reactor/sensor/balance/computer/cell/molecule`. Use it for real
+  equipment so the figure reads as an apparatus, not a flowchart.
+- `sub` — the secondary line for parameters (temperature/flow/mass), e.g.
+  `50 mL·min⁻¹`, `1.0 g, 5% Ni/Al2O3`. Put parameters here, not in the title.
+- `italic` — `true` for gene symbols (e.g. *EGFR*), `false` for proteins.
 - `qty` — the number of identical units the source states (default 1). A
   `qty > 1` is drawn as one symbol with a `×N` suffix and flagged in checks —
   never draw extra units the source does not place explicitly.
@@ -136,6 +148,8 @@ Rules:
   value you did not read.**
 - `stage` (route) — the phase name; steps in the same stage share a vertical
   band in the drawing.
+- `compartment` (biological) — `extracellular/membrane/cytosol/nucleus/…`;
+  entities are placed inside the matching horizontal band.
 - `inputs` / `outputs` (route) — material/data in and out of the step, verbatim.
 
 ### Step C — Extract connections / links (edges)
@@ -160,11 +174,25 @@ Apparatus connections are anchored to ports and carry a **flow type**:
 Route links use `precedes` (→), `parallel` (dashed —), `branch` (→, fan-out),
 `merge` (→, fan-in), `feedback` (dashed →, routed backward), `depends_on`
 (dotted →). A biological **mechanism / pathway** (e.g. the challenge hint
-"figure03 biological sources") uses `activates` (→), `inhibits` (⊣ bar),
-`regulates` (→), `translocates` (→), `binds` (—), `part_of`/`contains` (→);
-the node categories `protein/gene/rna/complex/small_molecule/receptor/ligand/
-enzyme/transcription_factor/membrane/compartment/cell` map to distinct
-colours. Direction rules (the most common failure — check every arrow):
+"figure03 biological sources") uses one edge per relation with these types:
+
+| type | meaning | line / head |
+|---|---|---|
+| `activate` | promotes activity | solid, → arrow |
+| `inhibit` | suppresses / blocks | solid, ⊣ bar |
+| `bind` | physical binding | solid, ○ open circle |
+| `modify` | covalent modification | dashed, ● filled circle (label `P`/`Ub`/`Me`) |
+| `transport` | movement between compartments | dashed, open triangle |
+| `express` | transcription/translation | solid, → |
+| `catalyze` | enzymatic conversion | solid, open triangle |
+| `contain` | enclosure | dotted, no head |
+
+Use the exact word: "activates and binds" is **two edges**, not one. Add a
+short `label` for the modifier on a `modify` edge (`P`, `Ub`, `Me`) and for
+stream media on apparatus edges (`heat`, `50 mL·min⁻¹`). You may override the
+head per edge with `head` ∈ `arrow/tee/open/circle/circfill/none`.
+
+Direction rules (the most common failure — check every arrow):
 - "A 进入 B" / "A flows into B" / "A activates B" ⇒ `source=A, target=B`.
 - "B receives from A" / "B is activated by A" ⇒ still `source=A, target=B`.
 - If the source does not state a direction, use `unspecified` and record

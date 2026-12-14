@@ -90,7 +90,8 @@ LINK_TYPES = {
 
 # ---- biological mechanism relation types (figure03-style sources) ------------
 BIOREL_TYPES = {
-    # type -> (directed, arrow, line_style)
+    # type -> (directed, arrow, line_style); arrow is a legacy hint, the SVG
+    # head is chosen by glyphs.SEMANTIC
     "activates":    (True,  "arrow", "solid"),
     "inhibits":     (True,  "tee",   "solid"),
     "regulates":    (True,  "arrow", "solid"),
@@ -98,6 +99,15 @@ BIOREL_TYPES = {
     "binds":        (False, "none",  "solid"),
     "part_of":      (True,  "arrow", "solid"),
     "contains":     (True,  "arrow", "solid"),
+    # canonical biological relation names (shared public vocabulary)
+    "activate":     (True,  "arrow", "solid"),
+    "inhibit":      (True,  "tee",   "solid"),
+    "bind":         (False, "none",  "solid"),
+    "modify":       (True,  "arrow", "dashed"),
+    "transport":    (True,  "arrow", "dashed"),
+    "express":      (True,  "arrow", "solid"),
+    "catalyze":     (True,  "arrow", "solid"),
+    "contain":      (False, "none",  "dotted"),
 }
 
 PORT_SIDES = ("left", "right", "top", "bottom")
@@ -144,10 +154,15 @@ def new_port(port_id, side, label=None, kind=None, sources=None, direction=None)
 
 def new_node(node_id, label, category=None, ports=None, qty=None, attrs=None,
              stage=None, inputs=None, outputs=None, sources=None, style=None,
-             uncertainty=None, milestone=None, compartment=None):
+             uncertainty=None, milestone=None, compartment=None, sub=None,
+             shape=None, icon=None, italic=None, fill=None):
     """Normalized node.  ``ports`` make it an apparatus part; ``stage`` and
     ``inputs``/``outputs`` make it a route step; ``compartment`` places a
-    biological entity inside a membrane/cytosol/nucleus band."""
+    biological entity inside a membrane/cytosol/nucleus band; ``shape``/``icon``
+    select the glyph; ``sub`` is the secondary parameter line."""
+    st = dict(style or {})
+    if fill and not st.get("fill"):
+        st["fill"] = fill
     return {
         "id": node_id,
         "label": str(label).strip(),
@@ -161,14 +176,18 @@ def new_node(node_id, label, category=None, ports=None, qty=None, attrs=None,
         "outputs": outputs or [],
         "milestone": bool(milestone),
         "sources": sources or [],
-        "style": style or {},
+        "style": st,
         "uncertainty": uncertainty or None,
+        "sub": str(sub).strip() if sub else None,
+        "shape": shape or None,
+        "icon": icon or None,
+        "italic": bool(italic),
     }
 
 
 def new_edge(edge_id, source, target, etype, flow_type=None, from_port=None,
              to_port=None, sources=None, confidence=None, label=None,
-             uncertainty=None, style=None):
+             uncertainty=None, style=None, head=None, color=None):
     """Normalized edge.  ``from_port``/``to_port`` anchor the ends to ports on
     the source/target nodes (apparatus); ``etype`` is a FLOW_TYPES key for
     apparatus connections or a LINK_TYPES key for route links."""
@@ -181,6 +200,9 @@ def new_edge(edge_id, source, target, etype, flow_type=None, from_port=None,
         directed, arrow, line = BIOREL_TYPES[etype]
     else:
         directed, arrow, line = True, "arrow", "solid"
+    st = dict(style or {})
+    if color:
+        st["color"] = color
     return {
         "id": edge_id,
         "source": source,
@@ -192,11 +214,12 @@ def new_edge(edge_id, source, target, etype, flow_type=None, from_port=None,
         "directed": bool(directed),
         "arrow": arrow,
         "line": line,
+        "head": head or None,
         "label": (str(label).strip() if label else None),
         "sources": sources or [],
         "confidence": confidence,
         "uncertainty": uncertainty or None,
-        "style": style or {},
+        "style": st,
     }
 
 

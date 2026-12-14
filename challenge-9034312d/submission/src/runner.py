@@ -253,7 +253,7 @@ def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extr
 
     png_path = os.path.join(out_dir, "diagram.png")
     pdf_path = os.path.join(out_dir, "diagram.pdf")
-    png_ok, png_renderer, png_note = export_mod.render_png(svg_path, png_path, diag, dpi=150)
+    png_ok, png_renderer, png_note = export_mod.render_png(svg_path, png_path, diag, dpi=300)
     pdf_ok, pdf_renderer, pdf_note = export_mod.render_pdf(svg_path, pdf_path, diag)
     export_checks = {
         "svg": export_mod.verify_svg(svg_path),
@@ -307,11 +307,14 @@ def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extr
     # content map: node id -> label + source locators; edge id -> source->target + type
     content_map = {
         "nodes": {n["id"]: {"label": n["label"], "category": n.get("category"),
-                            "qty": n.get("qty", 1),
+                            "qty": n.get("qty", 1), "shape": n.get("shape"),
+                            "icon": n.get("icon"), "sub": n.get("sub"),
+                            "compartment": n.get("compartment"),
                             "sources": [s.get("locator") for s in n.get("sources", [])]}
                   for n in nodes},
         "edges": {e["id"]: {"from": e["source"], "to": e["target"], "type": e["type"],
                             "from_port": e.get("from_port"), "to_port": e.get("to_port"),
+                            "head": e.get("head"), "label": e.get("label"),
                             "sources": [s.get("locator") for s in e.get("sources", [])]}
                   for e in edges},
     }
@@ -400,7 +403,7 @@ def _run_chart(chart_spec, spec, case_id, output_contract, work_dir, out_dir):
     png_renderer = pdf_renderer = None
     png_note = pdf_note = ""
     if svg_path:
-        png_ok, png_renderer, png_note = export_mod.render_png(svg_path, png_path, None, dpi=150)
+        png_ok, png_renderer, png_note = export_mod.render_png(svg_path, png_path, None, dpi=300)
         pdf_ok, pdf_renderer, pdf_note = export_mod.render_pdf(svg_path, pdf_path, None)
     export_checks = {
         "svg": export_mod.verify_svg(svg_path) if svg_path else {"exists": False, "note": png_note},

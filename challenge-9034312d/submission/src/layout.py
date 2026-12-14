@@ -35,8 +35,13 @@ def estimate_text_size(label, font_size):
 def _base_node_size(node, style):
     fs = float(node.get("style", {}).get("font_size") or style.get("font_size", 12))
     tw, th = estimate_text_size(node["label"], fs)
+    if node.get("sub"):
+        _, th2 = estimate_text_size(node["sub"], int(fs * 0.82))
+        th += th2 + 6
     w = max(style.get("min_node_w", 88), tw + style.get("node_h_pad", 16))
     h = max(style.get("min_node_h", 40), th + style.get("node_v_pad", 10))
+    if node.get("icon"):
+        h += int(fs * 1.1)  # room for the pictogram above the label
     return w, h
 
 

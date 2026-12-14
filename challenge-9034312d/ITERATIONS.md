@@ -167,6 +167,32 @@ Attempt 158752 的 **70.0**（reward=0.7）低 3.33 分。reward 是 3 案例均
 
 ---
 
+## 第 7 轮：对标 83 分引擎的视觉/语义升级（已实施，未提交平台）
+
+**调研**：深读榜首候选 `small-mouse-zjc/bohrium-science-skills`（83.0「老鼠」共享引擎）
+的 `fig_skill.py`/`chart_skill.py`/`audit.py` 与 `shared/references/*.md` 规范。结论：
+我方 70 与 83 的差距主要在**图本身的装置感与关系视觉语法**，不在机检/证据。
+
+**实施**（详见 [R7-UPGRADE.md](R7-UPGRADE.md)）：
+- 新增 `src/glyphs.py`：10 种设备图元（pump/valve/flask/furnace/reactor/sensor/
+  balance/computer/cell/molecule）+ 13 种节点形状 + 类别→形状/填充映射 + 关系语义字典。
+- `svg.py`：节点按 shape/icon/sub/italic 渲染；新增 openhead/circhead/circfillhead
+  三种箭头 marker；边 label 白底浮签；图例新增 `Edges:` 段按实际边类型画样例。
+- `model.py`/`extract.py`：new_node/new_edge 增加 sub/shape/icon/italic/fill/head/color；
+  BIOREL_TYPES 增加 activate/inhibit/bind/modify/transport/express/catalyze/contain。
+- `layout.py`：节点尺寸随 sub/icon 自适应；`runner.py`：PNG 300 dpi、content_map 补全。
+- `SKILL.md`：Step B/C 补 shape/icon/sub/italic 与语义关系表、边 label/head 覆盖规则。
+
+**发现并修复的问题**：`glyphs.py` 导入 `svg._esc` 造成循环导入（改为自带 `_esc`）；
+新语义色值大写 hex 导致 marker id 与既有小写约定不一致（统一小写）。
+
+**测试**：新增 `test_glyphs_semantics`，**70 项全部通过**。视觉验证：装置图现设备图元
+与圆柱形反应器；通路图现 activate(箭头)/inhibit(短横) 语义与 Edges 图例。
+
+**状态**：已推 GitHub，**未提交平台**（待用户决定）。
+
+---
+
 ## 测试总览
 
 | 迭代 | 测试数 | 结果 |
@@ -177,3 +203,4 @@ Attempt 158752 的 **70.0**（reward=0.7）低 3.33 分。reward 是 3 案例均
 | 4 | 44 | ✅ |
 | 5 | 60 | ✅ |
 | 6 | 63 | ✅ |
+| 7 | 70 | ✅ |

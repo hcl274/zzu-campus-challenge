@@ -99,6 +99,11 @@ def normalize_nodes(raw_nodes, kind):
             uncertainty=n.get("uncertainty") or n.get("note"),
             milestone=n.get("milestone"),
             compartment=n.get("compartment"),
+            sub=n.get("sub") or n.get("subtitle") or n.get("params"),
+            shape=n.get("shape"),
+            icon=n.get("icon"),
+            italic=n.get("italic"),
+            fill=n.get("fill"),
         ))
     if not nodes:
         issues.append({"level": "error", "msg": "no valid nodes"})
@@ -183,6 +188,8 @@ def normalize_edges(raw_edges, nodes, kind):
             sources=srcs, confidence=e.get("confidence"),
             label=e.get("label"), uncertainty=e.get("uncertainty") or e.get("note"),
             style=e.get("style") or {},
+            head=e.get("head"),
+            color=e.get("color"),
         ))
     # isolated nodes
     linked = set()

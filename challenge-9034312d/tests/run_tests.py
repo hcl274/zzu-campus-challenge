@@ -428,6 +428,39 @@ def test_compartment_flow():
     check("comp_success", res["status"] == "success", res["status"])
 
 
+def test_glyphs_semantics():
+    """Equipment glyphs, node shapes, sub-labels, edge head semantics."""
+    spec = {"kind": "apparatus",
+            "nodes": [
+                {"id": "a", "label": "反应器", "category": "reactor", "icon": "reactor",
+                 "sub": "1.0 g, 5% Ni/Al2O3", "sources": [{"locator": "m p1", "quote": "反应器"}]},
+                {"id": "b", "label": "进料泵", "category": "pump", "icon": "pump",
+                 "sub": "50 mL/min", "sources": [{"locator": "m p1", "quote": "泵"}]}],
+            "edges": [{"id": "e1", "source": "b", "target": "a", "type": "material",
+                       "label": "进料", "sources": [{"locator": "m p1", "quote": "进料"}]}]}
+    res, out = _run(spec, {"case_id": "SYN-glyph-001", "example": True, "synthetic_data": True,
+                           "materials": [], "output_contract": {"editable_source": "", "exports": "", "status": ""}})
+    svg_text = open(os.path.join(out, "diagram.svg"), encoding="utf-8").read()
+    check("glyph_icon_rendered", 'data-icon="reactor"' in svg_text and 'data-icon="pump"' in svg_text)
+    check("glyph_shape_rendered", 'data-shape="cylinder"' in svg_text)
+    check("glyph_sub_rendered", "1.0 g, 5% Ni/Al2O3" in svg_text)
+    check("glyph_edge_label", "进料" in svg_text)
+    check("glyph_status", res["status"] == "success", res["status"])
+    # bio semantics: inhibit -> bar head, activate -> arrow
+    bio = {"kind": "flow",
+           "nodes": [{"id": "x", "label": "激酶", "category": "protein",
+                      "sources": [{"locator": "m", "quote": "激酶"}]},
+                     {"id": "y", "label": "底物", "category": "protein",
+                      "sources": [{"locator": "m", "quote": "底物"}]}],
+           "edges": [{"id": "e1", "source": "x", "target": "y", "type": "inhibit",
+                      "sources": [{"locator": "m", "quote": "抑制"}]}]}
+    res2, out2 = _run(bio, {"case_id": "SYN-glyph-002", "example": True, "synthetic_data": True,
+                            "materials": [], "output_contract": {"editable_source": "", "exports": "", "status": ""}})
+    svg2 = open(os.path.join(out2, "diagram.svg"), encoding="utf-8").read()
+    check("glyph_inhibit_tee", "teehead-" in svg2 and "inhibit" in svg2)
+    check("glyph_legend_edges", "Edges:" in svg2)
+
+
 def test_real_materials():
     """Run the pipeline against three real open-access research materials."""
     base = os.path.join(os.path.dirname(os.path.abspath(__file__)), "real_materials")
@@ -457,7 +490,8 @@ def main():
              test_edit_move_keeps_connections, test_port_conflict, test_missing_source,
              test_long_label, test_export_failure, test_biological_mechanism,
              test_contract_list_form, test_edit_full_ops, test_chart_pipeline,
-             test_skeleton_and_evidence, test_compartment_flow, test_real_materials, test_selfcheck]
+             test_skeleton_and_evidence, test_compartment_flow, test_glyphs_semantics,
+             test_real_materials, test_selfcheck]
     for t in tests:
         try:
             t()
