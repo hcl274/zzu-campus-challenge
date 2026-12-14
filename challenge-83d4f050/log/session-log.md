@@ -87,3 +87,10 @@
 - 预检：`playground submit --dry-run` 通过（outputs/SKILL.md 顶层）；`trace validate` valid（41 usable events）。
 - 提交后状态：`submitted`，`scoringQueue.queued`（排队位 209），changelog=null（无格式拒绝）。
 - 状态查询：`playground status --attempt-id 160000`。
+
+## 2026-12-14 15:11 UTC — 迭代4 正式提交 attempt 162836
+
+- 提交包：迭代4（submission/ 12 文件 235.9KB）：方向审计止血 F1-F3、lexicon_cn 中文词表、SKILL.md v4、--edit-input/--extra-material、数据编码/标题结论入图、coverage 门禁、naive 基线对照、early-partial、异常六分类。
+- 预检：`playground trace validate` 41/41 有效；`submit --dry-run` 通过（12 artifacts、无警告）。
+- 结果：status=submitted，attempt 162836（harness=harbor-lbg，countsTowardQuota=false，hasAutomatedGrader=true）。
+- 测试：run_tests 25 行 + 28 句语料 + 30 特性门禁全绿。
