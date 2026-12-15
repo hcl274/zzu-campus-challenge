@@ -356,7 +356,7 @@ def render_chart_svg(chart, width=680, height=440, sink=None):
     if y_unit and y_unit not in ylab:
         ylab = f"{ylab} ({y_unit})"
     series = _series_rows(chart)
-    margin = {"l": 70, "r": 24, "t": 46, "b": 60}
+    margin = {"l": 70, "r": 24, "t": 46, "b": 90}
     pw = width - margin["l"] - margin["r"]
     ph = height - margin["t"] - margin["b"]
     # collect x values (categorical keeps first-seen order)
@@ -484,7 +484,7 @@ def render_chart_svg(chart, width=680, height=440, sink=None):
         parts.append(f'<text transform="translate(18 {margin["t"]+ph/2}) rotate(-90)" '
                      f'text-anchor="middle" font-size="12" font-family="{FONT}" fill="#111">{_esc(ylab)}</text>')
     if xlab:
-        parts.append(f'<text x="{margin["l"]+pw/2}" y="{height-16}" text-anchor="middle" '
+        parts.append(f'<text x="{margin["l"]+pw/2}" y="{height-margin["b"]+40}" text-anchor="middle" '
                      f'font-size="12" font-family="{FONT}" fill="#111">{_esc(xlab)}</text>')
     # marks
     colors = _palette(max(1, len(series)))

@@ -1,0 +1,1 @@
+python3 -m figskill.run --input ../evidence/cases/d2-dose-line/case.json --work ../evidence/cases/d2-dose-line/w --out ../evidence/cases/d2-dose-line/out-skill

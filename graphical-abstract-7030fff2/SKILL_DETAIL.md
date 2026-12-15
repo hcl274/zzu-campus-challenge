@@ -229,3 +229,54 @@ PDF：`cairosvg → rsvg-convert → LibreOffice → matplotlib(矢量)`。
 - PPTX 已提供原生可编辑导出（R5 纯标准库生成器）；源文件为 PDF/位图的编辑案例仍需 Agent 语义级处理，如实登记。
 - 未做 PDF 文本块重叠检测、PNG 边缘裁剪检测（成品级几何自检的下一轮候选项）。
 - 评分是黑盒（harbor_reward 单值），本轮各增益为估计值；隐藏用例的最终收益以平台评分为准。
+
+---
+
+## 迭代 6（最终轮，2026-12-15）：状态模型 / PDF 回证 / 同运行基线 / 文档瘦身
+
+依据：通用简报的 5 条高分规律 + 量规逐条对照 + 12 个对手公开包的机制比对（只借机制，独立重写）。
+
+### 发现的问题（用代码与运行结果证实）
+
+1. **成功路径到不了 `success`**：旧逻辑 `errors or warnings → partial`，而官方案例的材料是 PDF，
+   `read_materials()` 直接把 PDF 记为 `binary pdf (agent parses)`、`anchor_blob` 为空 →
+   `material_not_text_extractable` 警告 → **任何官方 PDF 案例都停在 partial**。同时排版类
+   warning（碰撞/字号/密度）也会把状态压成 partial。
+2. **spec 未写 `materials` 时 case.json 的材料被忽略**：`normalize_spec` 总会创建空列表，
+   `norm.setdefault("materials", ...)` 永远不生效 → 材料不读、来源不回证。
+3. **契约形状不兼容**：`output_contract` 若是 `{"required_fields": [...]}`（对手包与官方样例常见），
+   旧 `fill_output_contract` 会把 `required_fields` 当字段名，值全为 None。
+4. **四要素的来源覆盖没有显式记录**：`check_spec` 只查 question/findings/charts/entities，
+   method/results/conclusion 缺来源时不报；也没有图例/单位/比例尺的覆盖检查。
+5. **没有同一次运行内的基线对照**：只有一张"拦截了哪些失败类别"的清单，不是实测对照。
+6. **SKILL.md 21.3KB**，细节（schema、路由、检查项）全在正文，稀释注意力。
+
+### 更新内容
+
+| 问题 | 落点 |
+|---|---|
+| 1 | `src/audit.py`：`BLOCKING_WARN_CODES` + `derive_status()` 单一谓词；`status` 只由 error / blocking warning / 未填契约 / 交付物有效性决定；咨询性 warning 进 `warnings` 与 `uncertainty`；`result.json` 写 `status_policy`/`status_reasons`/`status_counts` |
+| 1 | `src/runner.py`：PDF 真解析（`pdftotext -layout` → `pypdf`），逐页索引，`source_check.json` 每条引文带 `page`；连字符断词容错匹配；`export_failed`、`unfilled_output_contract`、`material_missing`、`sources_not_verifiable` 进入 blocking |
+| 2 | `runner.main()`：`if not norm.get("materials"): norm["materials"] = case.json 的清单` |
+| 3 | `runner.contract_keys()`：兼容 `required_fields`/`result_fields`/`fields`/`properties`/数组/字符串；原始契约回显 `output_contract_raw` |
+| 4 | `audit.coverage()`：`coverage.four_elements`（present/sources/quoted/anchored/complete）+ `coverage.auxiliary`（图例条目 vs 系列、单位、比例尺、灰度双编码、DOM id 可追溯、阅读顺序、图层）；`extract.check_spec` 补 method/results/conclusion 的来源检查，实体/关系降为咨询性 `element_source_missing` |
+| 4 | `svg.py` + `extract.py`：新增 `scale_bar`（长度/单位来自材料并参与数字回证）与 `requires_scale_bar`；`layout.py`：flow 模板结果栏加宽 + 高亮（一个主导元素） |
+| 5 | `src/baseline.py`：同一 spec 渲染朴素基线，`audit.measure_svg()` 同一套函数测两边，出 `gain_report.json` + `baseline/gain_compare.svg|png` 并排预览；`visual_inspection.json` 记录目检（pending → performed） |
+| 6 | `SKILL.md` 21.3KB → 7.2KB；细节移入 `references/spec-schema.md`、`references/workflow.md`、`references/checks-and-status.md`；新增 `README.md`、`SUBMISSION.md` |
+
+### 验证
+
+- `python3 run_tests.py`：**30/30**（21 用例 + 7 组结构断言 + 变异测试 + 字节保持断言）。
+- 新增用例：`spec_pdf.json`（合成 PDF，逐页回证 + `required_fields` 契约 → success）、
+  `spec_scalebar.json`（比例尺画入 SVG 且长度回证 → success）。
+- 异常路径实测：缺 spec / spec 损坏 / 材料全缺失 / 材料无文本层 → 均留下合法 `result.json`
+  （`failed` 或 `partial` + 明确 code），不崩、不留空目录。
+- 端到端：`submission/` 复制到 `/tmp/e2e-<cid>/weekly-skill`，按 SKILL.md 命令运行 → success，
+  产出 SVG/PNG/PDF + `result.json` + `gain_report.json` + 并排预览，不依赖原目录。
+- 提交包：23 个 UTF-8 文本文件、362KB、无二进制/符号链接/`__pycache__`；全部 `.py` 通过 `py_compile`。
+
+### 未做（如实记录）
+
+- 短文本 flow 图下方留白偏多：未做"按剩余空间放大字号"的自适应（风险高于收益，留待下一轮）。
+- 机制图关系线在实体密集时仍可能被盒子遮挡（既有 `line_pierces_entity` 仅提示）。
+- 官方 3 个固定案例本地不可运行，无法给出真实分数；`gain_report.json` 明确标注为自测对照。

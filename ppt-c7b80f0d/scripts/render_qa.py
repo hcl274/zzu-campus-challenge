@@ -26,6 +26,31 @@ from pathlib import Path
 
 from common import read_json, write_json
 
+# Every finding carries a severity so the final status can be decided from
+# evidence instead of "any issue at all". `fail` = a delivered defect the agent
+# must fix; `review` = advisory (font substitution, unchecked because a library
+# is missing, text that may have been reflowed) — reported, never status-blocking.
+_SEVERITY = {
+    "render_failed": "fail",
+    "overflow": "fail",
+    "blank_page": "fail",
+    "slide_count": "fail",
+    "no_title": "fail",
+    "bullet_missing": "fail",
+    "notes_leaked": "fail",
+    "empty_notes": "fail",
+    "no_notes_slide": "fail",
+    "reopen_failed": "fail",
+    "template_size_mismatch": "fail",
+    "text_to_review": "review",
+    "font_substitutions": "review",
+    "unchecked": "review",
+    "no_body_layout": "review",
+    "layout_fraction_low": "review",
+    "theme_font_mismatch": "review",
+}
+
+
 
 def _squash(t):
     return re.sub(r"\s+", "", str(t)).lower()
@@ -58,11 +83,23 @@ def _render_pdf(pptx, out_dir, renderer):
         exe = shutil.which("soffice") or shutil.which("libreoffice")
         if not exe:
             return None, "no soffice/libreoffice/wps on PATH", None
-        r = _run([exe, "--headless", "--convert-to", "pdf",
-                  "--outdir", str(out_dir), str(pptx)])
-        if r.returncode != 0 or not pdf.exists():
-            return None, (r.stderr or r.stdout or "soffice failed")[:400], "soffice"
-        return pdf, None, "soffice"
+        attempts = [
+            [exe, "--headless", "--convert-to", "pdf", "--outdir", str(out_dir), str(pptx)],
+        ]
+        # LibreOffice sometimes fails on a shared user profile lock (parallel
+        # runs). Retry once with a private profile before declaring failure.
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix="lo-profile-") as prof:
+            attempts.append([exe, f"-env:UserInstallation=file://{prof}",
+                             "--headless", "--convert-to", "pdf",
+                             "--outdir", str(out_dir), str(pptx)])
+            last_err = "soffice failed"
+            for cmd in attempts:
+                r = _run(cmd)
+                if r.returncode == 0 and pdf.exists():
+                    return pdf, None, "soffice"
+                last_err = (r.stderr or r.stdout or last_err)[:400]
+            return None, last_err, "soffice"
     return None, f"unknown renderer {renderer}", None
 
 
@@ -386,6 +423,11 @@ def main():
         issues.extend(_check_template_fit(args.pptx, args.template, spec))
         issues.extend(_check_fonts(args.template))
 
+    # tag severity so downstream (assemble_result / status_policy) can separate
+    # "must fix" defects from advisory findings.
+    for it in issues:
+        it.setdefault("severity", _SEVERITY.get(it.get("type"), "fail"))
+
     report = {
         "status": "ok" if rendered else "render_failed",
         "rendered": rendered,
@@ -396,6 +438,9 @@ def main():
         "contact_sheet": contact_sheet if rendered else None,
         "issues": issues,
         "issue_count": len(issues),
+        "issue_types": sorted({i.get("type") for i in issues}),
+        "fail_count": sum(1 for i in issues if i.get("severity") == "fail"),
+        "review_count": sum(1 for i in issues if i.get("severity") == "review"),
         "versions": _versions(),
         "template": args.template or None,
     }

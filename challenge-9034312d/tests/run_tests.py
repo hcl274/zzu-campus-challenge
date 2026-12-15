@@ -395,6 +395,9 @@ def test_skeleton_and_evidence():
     check("skeleton_case_id", res["case_id"] == "SYN-evid-001")
     check("verify_report_present", res["verify_report"]["status"] == "pass", str(res["verify_report"]["status"]))
     check("render_evidence_present", "nonbg_ratio" in res["exports"].get("render_evidence", {}))
+    check("pdf_fonts_embedded_reported",
+          res["exports"].get("pdf", {}).get("fonts_embedded") in (True, None),
+          str(res["exports"].get("pdf", {}).get("fonts_embedded")))
     ed = res.get("edit_diff") or {}
     check("edit_diff_per_element", ed.get("unchanged_count", 0) >= 1 and ed.get("entries"),
           "unchanged=%s" % ed.get("unchanged_count"))
@@ -619,6 +622,92 @@ def test_uncertain_edge_and_dashes():
           "explicit sub-paths should replace dasharray on dashed edges")
     check("uncertain_note_kept", 'data-note="relation unclear in the source"' in svg)
 
+def test_official_contract_and_status_model():
+    """The official contract shape is a LIST of root field names; every field must
+    be mirrored at the root of result.json, and advisory warnings must not
+    downgrade the status."""
+    contract = ["case_id", "status", "editable_source", "export_artifact",
+                "content_map", "compliance_checks", "exceptions"]
+    case = {"case_id": "SYN-official-001", "example": True, "synthetic_data": True,
+            "materials": [], "output_contract": contract}
+    spec = {"kind": "apparatus", "nodes": [
+        {"id": "a", "label": "反应器", "category": "reactor",
+         "ports": [{"id": "a.out", "side": "right", "kind": "material", "direction": "out"}],
+         "sources": [{"locator": "m", "quote": "反应器"}]},
+        {"id": "b", "label": "储罐", "category": "tank",
+         "ports": [{"id": "b.in", "side": "left", "kind": "material", "direction": "in"}],
+         "sources": [{"locator": "m", "quote": "储罐"}]}],
+        "edges": [{"id": "e1", "source": "a", "target": "b", "type": "material",
+                   "from_port": "a.out", "to_port": "b.in",
+                   "sources": [{"locator": "m", "quote": "进入储罐"}]}]}
+    res, out = _run(spec, case)
+    check("official_contract_root_mirror",
+          all(k in res and res[k] is not None for k in contract),
+          str([k for k in contract if k not in res]))
+    check("official_contract_coverage", res["contract_coverage"]["all_present"],
+          str(res["contract_coverage"]))
+    check("official_status_success", res["status"] == "success", res["status"])
+    check("official_gain_report", "gain_report" in res and res["gain_report"].get("delta") is not None,
+          str(res.get("gain_report", {}).get("verdict")))
+    check("official_comparison_png", os.path.exists(os.path.join(out, "comparison.png")))
+
+    # advisory layout warning (isolated annotation node) must NOT block success
+    spec2 = json.loads(json.dumps(spec))
+    spec2["nodes"].append({"id": "note1", "label": "备注", "category": "concept",
+                           "sources": [{"locator": "m", "quote": "备注"}]})
+    res2, _ = _run(spec2, case)
+    codes2 = {i.get("code") for i in res2["checks"]["issues"]}
+    check("advisory_warning_not_blocking",
+          res2["status"] == "success" and "isolated_node" in codes2,
+          "%s %s" % (res2["status"], sorted(str(c) for c in codes2)))
+    check("advisory_in_warnings_field", any(w.get("code") == "isolated_node" for w in res2["warnings"]),
+          str(res2["warnings"])[:120])
+
+    # content-critical warning (missing source) MUST block success
+    spec3 = json.loads(json.dumps(spec))
+    spec3["nodes"][1]["sources"] = []
+    res3, _ = _run(spec3, case)
+    check("critical_warning_blocks",
+          res3["status"] == "partial" and "missing_source" in res3["status_blockers"],
+          "%s %s" % (res3["status"], res3["status_blockers"]))
+
+
+def test_draft_edit_mode():
+    """A supplied figure is edited in place; untouched elements stay identical."""
+    tmp = tempfile.mkdtemp(prefix="art_draft_")
+    work, out = os.path.join(tmp, "work"), os.path.join(tmp, "out")
+    os.makedirs(work, exist_ok=True)
+    with open(os.path.join(work, "fig.svg"), "w", encoding="utf-8") as f:
+        f.write('<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="300" height="120">'
+                '<g id="legend"><text id="legend-title" x="8" y="16" font-size="10">Legend</text></g>'
+                '<g id="node-a"><rect x="20" y="40" width="80" height="30" fill="#eef"/>'
+                '<text id="a-label" x="30" y="60" font-size="10">Sample A</text></g>'
+                '<g id="node-b"><rect x="200" y="40" width="80" height="30" fill="#efe"/>'
+                '<text id="b-label" x="210" y="60" font-size="10">Sample B</text></g>'
+                '<path id="arrow-1" d="M100 55 L200 55" stroke="#333"/></svg>')
+    with open(os.path.join(work, "m.txt"), "w", encoding="utf-8") as f:
+        f.write("Sample A revised flows to Sample B")
+    spec = {"draft": {"path": "fig.svg"}, "edits": [
+        {"op": "set_text", "id": "a-label", "old": "Sample A", "new": "Sample A revised",
+         "source": {"locator": "m.txt", "quote": "Sample A revised"}},
+        {"op": "set_attr", "id": "arrow-1", "attr": "marker-end", "value": "url(#arrowhead)",
+         "source": {"locator": "m.txt", "quote": "flows to Sample B"}}]}
+    case = {"case_id": "SYN-draft-001", "example": True, "synthetic_data": True,
+            "materials": [], "output_contract": ["case_id", "status", "editable_source",
+                                                 "export_artifact", "content_map",
+                                                 "compliance_checks", "exceptions"]}
+    res = runner.run(spec, case["case_id"], case["output_contract"], work, out)
+    check("draft_status", res["status"] == "success", "%s %s" % (res["status"], res.get("status_blockers")))
+    check("draft_contract_mirror", all(k in res for k in case["output_contract"]),
+          str([k for k in case["output_contract"] if k not in res]))
+    svg = open(os.path.join(out, "diagram.svg"), encoding="utf-8").read()
+    check("draft_text_edited", "Sample A revised" in svg and "Sample B" in svg)
+    check("draft_untouched", res.get("untouched", {}).get("unchanged", 0) >= 5,
+          str(res.get("untouched")))
+    check("draft_original_kept", os.path.exists(os.path.join(out, "diagram_original.svg")))
+    check("draft_exports", res["exports"]["png"].get("valid") and res["exports"]["pdf"].get("valid"))
+
+
 def main():
     tests = [test_apparatus_basic, test_route_branch_merge, test_parallel_tasks,
              test_edit_move_keeps_connections, test_port_conflict, test_missing_source,
@@ -626,7 +715,8 @@ def main():
              test_contract_list_form, test_edit_full_ops, test_chart_pipeline,
              test_skeleton_and_evidence, test_compartment_flow, test_glyphs_semantics,
              test_real_materials, test_evidence_audit_probe, test_chart_table_binding,
-             test_chart_aggregate, test_uncertain_edge_and_dashes, test_selfcheck]
+             test_chart_aggregate, test_uncertain_edge_and_dashes, test_selfcheck,
+             test_official_contract_and_status_model, test_draft_edit_mode]
     for t in tests:
         try:
             t()

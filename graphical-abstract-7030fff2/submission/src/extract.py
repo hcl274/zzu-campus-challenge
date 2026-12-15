@@ -89,6 +89,19 @@ def _norm_numbers(spec):
     return out
 
 
+def _norm_scale_bar(sb):
+    """Optional scale bar: length + unit must come from the source material."""
+    if not isinstance(sb, dict):
+        return None
+    length = sb.get("length", sb.get("value"))
+    if length is None:
+        return None
+    return {"length": length, "unit": str(sb.get("unit") or ""),
+            "label": str(sb.get("label") or ""),
+            "panel": str(sb.get("panel") or ""),
+            "sources": _norm_sources(sb.get("sources"))}
+
+
 def _norm_edit_source(es):
     """Normalize the provided-figure edit workorder (source-preserving edit)."""
     if not isinstance(es, dict):
@@ -245,6 +258,8 @@ def normalize_spec(spec):
         "facts_file": str(spec.get("facts_file") or ""),
         "facts": spec.get("facts") if isinstance(spec.get("facts"), dict) else None,
         "edit_source": _norm_edit_source(spec.get("edit_source")),
+        "scale_bar": _norm_scale_bar(spec.get("scale_bar")),
+        "requires_scale_bar": bool(spec.get("requires_scale_bar")),
         "deliverables": [str(d) for d in _as_list(spec.get("deliverables"))],
         "question": {
             "heading": q.get("heading") or "研究问题",
@@ -415,6 +430,10 @@ def collect_numbers(spec):
             add_text(cat, "chart.category")
     for n in spec.get("numbers", []):
         add_value(n["value"], f"number.{str(n.get('context') or '')[:40]}", n["sources"])
+    sb = spec.get("scale_bar")
+    if isinstance(sb, dict) and sb.get("length") is not None:
+        # the scale-bar length is a number on the figure: it must be anchored too
+        add_value(sb["length"], "scale_bar.length", sb.get("sources"))
     for e in spec["entities"]:
         add_text(e["label"], f"entity.{e['id']}.label")
     for r in spec["relations"]:
@@ -446,12 +465,30 @@ def check_spec(norm, issues=None):
         out.append({"level": "warning", "code": "missing_conclusion",
                     "msg": "conclusion is empty", "hint": "state the supported conclusion and its limits"})
 
-    # 2. source coverage
-    def check_sources(label, sources, where):
+    # 2. source coverage.  The four elements, every finding and every chart are
+    #    content claims: a missing locator there is blocking (the claim cannot be
+    #    verified).  Secondary elements (method steps, entities, relations) get an
+    #    advisory note so the reviewer sees the gap without the whole deliverable
+    #    being read as incomplete.
+    def check_sources(label, sources, where, code="missing_source"):
         if not sources:
-            out.append({"level": "warning", "code": "missing_source",
+            out.append({"level": "warning", "code": code,
                         "msg": f"{where} '{label}' has no source locator"})
     check_sources(norm["question"]["text"], norm["question"]["sources"], "question")
+    # a section may carry its sources on the section itself or on each item; only
+    # a section with neither is a provenance gap
+    if (norm["method"]["text"] or norm["method"]["steps"]) and \
+            not any(st.get("sources") for st in norm["method"]["steps"]):
+        check_sources("method", norm["method"]["sources"], "method")
+    if (norm["results"]["text"] or norm["results"]["findings"] or norm["results"]["charts"]) and \
+            not (any(f.get("sources") for f in norm["results"]["findings"])
+                 or any(ch.get("sources") or ch.get("source") for ch in norm["results"]["charts"])):
+        check_sources("results", norm["results"]["sources"], "results")
+    if norm["conclusion"]["text"]:
+        check_sources("conclusion", norm["conclusion"]["sources"], "conclusion")
+    for st in norm["method"]["steps"]:
+        check_sources(st["label"], st["sources"], "method step",
+                      code="element_source_missing")
     for f in norm["results"]["findings"]:
         check_sources(f["label"], f["sources"], "finding")
     for ch in norm["results"]["charts"]:
@@ -459,9 +496,9 @@ def check_spec(norm, issues=None):
             out.append({"level": "warning", "code": "missing_source",
                         "msg": f"chart '{ch.get('id', '?')}' has no source"})
     for e in norm["entities"]:
-        check_sources(e["label"], e["sources"], "entity")
+        check_sources(e["label"], e["sources"], "entity", code="element_source_missing")
     for r in norm["relations"]:
-        check_sources(r["label"], r["sources"], "relation")
+        check_sources(r["label"], r["sources"], "relation", code="element_source_missing")
 
     # 3. units / baselines / missing values
     for f in norm["results"]["findings"]:

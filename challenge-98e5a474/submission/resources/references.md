@@ -22,7 +22,7 @@
 全量类型集（`src/model.py:RELATION_TYPES`）：`precedes`、`follows`、`causes`、
 `activates`、`inhibits`、`regulates`、`interacts`、`part_of`、`contains`、
 `parallel`、`spatial`、`corresponds_to`。方向规则（被动语态、否定句、反馈环、
-区室住所 vs 目的地）见 SKILL.md §3.1-C，方向错了图上必错。
+区室住所 vs 目的地）见 `workflow.md` §3.1-C，方向错了图上必错。
 
 ## 2. 字段速查表
 
@@ -71,7 +71,8 @@
 | source_sha256（spec 顶层，kind:edit） | 否 | 源文件 sha256 | 不符 → 中止编辑（`edit_stale_source`） |
 | visual_review[].source | 是 | `"figure03.pdf"` | 不在材料图清单 → `visual_review_unknown_source` |
 | visual_review[].page/sha256 | PDF 图 | 照抄 rendered_pages | 编造 → `visual_review_bad_page`/`_bad_sha256` |
-| visual_review[].findings[] | 是 | 见 SKILL.md §3.1-E3 模板 | 空且双维未过 → `visual_review_no_findings` |
+| sources[].observation | 图源专用 | `"OBS_R1"`（逐字出现在 findings） | 没有逐字箭头句时使用；未出现在 visual_review findings → `quote_not_anchored` |
+| visual_review[].findings[] | 是 | 见 `workflow.md` §3.1-E3 模板 | 空且双维未过 → `visual_review_no_findings` |
 | visual_review[].source_relationship_review / rendered_preview_review | 是 | `"passed"` | 缺/乱值 → `visual_review_dual_dim_*`(advisory) |
 | visual_review[].preview_files[] | 否（可省略） | `"previews/fig3.png"` | 列出但不存在 → `visual_review_preview_missing`(advisory) |
 
@@ -122,8 +123,10 @@
 | remove | id | 删除元素字节区间 | 结构性删除 |
 | （前置校验） | spec.source_sha256 | 源 sha256 不符 → 中止全部编辑 | 编辑案例顶层字段 |
 
-每个 op 可带 `expected`（前置值不符 → `edit_stale_op` 停该 op）、`reason`、
-`source`/`evidence`（`{locator, quote}` 逐字，写进 changelog 与 evidence）。
+每个 op 可带 `expected`（前置值不符 → `edit_stale_op` 停该 op）与 `reason`。
+科学内容操作必须带 `source`/`evidence`（逐字 `{locator, quote}`，或实际看图后的
+`{locator, observation}`）；缺失记 `edit_missing_evidence`，无法重锚定记
+`quote_not_anchored`。纯样式/移动操作只需 reason。
 `group`/`add_node` 之外全部是字节级最小补丁；未触碰元素重哈希证明
 （`preservation_proof`），被改 → error `preservation_violated`。
 

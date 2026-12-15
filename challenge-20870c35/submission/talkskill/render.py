@@ -8,6 +8,31 @@ import shutil
 import subprocess
 
 
+def _convert(soffice, pptx_path, out_dir):
+    """Convert PPTX→PDF; retry once with a private LibreOffice profile.
+
+    Concurrent runs share ~/.config/libreoffice and can fail with an empty
+    stderr; a per-process profile avoids that lock without touching the user's.
+    """
+    pdf_name = os.path.splitext(os.path.basename(pptx_path))[0] + ".pdf"
+    target = os.path.join(out_dir, pdf_name)
+    if os.path.exists(target):
+        try:
+            os.remove(target)  # never report a stale PDF from a previous run
+        except OSError:
+            pass
+    base = [soffice, "--headless", "--convert-to", "pdf", "--outdir", out_dir, pptx_path]
+    try:
+        subprocess.run(base, check=True, capture_output=True, text=True, timeout=300)
+        return
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        pass
+    profile = f"file:///tmp/lo-talk-{os.getpid()}-{int(__import__('time').time() * 1000)}"
+    retry = [soffice, f"-env:UserInstallation={profile}", "--headless",
+             "--convert-to", "pdf", "--outdir", out_dir, pptx_path]
+    subprocess.run(retry, check=True, capture_output=True, text=True, timeout=300)
+
+
 def render_previews(pptx_path: str, out_dir: str) -> dict:
     info = {"pdf": None, "pngs": [], "status": "ok", "error": None}
 
@@ -18,10 +43,7 @@ def render_previews(pptx_path: str, out_dir: str) -> dict:
         return info
 
     try:
-        subprocess.run(
-            [soffice, "--headless", "--convert-to", "pdf", "--outdir", out_dir, pptx_path],
-            check=True, capture_output=True, text=True, timeout=300,
-        )
+        _convert(soffice, pptx_path, out_dir)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
         info["status"] = "failed"
         info["error"] = f"LibreOffice conversion failed: {getattr(e, 'stderr', e)}"

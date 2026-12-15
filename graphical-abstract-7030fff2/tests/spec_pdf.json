@@ -1,0 +1,40 @@
+{
+  "schema": "2",
+  "title": "Film A shows the highest gain in this run",
+  "layout": "flow",
+  "canvas": {"width": 1600, "height": 900, "dpi": 300},
+  "materials": ["pdf/material.pdf"],
+  "question": {
+    "heading": "研究问题",
+    "text": "Does film thickness change the measured gain of one sensor?",
+    "sources": [{"quote": "Does film thickness change the measured gain of one sensor?", "locator": "pdf/material.pdf"}]
+  },
+  "method": {
+    "heading": "方法",
+    "text": "Three films were measured with the same sensor in a single run.",
+    "steps": [{"label": "Five repeats per film", "sources": [{"quote": "Each film was measured five times.", "locator": "pdf/material.pdf"}]}],
+    "sources": [{"quote": "Three films (A, B and C) were measured with the same sensor in a single", "locator": "pdf/material.pdf"}]
+  },
+  "results": {
+    "heading": "核心结果",
+    "text": "Measured gain per film (dB)",
+    "findings": [
+      {"label": "Film A gain", "value": 3.20, "unit": "dB", "baseline": "film B -1.10 dB",
+       "sources": [{"quote": "The measured gain was 3.20 dB for film A", "locator": "pdf/material.pdf"}]},
+      {"label": "Film C gain", "value": 2.60, "unit": "dB", "baseline": "film B -1.10 dB",
+       "sources": [{"quote": "2.60 dB for film C", "locator": "pdf/material.pdf"}]}
+    ],
+    "charts": [],
+    "sources": [{"quote": "The measured gain was 3.20 dB for film A", "locator": "pdf/material.pdf"}]
+  },
+  "conclusion": {
+    "heading": "结论",
+    "text": "Film A showed the highest gain in this run.",
+    "qualification": "One sensor, one run: does not generalise to other devices.",
+    "sources": [{"quote": "Film A showed the highest gain in this run.", "locator": "pdf/material.pdf"},
+                {"quote": "it does not generalise to other devices", "locator": "pdf/material.pdf"}]
+  },
+  "numbers": [{"value": 3.20, "unit": "dB", "context": "film A gain", "sources": [{"quote": "3.20 dB for film A", "locator": "pdf/material.pdf"}]}],
+  "entities": [],
+  "relations": []
+}

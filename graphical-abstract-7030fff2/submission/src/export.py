@@ -64,12 +64,35 @@ def _try_inkscape(svg_path, png_path, dpi):
     return "inkscape" if rc == 0 else None
 
 
+def _soffice_profile(tag=""):
+    """LibreOffice user profile.  A warm shared profile keeps conversion fast; a
+    per-process profile is the fallback when the shared one is locked by a
+    concurrent run (which otherwise silently costs us the export)."""
+    import tempfile
+    base = os.path.join(tempfile.gettempdir(), "lo-ga-profile")
+    if not tag:
+        return base
+    return f"{base}-{os.getpid()}-{tag}"
+
+
+def _soffice_convert(src, outdir, timeout=240):
+    """soffice --convert-to pdf with a warm-profile attempt and two fallbacks."""
+    attempts = [_soffice_profile(), _soffice_profile("a"), _soffice_profile("b")]
+    rc = 1
+    for i, prof in enumerate(attempts):
+        rc, _, _ = _run(["soffice", f"-env:UserInstallation=file://{prof}",
+                         "--headless", "--convert-to", "pdf", "--outdir", outdir, src],
+                        timeout=timeout)
+        if rc == 0:
+            return 0
+    return rc
+
+
 def _soffice_to_pdf(svg_path, pdf_path):
     if not _which("soffice"):
         return None
     outdir = os.path.dirname(pdf_path) or "."
-    rc, _, _ = _run(["soffice", "--headless", "--convert-to", "pdf",
-                     "--outdir", outdir, svg_path], timeout=240)
+    rc = _soffice_convert(svg_path, outdir)
     if rc != 0:
         return None
     base = os.path.splitext(os.path.basename(svg_path))[0] + ".pdf"
@@ -92,6 +115,17 @@ def _pdf_to_png(pdf_path, png_path, dpi):
                          "-sDEVICE=png16m", f"-sOutputFile={png_path}", pdf_path])
         return "ghostscript" if rc == 0 else None
     return None
+
+
+def soffice_pdf(src, outdir, timeout=240):
+    """Convert any LibreOffice-readable file to PDF (warm profile + fallbacks)."""
+    if not _which("soffice"):
+        return None
+    os.makedirs(outdir, exist_ok=True)
+    if _soffice_convert(src, outdir, timeout) != 0:
+        return None
+    produced = os.path.join(outdir, os.path.splitext(os.path.basename(src))[0] + ".pdf")
+    return produced if os.path.isfile(produced) and os.path.getsize(produced) > 0 else None
 
 
 def render_png(svg_path, png_path, scene=None, dpi=300):

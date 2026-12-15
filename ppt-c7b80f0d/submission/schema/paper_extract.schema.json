@@ -1,0 +1,12 @@
+{
+  "schema_version": "paper-extract/v1",
+  "source": {"path": "paper.pdf", "filename": "paper.pdf", "pages": 0},
+  "meta": {"title": "", "authors": "", "abstract": ""},
+  "sections": [{"heading": "", "start_page": 0, "end_page": 0}],
+  "figures": [{"label": "Fig. 1", "page": 0, "caption": "", "asset": null}],
+  "tables": [{"label": "Table 1", "page": 0, "caption": ""}],
+  "equations": [{"label": "(1)", "page": 0, "text": ""}],
+  "references": [{"page": 0, "text": ""}],
+  "pages": [{"page": 1, "text": ""}],
+  "warnings": []
+}

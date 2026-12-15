@@ -1,0 +1,191 @@
+{
+  "kind": "flow",
+  "nodes": [
+    {
+      "id": "bcr_tcr",
+      "label": "BCR / TCR",
+      "category": "receptor",
+      "sources": [
+        {
+          "locator": "material3.txt",
+          "quote": "BCR and TCR initiate"
+        }
+      ]
+    },
+    {
+      "id": "tlr",
+      "label": "TLR / IL-1R / TNFR",
+      "category": "receptor",
+      "sources": [
+        {
+          "locator": "material3.txt",
+          "quote": "TLR, IL-1R, and TNFR"
+        }
+      ]
+    },
+    {
+      "id": "cbm",
+      "label": "CARMA1/BCL-10/MALT1 复合物",
+      "category": "complex",
+      "sources": [
+        {
+          "locator": "material3.txt",
+          "quote": "CARMA1/BCL-10/MALT1 complex"
+        }
+      ]
+    },
+    {
+      "id": "tak1",
+      "label": "TAK1/TAB 复合物",
+      "category": "complex",
+      "sources": [
+        {
+          "locator": "material3.txt",
+          "quote": "TAK1/TAB complex"
+        }
+      ]
+    },
+    {
+      "id": "ikk",
+      "label": "IKKα/IKKβ/NEMO 复合物",
+      "category": "complex",
+      "sources": [
+        {
+          "locator": "material3.txt",
+          "quote": "IKKα/IKKβ/NEMO (IKKγ) complex"
+        }
+      ]
+    },
+    {
+      "id": "ikba",
+      "label": "IκBα",
+      "category": "protein",
+      "sources": [
+        {
+          "locator": "material3.txt",
+          "quote": "IκBα"
+        }
+      ]
+    },
+    {
+      "id": "nfkb",
+      "label": "NF-κB p50/RelA 二聚体",
+      "category": "transcription_factor",
+      "sources": [
+        {
+          "locator": "material3.txt",
+          "quote": "p50/RelA"
+        }
+      ]
+    },
+    {
+      "id": "target_genes",
+      "label": "靶基因转录",
+      "category": "gene",
+      "sources": [
+        {
+          "locator": "material3.txt",
+          "quote": "transcription of target genes"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "r1",
+      "source": "bcr_tcr",
+      "target": "cbm",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "material3.txt",
+          "quote": "BCR and TCR ... activate the CARMA1/BCL-10/MALT1 complex"
+        }
+      ]
+    },
+    {
+      "id": "r2",
+      "source": "tlr",
+      "target": "tak1",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "material3.txt",
+          "quote": "TLR, IL-1R, and TNFR ... activation of the TAK1/TAB complex"
+        }
+      ]
+    },
+    {
+      "id": "r3",
+      "source": "cbm",
+      "target": "ikk",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "material3.txt",
+          "quote": "... phosphorylate the IKKα/IKKβ/NEMO complex"
+        }
+      ]
+    },
+    {
+      "id": "r4",
+      "source": "tak1",
+      "target": "ikk",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "material3.txt",
+          "quote": "TAK1/TAB complex phosphorylate ... IKK"
+        }
+      ]
+    },
+    {
+      "id": "r5",
+      "source": "ikk",
+      "target": "ikba",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "material3.txt",
+          "quote": "IKKα and IKKβ phosphorylate IκBα"
+        }
+      ]
+    },
+    {
+      "id": "r6",
+      "source": "ikba",
+      "target": "nfkb",
+      "type": "inhibits",
+      "sources": [
+        {
+          "locator": "material3.txt",
+          "quote": "phosphorylated IκBα ... proteasomal degradation ... release of p50/RelA"
+        }
+      ]
+    },
+    {
+      "id": "r7",
+      "source": "nfkb",
+      "target": "target_genes",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "material3.txt",
+          "quote": "activates the transcription of specific genes"
+        }
+      ]
+    },
+    {
+      "id": "r8",
+      "source": "nfkb",
+      "target": "ikba",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "material3.txt",
+          "quote": "NF-κB signaling promotes the expression of IκBα ... negative feedback"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,87 @@
+{
+  "chart_type": "bar",
+  "title": null,
+  "x": {
+    "column": "Group",
+    "label": "Group",
+    "categories": [
+      "Ctrl",
+      "A",
+      "B",
+      "C"
+    ],
+    "kind": "categorical",
+    "values": null
+  },
+  "y": {
+    "label": "Conc",
+    "unit": "ng/mL",
+    "scale": "log"
+  },
+  "series": [
+    {
+      "name": "Conc",
+      "column": "Conc (ng/mL)",
+      "label": "Conc (ng/mL)",
+      "unit": "ng/mL",
+      "values": [
+        0.01,
+        12.4,
+        null,
+        25.7
+      ],
+      "x_values": [
+        "Ctrl",
+        "A",
+        "B",
+        "C"
+      ],
+      "error_column": "SD",
+      "error_type": "SD",
+      "errors": [
+        0.0,
+        1.1,
+        0.0,
+        2.3
+      ],
+      "errors_lo": null,
+      "ci_bounds": null,
+      "source_file": "data.csv",
+      "source_column": "Conc (ng/mL)",
+      "source_rows": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "error_source_column": "SD"
+    }
+  ],
+  "significance": [],
+  "n": {
+    "column": "n",
+    "values": [
+      6.0,
+      6.0,
+      6.0,
+      6.0
+    ]
+  },
+  "style": "nature",
+  "export": {
+    "formats": [
+      "svg",
+      "png",
+      "pdf"
+    ],
+    "dpi": 300,
+    "size_in": [
+      3.6,
+      2.8
+    ]
+  },
+  "layout": "long",
+  "group": null,
+  "notes_used": false,
+  "source_table": "data.csv"
+}

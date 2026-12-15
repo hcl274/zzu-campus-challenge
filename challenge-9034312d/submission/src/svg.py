@@ -102,6 +102,57 @@ def _script_runs(label):
     return runs
 
 
+def _edge_label_point(pts, positions, canvas=None, label=""):
+    """Put an edge label on the route segment with the most free space.
+
+    The naive midpoint of a long orthogonal route often lands on a node box.
+    Score every segment midpoint by its clearance from all node rectangles and
+    prefer long, clear segments; fall back to the route midpoint.
+    """
+    if not pts or len(pts) < 2:
+        return (0.0, 0.0)
+    rects = [tuple(r) for r in (positions or {}).values() if r and len(r) == 4]
+
+    def clearance(x, y):
+        best = 1e9
+        for rx, ry, rw, rh in rects:
+            dx = max(rx - x, 0.0, x - (rx + rw))
+            dy = max(ry - y, 0.0, y - (ry + rh))
+            best = min(best, (dx * dx + dy * dy) ** 0.5)
+        return best
+
+    lw = max(10.0, len(str(label or "")) * 5.6)
+    best = None
+    for i in range(len(pts) - 1):
+        x1, y1 = pts[i]
+        x2, y2 = pts[i + 1]
+        seg = ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5
+        if seg < 1e-6:
+            continue
+        mx, my = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+        horizontal = abs(y2 - y1) < abs(x2 - x1)
+        # clearance of the whole label box, not just its centre
+        box_clear = min(clearance(mx - lw / 2, my), clearance(mx + lw / 2, my),
+                        clearance(mx, my - 7), clearance(mx, my + 7))
+        if box_clear < 4.0:
+            continue                      # the label would sit on a node
+        score = box_clear * 3.0 + min(seg, 400.0) / 10.0 + (10.0 if horizontal else 0.0)
+        if best is None or score > best[0]:
+            best = (score, mx, my)
+    if best is None:
+        return ((pts[0][0] + pts[-1][0]) / 2.0, (pts[0][1] + pts[-1][1]) / 2.0)
+    mx, my = best[1], best[2]
+    # keep the label box inside the canvas
+    if canvas:
+        w = float(canvas.get("width", 0) or 0)
+        h = float(canvas.get("height", 0) or 0)
+        if w:
+            mx = min(max(mx, lw / 2 + 4), w - lw / 2 - 4)
+        if h:
+            my = min(max(my, 14), h - 6)
+    return (mx, my)
+
+
 def _text_spans(label, cjk_font, latin_font, x, y, anchor="middle", fs=12, fill="#111111", extra=""):
     """Return SVG <text> markup with per-script <tspan> children."""
     spans = []
@@ -322,7 +373,7 @@ def generate_svg(nodes, edges, positions, anchors, routes, canvas, style=None,
         else:
             unc = ""
         if e.get("label"):
-            mx, my = (pts[0][0] + pts[-1][0]) / 2, (pts[0][1] + pts[-1][1]) / 2
+            mx, my = _edge_label_point(pts, positions, canvas, e.get("label"))
             lw_est = max(10, len(str(e["label"])) * 5.5)
             lab = (f'<rect x="{mx - lw_est/2:.1f}" y="{my - 9:.1f}" width="{lw_est:.1f}" '
                    f'height="12" rx="3" fill="white" opacity="0.92"/>'

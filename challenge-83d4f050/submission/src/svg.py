@@ -587,6 +587,33 @@ def _find_by_id(root, element_id):
     return None
 
 
+def _find_node(root, elid, prefix="node-"):
+    """Resolve an edit target by element id, entity id, data-label or text.
+
+    The spec documents id → data-label → text matching; accepting the prefixed
+    element id as well keeps both conventions working on a foreign draft.
+    """
+    if elid is None:
+        return None
+    el = _find_by_id(root, f"{prefix}{elid}") or _find_by_id(root, elid)
+    if el is not None:
+        return el
+    want = str(elid).strip().lower()
+    if not want:
+        return None
+    for el in root.iter():
+        if not (el.get("id") or "").startswith(prefix):
+            continue
+        if (el.get("data-label") or "").strip().lower() == want:
+            return el
+        for text in el.iter():
+            if text.tag == _tag("tspan") and (text.text or "").strip().lower() == want:
+                return el
+            if text.tag == _tag("text") and (text.text or "").strip().lower() == want:
+                return el
+    return None
+
+
 def apply_edits(svg_text, ops):
     """Apply a list of edit operations. Returns (new_svg, changelog)."""
     root = parse_svg(svg_text)
@@ -610,7 +637,7 @@ def apply_edits(svg_text, ops):
         elid = op.get("id")
         rec = {"op": kind, "id": elid, "before": None, "after": None}
         if kind == "set_label":
-            node = _find_by_id(root, f"node-{elid}")
+            node = _find_node(root, elid)
             if node is None:
                 rec["status"] = "not_found"; changelog.append(rec); continue
             text = node.find(_tag("text"))
@@ -627,7 +654,7 @@ def apply_edits(svg_text, ops):
             node.set("data-label", new_label)
             rec["after"] = {"label": new_label}
         elif kind == "move":
-            node = _find_by_id(root, f"node-{elid}")
+            node = _find_node(root, elid)
             if node is None:
                 rec["status"] = "not_found"; changelog.append(rec); continue
             t = node.get("transform") or "translate(0 0)"
@@ -638,7 +665,7 @@ def apply_edits(svg_text, ops):
             node.set("transform", f"translate({cx+dx:.1f} {cy+dy:.1f})")
             rec["after"] = {"transform": node.get("transform")}
         elif kind == "recolor":
-            node = _find_by_id(root, f"node-{elid}")
+            node = _find_node(root, elid)
             if node is None:
                 rec["status"] = "not_found"; changelog.append(rec); continue
             shape = node.find(_tag("rect"))
@@ -655,7 +682,7 @@ def apply_edits(svg_text, ops):
                 shape.set("stroke", op["stroke"])
             rec["after"] = {"fill": shape.get("fill"), "stroke": shape.get("stroke")}
         elif kind == "set_edge":
-            edge = _find_by_id(root, f"edge-{elid}")
+            edge = _find_node(root, elid, prefix="edge-")
             if edge is None:
                 rec["status"] = "not_found"; changelog.append(rec); continue
             path = edge.find(_tag("path"))
@@ -665,9 +692,9 @@ def apply_edits(svg_text, ops):
             edge.set("data-type", new_type)
             rec["after"] = {"type": new_type, "marker": path.get("marker-end")}
         elif kind == "remove":
-            node = _find_by_id(root, f"node-{elid}")
+            node = _find_node(root, elid)
             if node is None:
-                node = _find_by_id(root, f"edge-{elid}")
+                node = _find_node(root, elid, prefix="edge-")
             if node is None:
                 node = _find_by_id(root, elid)
             if node is None:

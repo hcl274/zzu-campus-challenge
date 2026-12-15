@@ -19,17 +19,17 @@
 | 结果正确性 15（图注/引用编号与原文一致） | `_evidence_footer`（deck.py）写每页证据页脚 `slide N/M · Fig.N/§X.Y/p.N`；页脚缺失/无 locator 报 `evidence_footer_missing`/`evidence_footer_no_locator`（warn）；顶层 evidence 缺 file+locator 报 `source_incomplete`（warn） | 每页可见来源定位 |
 | 结果正确性 15（标题是主张而非话题标签） | deliver 内 `decklib.check_claim_titles`：`title_missing` → fail；`generic_title`/`title_too_short` → warn | 防「实验结果」类标签标题 |
 | 结果正确性 15（图表三态/不画假曲线） | `decklib.Deck.add_chart`（校验 categories/series 维度一致 + 数值必须有限数）、`Deck.add_figure_placeholder`（cite-original 占位）、`build_chart_xlsx`（内嵌数据）、`audit_chart_cache`（chart cache vs 内嵌 xlsx 一致性） | 重绘来自真实数据，占位不冒充数据 |
-| 结果正确性 15（待确认） | `decklib.audit_chart_cache` 已定义，但 grep 未发现 `scripts/deck.py` 任何子命令调用它 | **需在 `scripts/deck.py` 中确认是否接线**；未接线时仅是库函数存在 |
+| 结果正确性 15（图表数据绑定已接线） | `deck.py run_checks` 调 `decklib.chart_binding_report` → `audit_chart_cache`，cache 与内嵌 workbook 不一致报 `chart_data_mismatch`（**fail**） | 图表数值被改写即阻断，不再只是库函数 |
 | 结果完整性 5（六类要素） | `references/claim-evidence-guide.md`（数字分层+图表三态）、`references/page-grammar.md`（页序/容量）、`references/audience-blueprints.md`（讲解逻辑/讲稿）、`references/failure-modes.md`（模板约束/导出渲染）；`build_report.json` 的 `estimate_overflow`/`page_capacity` | 六要素各有纪律文档或机器检查 |
-| 结果可核验性 5（源文件/页级金标准/导出件/逐页 diff/日志/版本） | `scripts/deck.py diff`（`decklib.diff_decks` → `part_diff`/`per_slide`/`protected_unchanged`）；`edit` 自动写 `work/diff.json`+`work/edit_report.json`；`inspect --json` 的 `protected_digest`；`fixtures/caseA/reference-outline.json`（页级金标准）；`render` 逐页 PNG；`--version-file`；deliver 的 `checks[]` 逐条带 severity | 复核/复跑所需物证齐全 |
+| 结果可核验性 5（源文件/页级金标准/导出件/逐页 diff/日志/版本） | `verification.json`（阻断/咨询分列 + `status_rule`）、`page_audit.json`（逐页六要素 pass/detail）、`requirements.json`（task.md 硬约束逐条对照）、`source_inventory.json`（输入 SHA-256）、`export_record.json`（渲染器版本/页数/DPI/工具链）、`font_record.json`（字体与安装状态）；`scripts/deck.py diff`（`part_diff`/`per_slide`/`protected_unchanged`）；`edit` 写 `work/diff.json`+`work/edit_report.json`；`fixtures/caseA/reference-outline.json`（页级金标准，开发期）；`render` 逐页 PNG；`deliver_report.json` 运行日志 | 复核/复跑所需物证齐全，且每项都能机器重算 |
 
 ## 使用增益（25 分）
 
 | 评分点 | 仓库真实产物 / 检查项 | 诚实口径 |
 |---|---|---|
-| 质量增益 15 | `scripts/gain_check.py` 的 `skill` 指标：`verify_status=pass`、`numbers_failing_traceability=0`（v3 分层后 fixture 上 `fabricated_number` 为 0）、`template_violations=0`、`overflow_warnings=0`、`page_too_dense=0`、`slides_over_constraint=0` vs 朴素代理 17（见 `references/measured-gain.md`） | 仅结构可测指标；baseline 是确定性代理非真实模型对照 → 不主张「页面质量提升」 |
+| 质量增益 15 | **同运行内** `python3 scripts/deck.py gain`：同模板/同渲染器把材料按段落整段搬运做成基线 deck 并渲染，逐项对比写 `gain_report.json` + `gain/compare-NN.png`（fixture 实测：主张式标题页 8 vs 1、证据页 8 vs 0、备注页 8 vs 0、估算溢出页 0 vs 19、页数 8 vs 20）；开发期另有 `scripts/gain_check.py` | 指标真实计算；baseline 是确定性代理非平台 base-agent → 不主张「页面质量提升」，只主张结构差异 |
 | 效率增益 5 | `prepare` 一条命令自动完成语料/证据候选/模板图/auto-outline/result 骨架（`write_result_skeleton` 先落盘 partial，失败也有有效交付）；deliver 一条龙（build+分层校验+渲染+契约语义映射），模型侧核心 ≤10 次请求；预算熔断（≥40 请求或 ≥700s 立即 deliver）；`write_zip` 确定性写入 + `save(verify=True)` 重开校验 | 机制上降低返工与重排、守住预算，但**未度量真实返工轮次** |
-| 增益可验证性 5 | `scripts/gain_check.py`（可复跑、输出 `discriminating_metrics`、`official_score: null`）、`scripts/selftest.py` + `deck.py selftest`（注入 4 缺陷证明门是真门：fabricated_number/generic_title/source_incomplete/page_too_dense） | 「公平对照」的可复跑工具存在；与真实 base-agent 对照由平台做，本仓库不自造 |
+| 增益可验证性 5 | `deck.py gain`（同一运行内、同输入、同模板、同渲染器的对照，输出 `gain_report.json` + 并排预览，`official_score: null`）、`scripts/selftest.py`（7 阶段含 gain_report 断言）+ `deck.py selftest`（注入 4 缺陷证明门是真门） | 「公平对照」可在一次运行内复跑；与真实 base-agent 的对照由平台做，本仓库不自造 |
 
 ## 创新增益（15 分）
 
@@ -45,7 +45,7 @@
 |---|---|
 | 调用与易用性 3 | `scripts/deck.py` 子命令 `inspect/prepare/deliver/build/edit/diff/render/finalize/estimate/verify/selftest`；`SKILL.md` 生成模式工作流（6–9 次请求）与命令速查；`examples/`（outline/plan/outputs） |
 | 运行稳定性 4（不同论文/模板/重复运行不塌版） | `write_zip` 确定性输出 + `save` 重开校验（幂等）；prepare 骨架先落盘（任何一步失败都有有效交付）；`selftest.py` good 链 build→verify→render 全绿；不同论文/模板的覆盖**需在平台 3 案例上确认** |
-| 异常处理 3（缺图/位图/槽位不足/字体/页数超限/导出失败/预算耗尽） | `references/failure-modes.md` 处置表（v3 失败语义：deliver exit 1 修一轮、fabricated grep 核对不删数字、渲染失败 uncertainty 降级、corpus_ok=false 自动 warn）；预算熔断硬规则；`render_deck` 错误键 `no_office_renderer`/`soffice_failed`/`pdf_missing`；`cite-original`+`uncertainty`；`estimate_overflow`/`page_capacity` 防超限 |
+| 异常处理 3（缺图/位图/槽位不足/字体/页数超限/导出失败/预算耗尽） | `references/failure-modes.md` 处置表（deliver exit 1 修一轮、fabricated grep 核对不删数字、渲染失败 uncertainty 降级、corpus_ok=false 自动 warn）；`font_missing`（warn）+ `font_record.json` 缺字体清单；`chart_binding_check_failed`/`font_check_failed` 检查失败也只降级为 warn；预算熔断硬规则；`render_deck` 错误键 `no_office_renderer`/`soffice_failed`/`pdf_missing`；`estimate_overflow`/`page_capacity` 防超限 |
 
 ## 生态贡献（10 分）与 GitHub 链接（5 分，附加）
 
@@ -65,3 +65,19 @@
   故「图表 cache 审计」不作为自动运行检查主张。
 - 本文件不含任何官方分数、benchmark 分数或与真实 base-agent 的对照结果；涉及平台对照处一律标注
   「由平台/白板裁定」。
+
+
+## v5 新增产物索引（2026-12-15）
+
+| 新增 | 位置 | 说明 |
+|---|---|---|
+| 逐页六要素审计 | `outputs/page_audit.json` + `result.json.page_audit` | 论文主线/页结构/图表引用/讲解逻辑/模板约束/导出渲染，逐页 pass + detail |
+| 任务约束对照 | `outputs/requirements.json` + `result.json.requirements` | task.md 的页数/时长/语言/受众/模板/导出硬约束逐条 pass/fail/partial |
+| 校验汇总 | `outputs/verification.json` + `result.json.verification` | 阻断级与咨询级分列、`status_rule` 显式写明 warn 不降级 |
+| 输入清单 | `outputs/source_inventory.json` | case/task/模板/材料逐文件 bytes + SHA-256 |
+| 字体记录 | `outputs/font_record.json` | 页面实际字体、是否安装、主题字体缺失清单 |
+| 导出记录 | `outputs/export_record.json` | 渲染器版本、PDF/PNG 页数、DPI、工具链 |
+| 同运行基线对照 | `outputs/gain_report.json` + `outputs/gain/compare-NN.png` | 与「按段落整段搬运」基线的结构指标对照与并排预览 |
+| 图表数据绑定门 | `run_checks` → `chart_data_mismatch`（fail） | chart cache 与内嵌 workbook 不一致即阻断 |
+| 原图自动嵌入 | `_do_build` → `find_figure_image` | 材料目录有 `figureN-*.png` 时嵌入真实原图，否则退化为引用面板 |
+| 图文分区排版 | `_do_build` → `_fit_body_above_visual` | 图表页正文占内容区上半部、图占下半部，避免文字压图 |

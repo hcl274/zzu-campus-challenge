@@ -55,17 +55,42 @@ DENSITY_MAX_CHARS = 720  # total visible text per slide (title+claim+bullets)
 _SEVERITY = {
     "unverified_quote": "fail",
     "numeric_unbacked": "fail",
+    "numeric_unverified_span": "review",
     "dangling_ref": "fail",
+    "ref_unverified": "review",
     "no_evidence": "fail",
     "density": "fail",
+    "empty_slide": "fail",
+    "empty_claim": "review",
     "schematic_as_data": "fail",
     "slide_limit": "fail",
+    "missing_role": "fail",
+    "missing_role_edit": "review",
+    "narrative_order": "review",
+    "figure_coverage": "review",
     "notes_copy_body": "review",
     "prior_work_unattributed": "review",
     "strength_inflated": "review",
     "key_token_lost": "fail",
     "required_content": "fail",
+    "requirement_unverified": "review",
 }
+
+# Narrative roles a talk needs, and the paper-section / wording signals that make
+# a role required for *this* paper. A review article has no "method" section, so
+# it is not required there; an empirical paper without a limitation statement is
+# not forced to invent one.
+_ROLE_SIGNALS = (
+    ("question", r"introduction|background|related\s*work|引言|绪论|背景|相关工作|研究问题"),
+    ("method", r"\bmethods?\b|materials\s+and\s+methods|experimental\s+(section|design)|"
+               r"protocol|方法|材料与方法|实验设计|实验方法"),
+    ("result", r"\bresults?\b|findings|实验结果|结果|主要发现"),
+    ("limitation", r"limitation|limitations|caveat|边界|局限|限制|不足"),
+    ("conclusion", r"conclusions?|summary|discussion|结论|总结|小结|讨论"),
+)
+_ROLE_ORDER = ("title", "question", "method", "result", "discussion", "limitation",
+               "conclusion")
+
 
 # number + REQUIRED unit/stat/magnitude token: 40%, p=0.003, n=12, 420 nm,
 # 3.5 days, 12±3, 2×, 2x, 2-fold, 16K, 340M. The unit is mandatory (bare numbers
@@ -190,6 +215,21 @@ def _notes_text(notes):
     return ""
 
 
+_GENERIC_TITLE = re.compile(
+    r"^(?:\d+(?:\.\d+)*\s*)?(?:results?(?:\s*(?:and\s+discussion|continued|cont\.?))?|"
+    r"methods?|materials(?:\s+and\s+methods)?|introduction|background|related\s+work|"
+    r"overview|summary|conclusions?|discussion|experiments?|approach|"
+    r"结果|实验结果|方法|材料与方法|引言|背景|综述|概述|总结|结论|讨论|实验|方法与材料)\s*$",
+    re.IGNORECASE)
+
+
+def _is_generic_title(title):
+    """True for a label that asserts nothing ('Results', '3 方法')."""
+    if not title:
+        return True
+    return bool(_GENERIC_TITLE.match(str(title).strip()))
+
+
 def _slide_body_text(slide):
     parts = [slide.get("title", ""), slide.get("claim", "")]
     parts += [b.get("text", b) if isinstance(b, dict) else str(b)
@@ -235,8 +275,6 @@ def _num_unit_tokens(slide):
 def _has_prior_work_marker(text):
     t = str(text).lower()
     return any(m in t for m in _PRIOR_WORK_MARKERS)
-
-
 def _has_self_ref(text):
     t = str(text).lower()
     return any(m in t for m in _SELF_REF)
@@ -297,6 +335,148 @@ def _deck_spec_blob(spec):
     return _norm(" ".join(filter(None, parts)))
 
 
+# --------------------------------------------------------------------------- #
+# Narrative coverage: which story roles the paper requires, and which the deck has
+# --------------------------------------------------------------------------- #
+def _paper_text_blob(paper):
+    return _norm(" ".join(p.get("text", "") for p in paper.get("pages", [])))
+
+
+def _section_role(section):
+    """Map a paper section name ('3.2 Results', 'Materials and Methods') to a role."""
+    s = _norm(section)
+    if not s:
+        return None
+    for role, pattern in _ROLE_SIGNALS:
+        if re.search(pattern, s):
+            # 'discussion' is a signal for conclusion; keep the more specific one
+            if role == "conclusion" and re.search(r"discussion|讨论", s) and \
+                    not re.search(r"conclusion|summary|结论|总结|小结", s):
+                return "discussion"
+            return role
+    return None
+
+
+def _required_roles(paper):
+    """Roles this paper makes necessary: title always, plus every role whose
+    wording actually occurs in the paper text."""
+    blob = _paper_text_blob(paper)
+    required = ["title"]
+    for role, pattern in _ROLE_SIGNALS:
+        if re.search(pattern, blob):
+            required.append(role)
+    # a paper that never says "result" still needs one evidence page
+    if "result" not in required and len(paper.get("pages", [])) >= 2:
+        required.append("result")
+    return required
+
+
+def _slide_role(slide):
+    """Best available narrative role for one slide, with the evidence used."""
+    explicit = slide.get("narrative_role")
+    if explicit:
+        return str(explicit).lower(), "narrative_role"
+    sections = []
+    for e in slide.get("evidence") or []:
+        src = e.get("source") or {}
+        if src.get("section"):
+            sections.append(src["section"])
+    for sec in sections:
+        role = _section_role(sec)
+        if role:
+            return role, f"section:{sec}"
+    blob = _norm(_slide_body_text(slide))
+    for role, pattern in _ROLE_SIGNALS:
+        if re.search(pattern, blob):
+            return role, "title/claim wording"
+    if slide.get("role") == "title":
+        return "title", "role=title"
+    return None, "unclassified"
+
+
+def _narrative_coverage(spec, paper):
+    slides = spec.get("slides", [])
+    present, basis = [], []
+    for i, s in enumerate(slides):
+        role, why = _slide_role(s)
+        basis.append({"slide": s.get("n") or i + 1, "role": role,
+                      "deck_role": s.get("role"), "basis": why,
+                      "title": (s.get("title") or "")[:80]})
+        if role and role not in present:
+            present.append(role)
+    required = _required_roles(paper)
+    missing = [r for r in required if r not in present]
+    # order check: first occurrence of each role must follow the canonical order
+    first = {}
+    for row in basis:
+        if row["role"] and row["role"] not in first:
+            first[row["role"]] = row["slide"]
+    order_rows = [r for r in _ROLE_ORDER if r in first]
+    out_of_order = []
+    for a, b in zip(order_rows, order_rows[1:]):
+        if first[a] > first[b]:
+            out_of_order.append(f"{a}(p{first[a]}) after {b}(p{first[b]})")
+    # declared omissions keep the thread honest instead of silently dropping a section
+    declared = []
+    meta_narr = (spec.get("meta") or {}).get("narrative") or {}
+    for item in meta_narr.get("omitted_sections") or []:
+        if isinstance(item, dict):
+            declared.append({"section": item.get("section"),
+                             "reason": item.get("reason", "")})
+        else:
+            declared.append({"section": str(item), "reason": ""})
+    section_rows = []
+    for sec in paper.get("sections") or []:
+        name = sec.get("heading") or sec.get("title") or sec.get("name") or ""
+        if not name:
+            continue
+        role = _section_role(name)
+        covered = [r["slide"] for r in basis if r["role"] == role]
+        section_rows.append({"section": name, "role": role,
+                             "covered_by_slides": covered,
+                             "status": "covered" if covered else
+                             ("declared_omitted" if any(
+                                 d["section"] and str(d["section"]).lower() in str(name).lower()
+                                 for d in declared) else "omitted")})
+    return {
+        "required_roles": required,
+        "present_roles": present,
+        "missing_roles": missing,
+        "role_basis": basis,
+        "out_of_order": out_of_order,
+        "declared_omissions": declared,
+        "section_coverage": section_rows,
+    }
+
+
+def _ref_in_page_text(label, pages, idx):
+    """A figure/table label may be absent from the extracted inventory but still
+    printed on the cited page ('Fig. 1. ...'). Text presence is weaker evidence
+    than an inventory hit, so the caller records it as text-verified."""
+    lab = _norm(label)
+    if not lab:
+        return False
+    variants = {lab, lab.replace(" ", "")}
+    for pg in pages:
+        text = idx.get(pg)
+        if not text:
+            continue
+        norm_text = text.replace(" ", "")
+        if any(v in text or v.replace(" ", "") in norm_text for v in variants):
+            return True
+    return False
+
+
+def _cited_pages(slide):
+    pages = set()
+    for e in slide.get("evidence") or []:
+        pg = (e.get("source") or {}).get("page")
+        if isinstance(pg, int):
+            pages.update({pg, pg - 1, pg + 1})
+    return sorted(p for p in pages if p > 0)
+
+
+
 _STOP = {"the", "a", "an", "of", "and", "or", "in", "on", "for", "to", "with",
          "should", "must", "require", "requirement", "need", "ensure", "include",
          "provide", "present", "using", "each", "every", "any", "all", "as", "is",
@@ -307,7 +487,19 @@ _CJK_STOP = {"论文", "研究", "学术", "演讲", "汇报", "幻灯片", "生
              "结果", "方法", "结论", "背景", "限制", "一个", "进行", "以及", "或者", "可以",
              "应该", "必须", "所有", "每个", "这些", "那些", "根据", "通过", "对于", "关于",
              "我们", "本文", "本工作"}
+_INSTRUCTION_STOP = {
+    # words that describe the *task* rather than the science: matching them
+    # would "verify" a requirement with an unrelated sentence.
+    "slide", "slides", "page", "pages", "deck", "paper", "talk", "audience",
+    "source", "sources", "verifiable", "deliver", "delivered", "deliverable",
+    "provide", "include", "contain", "carry", "state", "report", "render",
+    "template", "file", "files", "output", "result", "results", "content",
+    "presentation", "speaker", "notes", "minutes", "minute", "max", "limit",
+    "幻灯片", "页面", "论文", "汇报", "讲稿", "备注", "模板", "文件", "输出",
+    "内容", "来源", "提供", "包含", "陈述", "渲染", "听众", "分钟", "上限",
+}
 _MUST_RE = re.compile(r"必须|要求|需要|确保|应当|should|must|require|need to|ensure", re.I)
+
 
 
 def _task_requirements(task_path, case_path):
@@ -319,7 +511,10 @@ def _task_requirements(task_path, case_path):
         dur = case.get("duration_min") or case.get("durationMinutes") or case.get("duration")
         if isinstance(dur, (int, float)) and dur > 0:
             reqs.append({"text": f"总时长≈{dur} min", "kind": "duration", "dur": dur})
-    # explicit must-sentences in task.md -> representative content keyword
+        lim = case.get("max_slides") or case.get("slide_limit") or case.get("maxSlides")
+        if isinstance(lim, int) and lim > 0:
+            reqs.append({"text": f"页数≤{lim}", "kind": "slide_count", "max": lim})
+    # explicit must-sentences in task.md -> representative content keywords
     text = ""
     if task_path and Path(task_path).exists():
         text = read_text(task_path)
@@ -329,9 +524,12 @@ def _task_requirements(task_path, case_path):
             continue
         words = re.findall(r"[\u4e00-\u9fff]{2,}|[A-Za-z]{3,}", sent)
         words = [w for w in words
-                 if w.lower() not in _STOP and w not in _CJK_STOP]
+                 if w.lower() not in _STOP and w.lower() not in _INSTRUCTION_STOP
+                 and w not in _CJK_STOP]
+        # keep the science words only; several candidates reduce false misses
         if words:
-            reqs.append({"text": sent[:80], "kind": "keyword", "kw": words[0]})
+            reqs.append({"text": sent[:80], "kind": "keyword",
+                         "keywords": words[:4], "kw": words[0]})
     return reqs
 
 
@@ -352,6 +550,7 @@ def main():
 
     issues = []
     verified = 0
+    text_verified_refs = []
     for s in spec.get("slides", []):
         n = s.get("n")
         quote_blob = []
@@ -369,10 +568,21 @@ def main():
             if q:
                 quote_blob.append(_norm(q))
 
-            # dangling figure/table/equation references
+            # dangling figure/table/equation references. An empty inventory (the
+            # pdftotext fallback cannot localize figures) is *not* proof of a
+            # dangling reference, so the label is also looked up in the page text.
             for k in ("figure", "table", "equation"):
                 lab = src.get(k)
-                if lab and _norm_label(lab) not in fig_labels:
+                if not lab or _norm_label(lab) in fig_labels:
+                    continue
+                if _ref_in_page_text(lab, _cited_pages(s), idx):
+                    text_verified_refs.append({"slide": n, "ref": lab})
+                    continue
+                if not fig_labels:
+                    issues.append({"slide": n, "type": "ref_unverified",
+                                   "detail": f"{k}={lab} (paper index has no "
+                                             f"figure/table inventory)"})
+                else:
                     issues.append({"slide": n, "type": "dangling_ref",
                                    "detail": f"{k}={lab}"})
 
@@ -385,12 +595,21 @@ def main():
         # numeric_unbacked gate: number+unit tokens (title/claim/bullets/table/caption)
         # must appear in a same-slide quote (unit preserved). Both sides lowercased;
         # whole-token match so "9%" does not pass via "19%".
+        # A token that is absent from the quoted span but *is* printed on a cited
+        # page is a weaker finding (the number is real, the quote span is too
+        # narrow) -> review, not a correctness failure.
         quote_blob_norm = [re.sub(r",", ".", q) for q in quote_blob]
         for tok in _num_unit_tokens(s):
             needle = re.sub(r",", ".", tok).replace(" ", "").lower()
-            if not any(_contains_value(q, needle) for q in quote_blob_norm):
-                issues.append({"slide": n, "type": "numeric_unbacked",
-                               "detail": tok})
+            if any(_contains_value(q, needle) for q in quote_blob_norm):
+                continue
+            on_page = any(_contains_value(_norm(idx.get(pg, "")), needle)
+                          for pg in _cited_pages(s) if pg in idx)
+            issues.append({"slide": n,
+                           "type": "numeric_unverified_span" if on_page
+                           else "numeric_unbacked",
+                           "detail": tok + (" (present on cited page, outside quote)"
+                                            if on_page else "")})
 
         # prior-work attribution gate (T1): a numbered claim that reads as prior
         # work / baseline but is marked this_paper (or unmarked). Self-referential
@@ -419,6 +638,20 @@ def main():
         if has_content and not has_evidence and not has_assets:
             issues.append({"slide": n, "type": "no_evidence",
                            "detail": (s.get("title") or "")[:60]})
+
+        # page-structure gates: a page must carry something, and a content page
+        # must carry one assertion - either an explicit `claim` or a conclusion
+        # style title. A generic label ("Results", "方法") with no claim is the
+        # classic "paragraph dump" page.
+        if not any([s.get("title"), s.get("claim"), s.get("bullets"),
+                    s.get("assets"), s.get("table")]):
+            issues.append({"slide": n, "type": "empty_slide",
+                           "detail": "no title/claim/bullets/asset/table"})
+        elif (not s.get("claim") and s.get("role") in ("content", "figure", "table",
+                                                       "two_column")
+              and _is_generic_title(s.get("title"))):
+            issues.append({"slide": n, "type": "empty_claim",
+                           "detail": f"generic title, no claim: {(s.get('title') or '')[:50]}"})
 
         # density ceilings
         nb = len(s.get("bullets") or [])
@@ -457,6 +690,45 @@ def main():
         issues.append({"slide": 0, "type": "slide_limit",
                        "detail": f"{n_slides} slides vs max {max_slides}"})
 
+    # ---- narrative-coverage gate: the paper's own spine must be paginated.
+    # "Main line present" is a rubric item, so it is checked structurally rather
+    # than left to the agent's judgement: every role the paper makes necessary
+    # needs at least one slide, in a speakable order.
+    narrative = _narrative_coverage(spec, paper)
+    # In edit mode the starting deck may already carry a role the spec does not
+    # restate (e.g. a preserved method page). A role that the *starting deck*
+    # never had either is a content gap -> fail; a role the original did have but
+    # the new spec dropped is a real loss -> fail; only a role absent from both
+    # sides of an edit is advisory, because the task may be a partial edit.
+    start_text = ""
+    if args.starting_deck and Path(args.starting_deck).exists():
+        start_text = _deck_text(args.starting_deck)
+    start_blob = _norm(start_text)
+    for role in narrative["missing_roles"]:
+        if args.starting_deck:
+            pattern = dict((r, p) for r, p in _ROLE_SIGNALS).get(role, "")
+            if pattern and not re.search(pattern, start_blob):
+                issues.append({"slide": 0, "type": "missing_role_edit",
+                               "detail": f"role '{role}' absent from both the spec and the "
+                                         f"starting deck (edit task may be partial)"})
+                continue
+        issues.append({"slide": 0, "type": "missing_role",
+                       "detail": f"required narrative role '{role}' has no slide"})
+    if narrative["out_of_order"]:
+        issues.append({"slide": 0, "type": "narrative_order",
+                       "detail": "; ".join(narrative["out_of_order"][:3])})
+    paper_figs = len(paper.get("figures") or [])
+    paper_tabs = len(paper.get("tables") or [])
+    used_refs = {r.get("ref") for r in text_verified_refs}
+    used_refs |= {a.get("ref") for s in spec.get("slides", []) for a in (s.get("assets") or [])}
+    used_refs |= {(e.get("source") or {}).get("figure")
+                  for s in spec.get("slides", []) for e in (s.get("evidence") or [])}
+    used_refs |= {(e.get("source") or {}).get("table")
+                  for s in spec.get("slides", []) for e in (s.get("evidence") or [])}
+    if paper_figs and not any(r for r in used_refs if r):
+        issues.append({"slide": 0, "type": "figure_coverage",
+                       "detail": f"paper has {paper_figs} figure(s); no slide cites one"})
+
     # ---- edit-case key-token preservation: the starting deck's figure/table/eq
     # labels and number+unit tokens must survive into the final spec (no data loss).
     if args.starting_deck and Path(args.starting_deck).exists():
@@ -477,18 +749,28 @@ def main():
                            "detail": f"starting-deck token lost: {t}"})
 
     # ---- required-content gate: explicit task/case requirements must be met.
+    # Numeric requirements (duration, slide count) are checkable; a free-text
+    # "must mention X" sentence is only checkable by keyword, which is not proof
+    # of absence - so a miss is reported for review instead of failing the run.
+    spec_blob_all = _norm(" ".join(
+        _slide_full_blob(s) + " " + _notes_text(s.get("notes"))
+        for s in spec.get("slides", [])))
     for req in _task_requirements(args.task, args.case):
         if req.get("kind") == "duration":
             total = sum(int(s.get("duration_sec") or 0) for s in spec.get("slides", []))
             if total and abs(total / 60 - req["dur"]) / req["dur"] > 0.25:
                 issues.append({"slide": 0, "type": "required_content",
                                "detail": f"总时长 {total/60:.0f}min vs 要求≈{req['dur']}min"})
-        else:
-            if not any(req["kw"].lower() in _norm(
-                    _slide_full_blob(s) + " " + _notes_text(s.get("notes")))
-                       for s in spec.get("slides", [])):
+        elif req.get("kind") == "slide_count":
+            if req.get("max") and n_slides > req["max"]:
                 issues.append({"slide": 0, "type": "required_content",
-                               "detail": f"task requires: {req['text'][:60]}"})
+                               "detail": f"{n_slides} slides vs task max {req['max']}"})
+        else:
+            kws = [k for k in (req.get("keywords") or []) if k]
+            if not any(k.lower() in spec_blob_all for k in kws):
+                issues.append({"slide": 0, "type": "requirement_unverified",
+                               "detail": f"task sentence not matched by keyword: "
+                                         f"{req['text'][:60]}"})
 
     # dedupe identical findings (same type+slide+detail) before severity tagging
     seen = set()
@@ -505,6 +787,35 @@ def main():
     for it in issues:
         it["severity"] = _SEVERITY.get(it["type"], "fail")
 
+    # one pass/fail row per gate family: the "which checks ran" record the
+    # rubric asks for, readable without parsing the issue list.
+    _GATES = (
+        ("verbatim_quotes", "引文逐字可核", {"unverified_quote"}),
+        ("numbers_backed", "数字+单位有据", {"numeric_unbacked", "numeric_unverified_span"}),
+        ("refs_resolve", "图表引用可解析", {"dangling_ref", "ref_unverified"}),
+        ("evidence_per_page", "每页有证据", {"no_evidence"}),
+        ("density", "单页密度", {"density", "empty_slide", "empty_claim"}),
+        ("figure_semantics", "示意图不当数据", {"schematic_as_data"}),
+        ("notes", "讲稿不复制正文", {"notes_copy_body"}),
+        ("attribution", "前人工作归属/强度", {"prior_work_unattributed", "strength_inflated"}),
+        ("slide_limit", "页数/时长预算", {"slide_limit", "required_content"}),
+        ("narrative", "主线角色齐全", {"missing_role", "narrative_order", "figure_coverage"}),
+        ("task_requirements", "题面要求", {"requirement_unverified"}),
+        ("edit_preservation", "起始稿关键 token 保全", {"key_token_lost"}),
+    )
+    gates = []
+    for gid, label, types in _GATES:
+        hits = [i for i in issues if i.get("type") in types]
+        fails = [i for i in hits if i.get("severity") == "fail"]
+        if fails:
+            gates.append({"gate": gid, "label": label, "status": "fail",
+                          "detail": "; ".join(str(i.get("detail"))[:60] for i in fails[:2])})
+        elif hits:
+            gates.append({"gate": gid, "label": label, "status": "review",
+                          "detail": "; ".join(str(i.get("detail"))[:60] for i in hits[:2])})
+        else:
+            gates.append({"gate": gid, "label": label, "status": "pass", "detail": ""})
+
     report = {
         "verified_quotes": verified,
         "issue_count": len(issues),
@@ -512,7 +823,14 @@ def main():
         "review_count": sum(1 for i in issues if i.get("severity") == "review"),
         "issues": issues,
         "issue_types": sorted({i["type"] for i in issues}),
+        "gates": gates,
+        "narrative_coverage": narrative,
+        "refs_text_verified": text_verified_refs,
+        "refs_unverified": not bool(fig_labels) and bool(
+            [r for r in text_verified_refs]),
+        "task_requirements": _task_requirements(args.task, args.case),
     }
+
     write_json(report, args.out)
     print(f"verified_quotes={verified} issues={len(issues)}")
     for it in issues:

@@ -1,0 +1,77 @@
+{
+  "cid": "ppt-c7b80f0d",
+  "install_root": "/tmp/zzu/work/ppt-c7b80f0d/submission",
+  "files": 24,
+  "bytes": 272105,
+  "skill_md_bytes": 8968,
+  "tests_before": {
+    "e2e": {
+      "rc": 0,
+      "status": "partial",
+      "note": "synthetic case; qa issue_count=2 (both advisory 'unchecked'), verify 7 fail (4 false positives: 2 dangling_ref, 2 required_content); deliverables all present",
+      "checks_passed": "14/14 artifact checks, but status never reached complete"
+    },
+    "gain_check": "skill_interceptions=8/8 clean_false_positives=0 naive_vs_skill=5vs0",
+    "status_policy_tests": "not applicable (script did not exist)",
+    "edit_mode": "not run before changes (no harness)"
+  },
+  "tests_after": {
+    "py_compile": "OK (11 scripts)",
+    "e2e": {
+      "status": "complete",
+      "checklist": "10/10 pass",
+      "locator_rate": 1.0,
+      "previews": 7,
+      "unmapped_contract_fields": 0,
+      "repeat_runs": 3,
+      "repeat_status": ["complete", "complete", "complete"]
+    },
+    "status_policy_tests": "23/23 assertions PASS (enum mapping 8, contract shapes 4, classification 8, checklist 3)",
+    "edit_mode": "PASS (3 slides: keep/rewrite/add, drop 1; mapping_ok=true, untouched_verified=true, key_token_lost=0, fail=0)",
+    "gain_check": "skill_interceptions=8/8 clean_false_positives=0 naive_vs_skill=13vs0; in_run_ab metrics_improved=8/8",
+    "degraded_paths": {
+      "no_renderer": "partial (blocking=export_render)",
+      "encrypted_paper_no_deck": "blocked",
+      "enum_variant_success_partial_failed_cannot_determine": "success",
+      "unknown_contract_field": "partial (unmapped=1)"
+    }
+  },
+  "e2e": {
+    "status": "complete",
+    "artifacts": [
+      "/tmp/final-out/deck.pptx",
+      "/tmp/final-out/deck.pdf",
+      "/tmp/final-out/preview_p01.png … preview_p07.png",
+      "/tmp/final-out/contact_sheet.png",
+      "/tmp/final-out/evidence_map.json",
+      "/tmp/final-out/content_map.json",
+      "/tmp/final-out/qa_report.json",
+      "/tmp/final-out/render_and_version_log.json",
+      "/tmp/final-out/result.json"
+    ]
+  },
+  "changes": [
+    "新增 scripts/status_policy.py：证据分级判定（complete/partial/blocked/failed）+ 契约 status 枚举自适应映射 + 10 项 rubric checklist；咨询性发现只进 warnings，不再把状态压成 partial",
+    "assemble_result.py：两遍契约探测（未映射字段可阻断 complete）、产物存在性/完整性校验、新增 pacing_table/qa_pack/sources 语义映射、输出 status_detail/warnings/uncertainty/narrative_coverage/gain_evidence",
+    "verify_evidence.py：新增主线角色闸门 missing_role（编辑模式 missing_role_edit 为 review）、empty_slide、empty_claim（仅通用标题）、figure_coverage；数字门区分 numeric_unverified_span(review) 与 numeric_unbacked(fail)；图表引用增加页文本兜底 refs_text_verified；题面要求改多关键词且不可判定降为 review；报告新增 gates/narrative_coverage/task_requirements",
+    "render_qa.py：每条 issue 标 severity 并输出 fail_count/review_count；soffice 失败用私有 UserInstallation 重试一次",
+    "gain_check.py：新增同输入 in-run A/B（--paper/--spec，8 项指标 + --render-ab 并排预览）；误报定义改为干净夹具零 fail 级；补全 A/B skill 夹具",
+    "SKILL.md 由 14572B 压到 8968B（工作流/校验表/失败模式表），细节移入 references/{workflow,quality-gates,status-and-contract,failures}.md",
+    "schema/deck_spec.schema.json 增 narrative_role 与 meta.narrative（含 omitted_sections）；examples 增 minimal_invocation.md",
+    "README.md / SUBMISSION.md 重写（含量规→证据索引）；GITHUB_URL.txt 两行格式；submission/ 为安装根，开发测试留在题目录 tests/"
+  ],
+  "expected_gain": {
+    "low": 2,
+    "high": 8,
+    "confidence": 0.6,
+    "basis": "状态诚实性修正对应任务完成度/可核验性；主线必需页闸门对应量规明列项；同输入基线补增益可验证性；SKILL 瘦身符合 78-82 分对手包共性。未跑官方固定案例，故为方法推断。"
+  },
+  "risks": [
+    "未能在官方 3 个固定案例上实测，收益区间为推断值",
+    "主线角色由论文正文关键词推导，综述/理论类论文可能误判必需角色（可用 meta.narrative.omitted_sections 声明）",
+    "官方环境若无 soffice/LibreOffice，所有运行只能到 partial（诚实但可能压低完成度得分）",
+    "契约枚举若缺 partial 类词汇，内部 partial 会映射到非成功值（如 failed），语义偏重但已记录 mapping_note",
+    "in-run naive 基线是合成代理，不等价于平台白板",
+    "图表裁切启发式、表格非单元格级结构化、像素级遮挡检测仍为已知局限"
+  ]
+}

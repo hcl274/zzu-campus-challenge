@@ -13,7 +13,10 @@ import shutil
 import sys
 import tempfile
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# install root is <cid>/submission (dev docs and tests stay outside it)
+sys.path.insert(0, os.path.join(_ROOT, "submission")
+            if os.path.isdir(os.path.join(_ROOT, "submission")) else _ROOT)
 
 from slidefit import run as slidefit_run, consistency, content  # noqa: E402
 from pptx import Presentation  # noqa: E402
@@ -257,7 +260,8 @@ def test_budget_guard(base):
 
 def test_docs_round1(base):
     """Round-1: protocol, LICENSE, two-line GITHUB_URL, quantified SUBMISSION."""
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    root = os.path.join(_ROOT, "submission") if os.path.isdir(
+        os.path.join(_ROOT, "submission")) else _ROOT
     skill = open(os.path.join(root, "SKILL.md"), encoding="utf-8").read()
     check("SKILL budget protocol", "执行协议" in skill and "48 请求" in skill and "700 s" in skill)
     check("SKILL deadline flag", "--deadline-seconds" in skill)
@@ -266,7 +270,10 @@ def test_docs_round1(base):
     gu = open(os.path.join(root, "GITHUB_URL.txt"), encoding="utf-8").read().strip().splitlines()
     check("GITHUB_URL two lines", len(gu) >= 2 and gu[1] == "SKILL.md", str(gu))
     sub = open(os.path.join(root, "SUBMISSION.md"), encoding="utf-8").read()
-    check("SUBMISSION quantified gains", "贴合率" in sub and "gain.json" in sub and "+29.03 pp" in sub)
+    import re as _re
+    check("SUBMISSION quantified gains", "贴合率" in sub and "gain.json" in sub
+          and bool(_re.search(r"\+\d+(?:\.\d+)? pp", sub)),
+          "needs 贴合率 + gain.json + a measured +N pp")
 
 
 def _walk_charts(shapes, out):

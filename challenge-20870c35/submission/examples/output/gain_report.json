@@ -1,0 +1,45 @@
+{
+  "baseline_issue_counts": {
+    "errors": 1,
+    "warnings": 11,
+    "info": 5
+  },
+  "baseline_caught": 0,
+  "skill_caught": 5,
+  "defects": {
+    "d1": {
+      "name": "fabricated_number",
+      "desc": "a claim states a number (99.9%) that appears nowhere in the material",
+      "baseline": false,
+      "skill": true
+    },
+    "d2": {
+      "name": "quote_not_verbatim",
+      "desc": "an evidence quote was reworded and no longer matches the source",
+      "baseline": false,
+      "skill": true
+    },
+    "d3": {
+      "name": "number_not_in_quote",
+      "desc": "a claim states a number (12) that is not inside its evidence quote",
+      "baseline": false,
+      "skill": true
+    },
+    "d4": {
+      "name": "missing_limitation",
+      "desc": "the talk has no limitation slide and hides research limits",
+      "baseline": false,
+      "skill": true
+    },
+    "d5": {
+      "name": "notes_restate_visible",
+      "desc": "speaker notes just restate the visible slide text",
+      "baseline": false,
+      "skill": true
+    }
+  },
+  "gain": 5,
+  "measured_seconds": 0.002,
+  "deterministic": true,
+  "note": "baseline = naive planner with no verification; skill = talkskill checks"
+}

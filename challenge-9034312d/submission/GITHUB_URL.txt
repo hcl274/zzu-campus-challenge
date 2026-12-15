@@ -1,2 +1,2 @@
-https://github.com/hcl274/zzu-campus-challenge/tree/main/challenge-9034312d
+https://github.com/hcl274/zzu-campus-challenge/tree/main/challenge-9034312d/submission
 SKILL.md

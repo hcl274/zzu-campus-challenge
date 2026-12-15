@@ -1,0 +1,1 @@
+python3 -m figskill.run --input ../evidence/cases/d3-censored/case.json --work ../evidence/cases/d3-censored/w --out ../evidence/cases/d3-censored/out-skill

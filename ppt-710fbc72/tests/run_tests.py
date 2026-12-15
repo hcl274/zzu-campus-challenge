@@ -18,7 +18,10 @@ import shutil
 import sys
 import tempfile
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# install root is <cid>/submission (dev docs and tests stay outside it)
+sys.path.insert(0, os.path.join(_ROOT, "submission")
+            if os.path.isdir(os.path.join(_ROOT, "submission")) else _ROOT)
 
 from slidefit import run as slidefit_run  # noqa: E402
 

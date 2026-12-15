@@ -11,8 +11,7 @@ import json
 import os
 import shutil
 
-CJK_FONT = "Noto Sans CJK SC"
-LATIN_FONT = "Calibri"
+from .fonts import CJK_FONT, LATIN_FONT
 
 
 def _set_font(run, size, bold=False, color=None):

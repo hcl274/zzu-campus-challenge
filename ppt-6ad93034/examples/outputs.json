@@ -1,6 +1,6 @@
 {
   "status": "complete",
-  "notes": "示意：v4 result.json 结构示例。正式案例由 deck.py deliver 自动生成，逐页内嵌。",
+  "notes": "示意：v5 result.json 结构示例（节选）。正式案例由 deck.py deliver 自动生成，逐页内嵌；另有 verification/page_audit/requirements 等可核验记录。",
   "deck": {
     "file": "deck.pptx",
     "slides": 8,
@@ -75,5 +75,19 @@
   },
   "checks": [],
   "uncertainty": [],
-  "changelog": []
+  "changelog": [],
+  "verification": {
+    "overall": "pass",
+    "status_rule": "status=complete 仅当阻断级(severity=fail)检查全部通过且渲染成功; severity=warn 为咨询性提示, 只记录不降级",
+    "blocking": {
+      "count": 0,
+      "failed": []
+    },
+    "advisory": {
+      "count": 1,
+      "ids": [
+        "number_not_bound"
+      ]
+    }
+  }
 }

@@ -45,10 +45,19 @@ def run_case(name, spec_path, extra_input=None):
 
 def main():
     rows = []
+    mech_in = tempfile.mkdtemp(prefix="selfcheck_mech_input_")
+    with open(os.path.join(mech_in, "synthetic-figure03.txt"), "w", encoding="utf-8") as f:
+        f.write("Ligand L binds Kinase X\nEC50 = 1.2 nM\n"
+                "Kinase X phosphorylates TF Y\nLigand L activates Kinase X\n"
+                "Kinase X inhibits TF Y\nTF Y accumulates in the nucleus\n")
     rows.append(run_case("mechanism_synthetic",
-                         os.path.join(EXAMPLES, "example_mechanism_spec.json")))
+                         os.path.join(EXAMPLES, "example_mechanism_spec.json"), extra_input=mech_in))
+    chart_in = tempfile.mkdtemp(prefix="selfcheck_chart_input_")
+    with open(os.path.join(chart_in, "synthetic-data.csv"), "w", encoding="utf-8") as f:
+        f.write("Control,10.0,0.8,3\nTreated,14.0,1.1,3\n"
+                "Control,6.5,0.5,3\nTreated,,,\n")
     rows.append(run_case("chart_synthetic",
-                         os.path.join(EXAMPLES, "example_chart_spec.json")))
+                         os.path.join(EXAMPLES, "example_chart_spec.json"), extra_input=chart_in))
 
     # edit case: the example references an external SVG, so the self-check
     # materializes a minimal synthetic source matching the example's ids
@@ -83,13 +92,17 @@ def main():
                 '<text x="20" y="140">eIF2a</text></svg>')
     with open(os.path.join(tmp_in, "material.txt"), "w", encoding="utf-8") as f:
         f.write("synthetic material note\n"
-                "the kinase is named Kinase X\n")
+                "the kinase is named Kinase X\n"
+                "Kinase X inhibits C\n"
+                "the modified form is eIF2a-P\n"
+                "node-d is not supported by the material\n")
     edit_spec_path = os.path.join(EXAMPLES, "example_edit_spec.json")
     with open(edit_spec_path, encoding="utf-8") as f:
         edit_spec = json.load(f)
     edit_spec = dict(edit_spec)
     edit_spec["source_svg"] = "synthetic_source.svg"
-    edit_spec["materials"] = [{"type": "svg", "path": "synthetic_source.svg"}]
+    edit_spec["materials"] = [{"type": "svg", "path": "synthetic_source.svg"},
+                              {"type": "text", "path": "material.txt"}]
     tmp_spec = os.path.join(tmp_in, "edit_spec.json")
     with open(tmp_spec, "w", encoding="utf-8") as f:
         json.dump(edit_spec, f, ensure_ascii=False)

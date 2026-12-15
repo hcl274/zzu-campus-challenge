@@ -208,6 +208,9 @@ def normalize_compartments(raw_compartments, entities):
         if not members:
             issues.append({"level": "warning", "code": "compartment_no_members",
                            "msg": f"compartment {cid} has no members"})
+        if not c.get("sources"):
+            issues.append({"level": "warning", "code": "missing_source",
+                           "msg": f"compartment {cid} has no source evidence"})
         comps.append(new_compartment(cid, label, members, c.get("style"), c.get("sources")))
     # entities declaring a compartment not in the list -> auto-create
     known = {c["id"] for c in comps}
@@ -216,16 +219,16 @@ def normalize_compartments(raw_compartments, entities):
         if e.get("compartment") and e["compartment"] not in known:
             by_comp.setdefault(e["compartment"], []).append(e["id"])
     for cid, members in by_comp.items():
-        comps.append(new_compartment(cid, cid, members))
+        inherited = [s for e in entities if e["id"] in members for s in e.get("sources") or []]
+        comps.append(new_compartment(cid, cid, members, sources=inherited))
     return comps, issues
 
 
 def detect_contradictions(relations):
-    """Find pairs of directed edges that contradict each other.
+    """Find same-direction, opposite-sign contradictions.
 
-    A->B "activates" and A->B "inhibits" (same pair, opposite sign) is a
-    contradiction; A->B and B->A of the same semantic type is a cycle warning
-    only if causal/precedence (a real conflict for flow diagrams).
+    Reverse directed edges can be valid feedback and are handled separately by
+    ``detect_feedback_pairs``; they must not be deleted merely to pass.
     """
     contradictions = []
     keyed = {}
@@ -239,13 +242,24 @@ def detect_contradictions(relations):
         if "activates" in signs and "inhibits" in signs:
             contradictions.append({"pair": (a, b), "kind": "opposite_sign",
                                    "msg": f"{a}->{b} marked both activates and inhibits"})
-    for r in relations:
-        if r["type"] in ("causes", "precedes", "activates", "inhibits") and r["source"] != r["target"]:
-            rev = [o for o in relations
-                   if o["source"] == r["target"] and o["target"] == r["source"]
-                   and o["type"] in ("causes", "precedes", "activates", "inhibits")]
-            if rev and r["id"] <= rev[0]["id"]:  # report each pair once
-                contradictions.append({"pair": (r["source"], r["target"]),
-                                       "kind": "bidirectional_causal",
-                                       "msg": f"causal/precedence edges both directions between {r['source']} and {r['target']}"})
+    # Reverse directed edges may be valid feedback; see detect_feedback_pairs.
     return contradictions
+
+
+def detect_feedback_pairs(relations):
+    """Return reverse-edge pairs for advisory review (never a hard gate)."""
+    directed = {"causes", "precedes", "activates", "inhibits", "follows"}
+    pairs, seen = [], set()
+    for r in relations:
+        if r["type"] not in directed or r["source"] == r["target"]:
+            continue
+        for other in relations:
+            if (other["source"] == r["target"] and other["target"] == r["source"]
+                    and other["type"] in directed):
+                key = tuple(sorted((r["id"], other["id"])))
+                if key not in seen:
+                    seen.add(key)
+                    pairs.append({"pair": (r["source"], r["target"]),
+                                  "relations": list(key),
+                                  "kind": "feedback_or_cycle_requires_source_review"})
+    return pairs

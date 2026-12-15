@@ -61,6 +61,41 @@ NOT_ANSWERABLE_MARKER = re.compile(
 def run_checks(plan: dict, timing: dict) -> list:
     issues = []
 
+    # 0. Goal quality: "present the paper" is not a goal. A checkable goal
+    #    says what the audience should believe, decide or be able to repeat.
+    goal = str(plan.get("goal", "") or "").strip()
+    if goal and (
+        re.search(r"^(介绍|汇报|讲解|分享|概述|综述|present|intro|overview|summar)", goal, re.IGNORECASE)
+        or goal in ("论文汇报", "介绍论文", "讲解论文")
+    ):
+        issues.append({
+            "level": "info",
+            "code": "goal_vague",
+            "message": (
+                f"goal '{goal}' only says 'present the paper' — write what the audience "
+                "should believe, decide or be able to repeat afterwards"
+            ),
+        })
+
+    # 0b. Audience profile consistency: the analysis must describe the same
+    #     audience the case fixed.
+    aa = plan.get("audience_analysis") or {}
+    if aa.get("profile") and plan.get("audience") and str(aa.get("profile")) != str(plan.get("audience")):
+        issues.append({
+            "level": "warning",
+            "code": "audience_profile_mismatch",
+            "message": (
+                f"audience_analysis.profile='{aa.get('profile')}' but plan.audience="
+                f"'{plan.get('audience')}' — use the case's audience profile"
+            ),
+        })
+    if aa.get("profile") and not (aa.get("focus_questions") or []):
+        issues.append({
+            "level": "info",
+            "code": "audience_no_focus_questions",
+            "message": "audience_analysis has no focus_questions — list the 2-3 doubts this audience will raise",
+        })
+
     # 1. Narrative coverage
     present = {s["section"] for s in plan["slides"]}
     for sec in REQUIRED_SECTIONS:
@@ -72,6 +107,36 @@ def run_checks(plan: dict, timing: dict) -> list:
                     "message": f"no slide in required section '{sec}' — check the narrative covers problem/method/results/conclusion",
                 }
             )
+
+    # 1b. Narrative arc: a talk is not the paper's section list. The title
+    #     opens, problem precedes method, method precedes results, results
+    #     precede the conclusion, and the limits get their own page.
+    order = [s["section"] for s in plan["slides"]]
+
+    def _first(sec):
+        return order.index(sec) if sec in order else None
+
+    idx = {sec: _first(sec) for sec in ("title", "problem", "method", "results", "conclusion")}
+    arc_problems = []
+    if idx["title"] is not None and idx["title"] != 0:
+        arc_problems.append("title slide is not first")
+    for a, b in (("problem", "method"), ("method", "results"), ("results", "conclusion")):
+        if idx[a] is not None and idx[b] is not None and idx[a] > idx[b]:
+            arc_problems.append(f"'{a}' comes after '{b}'")
+    has_limitation = any(
+        s.get("layout_hint") == "limitation"
+        or re.search(r"局限|限制|边界|不足|limitation", str(s.get("title", "")), re.IGNORECASE)
+        for s in plan["slides"]
+    )
+    if not has_limitation:
+        arc_problems.append("no limitation slide")
+    if arc_problems:
+        issues.append({
+            "level": "warning",
+            "code": "arc_order",
+            "message": "narrative arc: " + "; ".join(arc_problems)
+                       + " — reorder sections and give the limits their own page",
+        })
 
     # 2. Per-slide evidence binding + numeric traceability.
     # The title slide is a summary; its numbers are covered by the body slides,
@@ -181,6 +246,26 @@ def run_checks(plan: dict, timing: dict) -> list:
                 }
             )
 
+        # The speaker must actually SAY the key number: notes that never
+        # mention a declared key number leave the audience reading it alone.
+        declared_numbers = [
+            str(kn.get("display", ""))
+            for e in s.get("evidence", []) or []
+            for kn in (e.get("key_numbers") or [])
+            if kn.get("display")
+        ]
+        core_text = _norm(str((s.get("note") or {}).get("core", "")))
+        missing_in_notes = [d for d in declared_numbers if _norm(d) not in core_text]
+        if missing_in_notes:
+            issues.append({
+                "level": "info",
+                "code": "notes_missing_key_number",
+                "message": (
+                    f"slide {s['id']}: speaker notes never mention key number(s) "
+                    f"{missing_in_notes} — say the number out loud"
+                ),
+            })
+
         # Weak evidence must not carry absolute language.
         if s.get("evidence"):
             weakest = min(
@@ -202,6 +287,30 @@ def run_checks(plan: dict, timing: dict) -> list:
                         ),
                     }
                 )
+
+    # 2a. Conclusion strength: the conclusion may not be stronger than the
+    #     weakest result it rests on (rubric: 结论强度与证据匹配).
+    RANK = {"strong": 0, "moderate": 1, "weak": 2}
+
+    def _min_strength(slide):
+        vals = [RANK.get(str(e.get("strength", "moderate")).lower(), 1)
+                for e in slide.get("evidence", []) or [] if e.get("strength")]
+        return min(vals) if vals else None
+
+    result_slides = [s for s in plan["slides"] if s["section"] == "results" and _min_strength(s) is not None]
+    conclusion_slides = [s for s in plan["slides"] if s["section"] == "conclusion" and _min_strength(s) is not None]
+    if result_slides and conclusion_slides:
+        weakest_result = max(_min_strength(s) for s in result_slides)
+        overstated = [s["id"] for s in conclusion_slides if _min_strength(s) < weakest_result]
+        if overstated:
+            issues.append({
+                "level": "warning",
+                "code": "conclusion_above_evidence",
+                "message": (
+                    f"conclusion slide(s) {overstated} rest on stronger-labelled evidence than "
+                    f"the weakest result slide — the conclusion cannot outrun its results"
+                ),
+            })
 
     # 2b. Number discipline: a key figure should appear once, as a claim, not
     #     scattered across several slides.
@@ -329,7 +438,13 @@ def run_checks(plan: dict, timing: dict) -> list:
 
     # Adversarial probes: a rigorous talk preps the two hardest questions —
     # confounding/baseline fairness and out-of-distribution generalization.
-    if plan["qa"]:
+    if not plan["qa"]:
+        issues.append({
+            "level": "warning",
+            "code": "qa_missing",
+            "message": "the talk has no Q&A preparation — add 5-8 questions with anchored answers",
+        })
+    else:
         kinds = {q.get("kind") for q in plan["qa"]}
         adv = {"adversarial_confounding", "adversarial_generalization"}
         if not (adv & kinds):
@@ -351,6 +466,40 @@ def run_checks(plan: dict, timing: dict) -> list:
                     "message": f"qa covers only {sorted(adv & kinds)} of the two adversarial probe kinds",
                 }
             )
+        # Category coverage: mechanism / data / control / limitation. A Q&A
+        # bank that only asks friendly questions is not preparation.
+        CATEGORY_WORDS = {
+            "mechanism": ("mechanism", "为什么", "机制", "原理", "why", "how"),
+            "data": ("data", "数据", "样本", "测量", "dataset", "sample", "n =", "n="),
+            "control": ("control", "confound", "对照", "基线", "公平", "baseline", "fair"),
+            "limitation": ("limitation", "局限", "限制", "边界", "不足", "failure case"),
+        }
+        present = set()
+        for q in plan["qa"]:
+            qtext = _norm(f"{q.get('kind','')} {q.get('question','')} {q.get('answer','')}")
+            for cat, words in CATEGORY_WORDS.items():
+                if any(_norm(w) in qtext for w in words):
+                    present.add(cat)
+        missing_cats = [c for c in CATEGORY_WORDS if c not in present]
+        if missing_cats:
+            issues.append({
+                "level": "info",
+                "code": "qa_category_missing",
+                "message": f"qa does not cover question categories {missing_cats} — add mechanism/data/control/limitation questions",
+            })
+        # Audience concerns: every focus question should have a prepared answer.
+        qa_text = _norm(" ".join(
+            f"{q.get('question','')} {q.get('answer','')}" for q in plan["qa"]
+        ))
+        for fq in (plan.get("audience_analysis") or {}).get("focus_questions") or []:
+            n = _norm(fq)
+            grams = {n[i:i + 2] for i in range(len(n) - 1)} if len(n) >= 4 else {n}
+            if not any(g in qa_text for g in grams):
+                issues.append({
+                    "level": "info",
+                    "code": "audience_concern_uncovered",
+                    "message": f"audience focus question '{fq}' has no matching Q&A entry — prepare an answer",
+                })
         # Keyword double-check: the probe must actually ASK about the axis.
         FAIRNESS_WORDS = ("baseline", "fair", "confound", "对照", "公平", "混杂", "基线")
         GENERAL_WORDS = ("generaliz", "泛化", "分布外", "迁移", "out-of-distribution", "transfer", "其它", "其他")
@@ -535,14 +684,26 @@ def run_material_checks(plan: dict, material_texts: dict) -> list:
                     None,
                 )
                 kind = files.get(matched_file, {}).get("kind") if matched_file else None
-                level = "warning" if kind == "pdf" else "error"
-                issues.append({
-                    "level": level,
-                    "code": "quote_not_verbatim" if kind != "pdf" else "quote_not_verbatim_pdf",
-                    "message": (
-                        f"slide {s['id']}: evidence quote '{quote[:40]}…' not found verbatim "
-                        f"in material (locator {loc}); re-read the source and fix the quote"
-                    ),
-                })
+                if kind == "pdf":
+                    # PDF extraction can mangle text: a miss is a warning that
+                    # must be explained, not a hard failure.
+                    issues.append({
+                        "level": "warning",
+                        "code": "quote_not_verbatim_pdf",
+                        "message": (
+                            f"slide {s['id']}: evidence quote '{quote[:40]}…' not found verbatim "
+                            f"in the PDF text layer (locator {loc}); re-read the source, fix the "
+                            "quote or record the extraction limit in uncertainty"
+                        ),
+                    })
+                else:
+                    issues.append({
+                        "level": "error",
+                        "code": "quote_not_verbatim",
+                        "message": (
+                            f"slide {s['id']}: evidence quote '{quote[:40]}…' not found verbatim "
+                            f"in material (locator {loc}); re-read the source and fix the quote"
+                        ),
+                    })
 
     return issues

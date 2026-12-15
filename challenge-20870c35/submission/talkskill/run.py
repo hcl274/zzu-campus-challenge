@@ -8,6 +8,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import os
 import sys
@@ -30,6 +31,56 @@ def find_plan(work_dir):
 
 
 def main(argv=None):
+    """Entry point with a last-resort guard: whatever happens, a result.json
+    with the contract echo and an honest ``failed`` status must exist."""
+    try:
+        return _main(argv)
+    except SystemExit:
+        raise
+    except Exception as e:  # noqa: BLE001
+        return _fatal(argv, e)
+
+
+def _fatal(argv, exc):
+    import traceback
+
+    ap = argparse.ArgumentParser(add_help=False)
+    ap.add_argument("--input", default="/input")
+    ap.add_argument("--out", default="/app/output")
+    a, _unknown = ap.parse_known_args(argv)
+    case = caseio.read_case(os.path.join(a.input, "case.json"))
+    contract = case.get("output_contract", {}) or {}
+    try:
+        os.makedirs(a.out, exist_ok=True)
+        res = {
+            "case_id": case.get("case_id", ""),
+            "status": "failed",
+            "status_internal": "failed",
+            "status_reason": f"fatal error: {type(exc).__name__}: {exc}",
+            "fatal_error": {"type": type(exc).__name__, "message": str(exc),
+                            "traceback": traceback.format_exc()[-2000:]},
+            "output_contract": {str(k): None for k in contract},
+            "unfilled_output_contract": [str(k) for k in contract],
+            "checks": {"summary": {"errors": 1, "warnings": 0, "info": 0},
+                       "issues": [{"level": "error", "code": "fatal_error",
+                                   "message": f"{type(exc).__name__}: {exc}"}]},
+            "gaps": [{"level": "gap", "code": "fatal_error",
+                      "message": f"pipeline crashed: {type(exc).__name__}: {exc}"}],
+            "advisories": [],
+            "uncertainty": ["the pipeline crashed before the deliverables were written; "
+                            "see fatal_error — nothing was fabricated"],
+            "files": {},
+            "changelog": ["fatal error path: last-resort result.json"],
+        }
+        with open(os.path.join(a.out, "result.json"), "w", encoding="utf-8") as f:
+            json.dump(res, f, ensure_ascii=False, indent=2)
+    except Exception:  # noqa: BLE001
+        pass
+    print(f"error: {type(exc).__name__}: {exc}", file=sys.stderr)
+    return 2
+
+
+def _main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--input", default="/input")
     ap.add_argument("--task", default="/input/task.md")
@@ -40,6 +91,20 @@ def main(argv=None):
 
     os.makedirs(args.work, exist_ok=True)
     os.makedirs(args.out, exist_ok=True)
+    # Never let a stale artifact from a previous run masquerade as this run's
+    # output (the deliverable directory is owned by this pipeline).
+    for stale in ("talk.pptx", "talk.pdf"):
+        p = os.path.join(args.out, stale)
+        if os.path.exists(p):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+    for stale_png in glob.glob(os.path.join(args.out, "talk_p*.png")):
+        try:
+            os.remove(stale_png)
+        except OSError:
+            pass
 
     # Phase clock: hard timepoints so a slow run degrades honestly (partial)
     # instead of exhausting the sandbox budget and producing nothing.
@@ -55,6 +120,13 @@ def main(argv=None):
     case = caseio.read_case(case_path)
     issues = []
     mat_texts = material.load_material_texts(args.input, case.get("materials"))
+    if not mat_texts or all(v.get("kind") == "missing" for v in mat_texts.values()):
+        issues.append({
+            "level": "warning",
+            "code": "material_missing",
+            "message": "no readable material file was found — quotes cannot be verified; "
+                       "build only from what is readable and state the limit in uncertainty",
+        })
     task_text = ""
     if os.path.exists(args.task):
         with open(args.task, encoding="utf-8") as f:
@@ -78,8 +150,7 @@ def main(argv=None):
             with open(os.path.join(args.work, "plan.json"), "w", encoding="utf-8") as f:
                 json.dump(plan, f, ensure_ascii=False, indent=2)
         except Exception as e:  # noqa: BLE001
-            print(f"error: autopilot failed: {e}", file=sys.stderr)
-            return 2
+            raise RuntimeError(f"autopilot failed: {e}")
     else:
         try:
             raw = load_json(plan_path)
@@ -147,8 +218,7 @@ def main(argv=None):
     try:
         tm = timing.compute_timing(plan)
     except ValueError as e:
-        print(f"error: timing failed: {e}", file=sys.stderr)
-        return 2
+        raise RuntimeError(f"timing failed: {e}")
     _mark("timing")
 
     # 5) structural + evidence + material checks
@@ -215,7 +285,7 @@ def main(argv=None):
 
     verify = {}
     if os.path.exists(pptx_path):
-        verify = deck.verify_deck(pptx_path, plan)
+        verify = deck.verify_deck(pptx_path, plan, flag_empty_placeholders=not start_deck)
         if not verify.get("slide_count_ok") and not start_deck:
             issues.append({"level": "error", "code": "deck_slide_count_mismatch",
                            "message": f"built deck has {verify.get('slide_count')} slides, plan has {len(plan['slides'])}"})
@@ -266,6 +336,18 @@ def main(argv=None):
             if render_info.get("pngs"):
                 files["previews"] = render_info["pngs"]
     _mark("render")
+    if not render_info.get("pdf") and not any(
+        i.get("code") == "phase_deadline_skipped_render" for i in issues
+    ):
+        issues.append({
+            "level": "warning",
+            "code": "render_unavailable",
+            "message": (
+                "no PDF/PNG preview was produced"
+                + (f" ({render_info.get('error')})" if render_info.get("error") else "")
+                + " — the editable PPTX is still delivered; check soffice/pdftoppm/CJK fonts"
+            ),
+        })
     pdf_verify = {}
     if render_info.get("pdf"):
         pdf_path = os.path.join(args.out, render_info["pdf"])
@@ -287,8 +369,33 @@ def main(argv=None):
                 "message": "exported PDF contains no CJK glyphs — check the east-asian font setting",
             })
 
+    # 9b) In-run A/B control: the same material is handed to a naive planner
+    # with no verification gates, and the same checks are run on both plans.
+    # This is a self-test control (not the platform's hidden baseline) and it
+    # is labelled as such in the report.
+    gain_report = None
+    try:
+        from . import gain_check
+        gain_report = gain_check.run_gain_check(args.input, args.out)
+        gain_report["in_run"] = True
+        gain_report["skill_issue_counts"] = {
+            "errors": sum(1 for i in issues if i.get("level") == "error"),
+            "warnings": sum(1 for i in issues if i.get("level") == "warning"),
+            "info": sum(1 for i in issues if i.get("level") == "info"),
+        }
+        gain_report["scope"] = ("same input material, same checks: naive planner vs this plan; "
+                                "self-test control, not the platform baseline")
+        files["gain_report"] = "gain_report.json"
+    except Exception as e:  # noqa: BLE001
+        issues.append({
+            "level": "info",
+            "code": "gain_check_skipped",
+            "message": f"in-run A/B gain check skipped: {e}",
+        })
+
     # 10) result.json (mirrors output_contract)
-    res = result.assemble_result(plan, tm, issues, deck_info, render_info, files, case)
+    res = result.assemble_result(plan, tm, issues, deck_info, render_info, files, case,
+                                 autopilot_used=autopilot_used, gain_report=gain_report)
     res["deck"]["verification"] = verify
     res["render_verification"] = pdf_verify
     res["phase_seconds"] = phase
@@ -307,6 +414,20 @@ def main(argv=None):
             "original_preserved": os.path.abspath(start_deck),
         }
     result.write_result(res, args.out)
+    # Second pass: the single-file report now carries the status model and the
+    # per-item closure record (pass/warn/fail for each rubric-loop item).
+    try:
+        result.write_deliverable(plan, tm, args.out, issues, extra={
+            "status": res["status"],
+            "status_reason": res["status_reason"],
+            "gaps": res["gaps"],
+            "advisories": res["advisories"],
+            "closure": res["closure"],
+            "gain_report": res.get("gain_report"),
+        })
+    except Exception as e:  # noqa: BLE001
+        issues.append({"level": "warning", "code": "write_outputs_failed",
+                       "message": f"deliverable second pass failed: {e}"})
 
     summary = res["checks"]["summary"]
     print(json.dumps({

@@ -284,12 +284,13 @@ def check_svg(path, entities=None, relations=None):
 
 def run_all(svg_path, png_path, pdf_path, entities=None, relations=None):
   """Run all per-format checks; aggregate issues and a level summary."""
-  si, _ = check_svg(svg_path, entities, relations)
-  pi, _ = check_png(png_path)
-  fi, _ = check_pdf(pdf_path)
+  si, sm = check_svg(svg_path, entities, relations)
+  pi, pm = check_png(png_path)
+  fi, fm = check_pdf(pdf_path)
   issues = si + pi + fi
   cnt = lambda lv: sum(1 for i in issues if i["level"] == lv)
   return {"issues": issues,
+      "meta": {"svg": sm, "png": pm, "pdf": fm},
       "summary": {"errors": cnt("error"), "warnings": cnt("warning"),
             "unverified": cnt("unverified")}}
 

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """SKILL.md <-> code consistency tests.
 
-1) Every check code listed in SKILL.md's 检查码 table must exist in the code
-   with the SAME level (a wrong level steers the agent into mis-repairing).
-2) The minimal plan.json example in SKILL.md must pass normalize_plan.
+1) Every check code listed in references/check-codes.md must exist in the code
+   with the SAME level (a wrong level steers the agent into mis-repairing);
+   gap-classified codes must be emitted as warning/error.
+2) The full plan.json example in references/plan-format.md must normalize, and
+   SKILL.md must stay <= 12KB with a Failure modes section.
 3) The first-call init_result.py must exist and produce a contract skeleton.
 """
 from __future__ import annotations
@@ -39,23 +41,25 @@ def code_levels_in_source():
 
 
 def skill_table_codes():
-    """code -> level from the 检查码 table rows."""
-    src = open(os.path.join(SUBMISSION, "SKILL.md"), encoding="utf-8").read()
+    """code -> level from references/check-codes.md (the full table now lives
+    there; SKILL.md keeps only the status model and points at the reference)."""
+    path = os.path.join(SUBMISSION, "references", "check-codes.md")
+    src = open(path, encoding="utf-8").read()
     out = {}
-    in_table = False
+    level = None
     for line in src.splitlines():
-        if line.startswith("## 检查码"):
-            in_table = True
+        if line.startswith("## "):
+            head = line[3:].lower()
+            level = "error" if head.startswith("error") else (
+                "warning" if head.startswith("warning") else (
+                    "info" if head.startswith("info") else (
+                        "gap" if head.startswith("gap") else None)))
             continue
-        if in_table and line.startswith("## "):
-            in_table = False
-            continue
-        if in_table and line.startswith("|") and not line.startswith("|---") and not line.startswith("| 码"):
+        if level and line.startswith("|") and not line.startswith("|---") and not line.startswith("| 码"):
             cells = [c.strip() for c in line.strip("|").split("|")]
             if len(cells) >= 2:
-                codes = [c.strip() for c in cells[0].split("/")]
-                level = cells[1].strip()
-                for c in codes:
+                for c in cells[0].split("/"):
+                    c = c.strip()
                     if re.fullmatch(r"[a-z_0-9]+", c):
                         out[c] = level
     return out
@@ -77,6 +81,14 @@ def main():
         actual = src_levels.get(code)
         if actual is None:
             check(f"code {code} exists in code", False, "missing from code")
+        elif level == "gap":
+            # gap is a classification, not a code level: the code must emit it
+            # as a warning or an error.
+            if not (actual & {"warning", "error", "gap"}):
+                check(f"code {code} gap classification matches code", False,
+                      f"code has {sorted(actual)}")
+            else:
+                check(f"code {code} gap classification", True)
         elif level not in actual:
             check(f"code {code} level {level} matches code", False,
                   f"code has {sorted(actual)}")
@@ -95,7 +107,11 @@ def main():
 
     # 3) example plan JSON normalizes
     src = open(os.path.join(SUBMISSION, "SKILL.md"), encoding="utf-8").read()
-    m = re.search(r"```json\n(\{.*?\})\n```", src, re.S)
+    check("SKILL.md <= 12KB", len(src.encode()) <= 12 * 1024, str(len(src.encode())))
+    check("SKILL.md has Failure modes", "## Failure modes" in src)
+    check("SKILL.md points to check-codes reference", "references/check-codes.md" in src)
+    fmt = open(os.path.join(SUBMISSION, "references", "plan-format.md"), encoding="utf-8").read()
+    m = re.search(r"```json\n(\{.*?\})\n```", fmt, re.S)
     if not m:
         check("example json block found", False)
     else:

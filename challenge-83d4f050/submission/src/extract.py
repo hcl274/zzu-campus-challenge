@@ -531,6 +531,20 @@ _CELLS_LACKING_RX = re.compile(
     r"(?:in\s+)?cells?\s+(?:lacking|deficient\s+in|depleted\s+of)\s+", re.I)
 _INHIB_OF_RX = re.compile(
     r"\b(inhibition|blockade|suppression|inactivation|deletion|depletion)\s+of\s+", re.I)
+# pharmacological / loss-of-function intervention statements: the sentence
+# reports what happens when X is removed or inhibited, so its verb sign is the
+# inverse of X's own action ("PI3K inhibitor suppresses AKT phosphorylation"
+# => PI3K activates AKT; "loss of PTEN enhances AKT activation" => PTEN inhibits AKT).
+_INTERVENTION_OF_RX = re.compile(
+    r"\b(?:loss|knockdown|knock-?out|knockout|silencing|inhibition|blockade|deficiency|"
+    r"depletion|deletion|reduction|absence)\s+of\s+", re.I)
+_INTERVENTION_SUFFIX_RX = re.compile(
+    r"\b(inhibitor|inhibition|knockdown|knock-?out|knockout|silencing|deficiency|"
+    r"depletion|blockade|deletion)\b", re.I)
+_EVENT_NOMINAL_RX = re.compile(
+    r"(activation|phosphorylation|dephosphorylation|ubiquitination|degradation|"
+    r"expression|translocation|stability|activity|cleavage|recruitment|"
+    r"translation|transcription)\s*$", re.I)
 _CN_DEPENDS_RX = re.compile(r"(\S{1,30})依赖(?:于)?(\S{1,30})")
 _CN_LOF_POST_RX = re.compile(r"(敲除|敲低|沉默|失活|缺失)([\w\u4e00-\u9fff]{1,30})")
 _CN_LOF_PRE_RX = re.compile(r"([\w\u4e00-\u9fff]{1,30})(缺失|失活|敲除|敲低)")
@@ -661,6 +675,45 @@ def _span_for_loose(tokens, nrm):
             i = nrm.find(t)
             if i >= 0:
                 return i
+    # 'MEK1/2' should still be found in a sentence that writes 'MEK': try the
+    # alphabetic stem of a digit-suffixed token.
+    for t in tokens:
+        stem = re.sub(r"[0-9/]+$", "", t)
+        if len(stem) >= 3:
+            i = nrm.find(stem)
+            if i >= 0:
+                return i
+    return None
+
+
+def _intervention_end(nrm, src_tok):
+    """End offset of an intervention phrase whose object is the source entity.
+
+    Covers "inhibitor/knockout/deficiency of X", "X inhibitor", "X knockout"
+    and "loss of X".  Returns None when the quote is not such a statement, so
+    an ordinary regulatory sentence never enters the intervention branch.
+    """
+    for m in _INTERVENTION_OF_RX.finditer(nrm):
+        if _span_for_loose(src_tok, nrm[m.end():m.end() + 60]) is not None:
+            return m.end()
+    for m in _INTERVENTION_SUFFIX_RX.finditer(nrm):
+        before = nrm[max(0, m.start() - 40):m.start()]
+        if _span_for_loose(src_tok, before) is not None:
+            return m.end()
+    return None
+
+
+def _sign_in(window):
+    """('pos'|'neg'|None) for the first regulatory verb in the window."""
+    if not window:
+        return None
+    # stop at a contrast clause: the second half may describe another entity
+    window = re.split(r"\b(?:but|whereas|although|however)\b", window, maxsplit=1)[0]
+    m_pos, m_neg = _POSITIVE_RX.search(window), _NEGATIVE_RX.search(window)
+    if m_pos and (not m_neg or m_pos.start() < m_neg.start()):
+        return "pos"
+    if m_neg:
+        return "neg"
     return None
 
 
@@ -724,6 +777,12 @@ def _audit_one(rel, src_label, dst_label):
             if m2 and re.search(r"^\s*of\s", frag[m2.end():m2.end() + 8]):
                 return "verified", None, "modification appears in a noun phrase; keeping the declared type"
         declared = _SIGN_MAP.get(rtype)
+        if sign == "mod" and declared in ("pos", "neg"):
+            # "ERK1/2 phosphorylates SOS and inhibits it": the quote states the
+            # declared sign as well, so the declaration is not contradicted.
+            if (declared == "neg" and _NEGATIVE_RX.search(frag)) or \
+               (declared == "pos" and _POSITIVE_RX.search(frag)):
+                return "verified", None, "quote states both a modification and the declared sign; keeping the declared type"
         if sign is None:
             if _AMBIGUOUS_RX.search(frag) or _CN_AMB_RX.search(frag):
                 if declared is None:
@@ -820,7 +879,25 @@ def _audit_one(rel, src_label, dst_label):
                             "effective_type": None, "reverse": False}
                 return {"status": "corrected", "effective_type": "activates", "reverse": False,
                         "note": "cells-lacking phrasing: A promotes B (double negative)"}
-        # Chinese loss-of-function (space-free copy):
+        # 2a. intervention statement ("X inhibitor blocks Y", "knockout of X
+        #     reduces Y", "loss of X enhances Y"): the verb describes the effect
+        #     of removing X, so the sign is inverted. High-confidence biology:
+        #     read it as a double negative instead of rewriting the arrow.
+        if has_dst or has_src:
+            iv_end = _intervention_end(nrm, src_tok)
+            if iv_end is not None:
+                sign = _sign_in(nrm[iv_end:iv_end + 160])
+                expect = {"neg": "activates", "pos": "inhibits"}.get(sign)
+                if expect:
+                    ok = (expect == "activates" and rtype in ("activates", "stimulates")) or \
+                         (expect == "inhibits" and rtype in ("inhibits", "represses"))
+                    if ok:
+                        return {"status": "verified",
+                                "note": "intervention statement: removing/inhibiting the source changes the target, so the declared direction is the correct double negative",
+                                "effective_type": None, "reverse": False}
+                    return {"status": "corrected", "effective_type": expect, "reverse": False,
+                            "note": "intervention statement read as a double negative"}
+        # 2b. Chinese loss-of-function (space-free copy):
         #   "敲除A后B下调/降低" -> A promotes B;  "A缺失后B升高/增加" -> A suppresses B
         m2, ent_span = None, ""
         m_pre = _CN_LOF_PRE_RX.search(nrm_ns)
@@ -921,6 +998,13 @@ def _audit_one(rel, src_label, dst_label):
             obj_d = _names_label(dst_tok, after)
             obj_s = _names_label(src_tok, after)
             if (subj_s or subj_d) and (obj_s or obj_d):
+                # "<target> activation requires <regulator>": the subject is an
+                # event of the target, so the named regulator is upstream and the
+                # declared direction already holds — do not reverse it.
+                if subj_d and obj_s and _EVENT_NOMINAL_RX.search(before.strip()):
+                    return {"status": "verified",
+                            "note": "requires-of-event phrasing: the named regulator is upstream; keeping the declared direction",
+                            "effective_type": None, "reverse": False}
                 st, eff, note = _judge(nrm)
                 if subj_s and obj_d:
                     return {"status": st, "note": note + " (required-for phrasing)", "effective_type": eff, "reverse": False}
@@ -969,6 +1053,14 @@ def _audit_one(rel, src_label, dst_label):
                         "effective_type": None, "reverse": False}
             st, eff, note = _judge(frag)
             if i_s > i_d and st in ("verified", "corrected"):
+                # "<target> activation requires <regulator>": the verb names a
+                # requirement, so the second endpoint is the upstream regulator
+                # and the declared direction already holds.
+                mreq = re.search(r"\b(?:requires?|needs?|depends\s+on)\b", frag)
+                if mreq and _EVENT_NOMINAL_RX.search(frag[:mreq.start()].strip()):
+                    return {"status": "verified",
+                            "note": "requires-of-event phrasing: the named regulator is upstream; keeping the declared direction",
+                            "effective_type": None, "reverse": False}
                 return {"status": "corrected", "note": note + " (sentence names the target before the source; direction reversed)",
                         "effective_type": eff, "reverse": True}
             return {"status": st, "note": note, "effective_type": eff, "reverse": False}

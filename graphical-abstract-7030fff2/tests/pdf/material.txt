@@ -1,0 +1,12 @@
+Synthetic material for the graphical-abstract skill tests (NOT an official case).
+
+Study question. Does film thickness change the measured gain of one sensor?
+
+Method. Three films (A, B and C) were measured with the same sensor in a single run.
+Each film was measured five times. The gain is reported in decibels (dB).
+
+Core results. The measured gain was 3.20 dB for film A, -1.10 dB for film B and
+2.60 dB for film C. The standard error was 0.30 dB for film A.
+
+Conclusion. Film A showed the highest gain in this run. The comparison is limited
+to one sensor and one run, so it does not generalise to other devices.

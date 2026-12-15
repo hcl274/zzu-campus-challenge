@@ -44,6 +44,7 @@
       "to": "node-c",
       "type": "inhibits",
       "reason": "material states inhibition; T-bar must sit at node-c",
+      "source": {"locator": "synthetic-material/material.txt L3", "quote": "Kinase X inhibits C"},
       "id": "edge-b-c",
       "note_index": "id derived from from/to"
     },
@@ -58,12 +59,14 @@
         2
       ],
       "reason": "update the phosphorylated form label",
+      "source": {"locator": "synthetic-material/material.txt L4", "quote": "the modified form is eIF2a-P"},
       "index_base": "1-based (4th <text> element in document order)"
     },
     {
       "op": "remove",
       "id": "node-d",
-      "reason": "material does not support this node"
+      "reason": "material does not support this node",
+      "source": {"locator": "synthetic-material/material.txt L5", "quote": "node-d is not supported by the material"}
     }
   ]
 }

@@ -1,0 +1,104 @@
+{
+  "cid": "challenge-98e5a474",
+  "install_root": "/tmp/zzu/work/challenge-98e5a474/submission",
+  "files": 29,
+  "bytes": 412455,
+  "skill_md_bytes": 7798,
+  "tests_before": {
+    "command": "python3 -u submission/self_check.py",
+    "exit_code": 0,
+    "cases": {
+      "mechanism_synthetic": "success",
+      "chart_synthetic": "success",
+      "edit_synthetic": "success"
+    }
+  },
+  "tests_after": {
+    "self_check": {
+      "exit_code": 0,
+      "cases": {
+        "mechanism_synthetic": "success",
+        "chart_synthetic": "success",
+        "edit_synthetic": "success"
+      }
+    },
+    "focused_regression": {
+      "exit_code": 0,
+      "passed": true,
+      "groups": [
+        "PDF text extraction, visual observation and feedback preservation",
+        "consultative isolated_entity warning does not downgrade",
+        "negated relation remains partial",
+        "matplotlib PNG/PDF fallback",
+        "missing spec leaves an honest contract draft"
+      ]
+    },
+    "py_compile": {
+      "exit_code": 0,
+      "python_files": 17
+    },
+    "encoding": {
+      "utf8_text_only": true,
+      "binary_or_pycache_or_symlink": false
+    }
+  },
+  "e2e": {
+    "status": "passed",
+    "install_root": "/tmp/e2e-challenge-98e5a474/weekly-skill",
+    "cases": {
+      "mechanism": {"status": "complete", "internal_status": "success", "contract_verdict": "ok", "png_dpi": 299.9994},
+      "chart": {"status": "complete", "internal_status": "success", "contract_verdict": "ok", "png_dpi": 299.9994},
+      "edit": {"status": "complete", "internal_status": "success", "contract_verdict": "ok", "png_dpi": 299.9994}
+    },
+    "artifacts": [
+      "figure.svg",
+      "figure.png",
+      "figure.pdf",
+      "result.json",
+      "provenance.json or data_map.json",
+      "source_check.json",
+      "preflight.json",
+      "contract_check.json",
+      "probe.json",
+      "REPORT.md",
+      "baseline.svg",
+      "baseline.png",
+      "gain_report.json",
+      "gain_comparison.png",
+      "original.svg/changes.json/edit_provenance.json for edit"
+    ]
+  },
+  "changes": [
+    "Rewrote SKILL.md from 31799 to 7798 bytes and moved detailed workflows to resources/workflow.md.",
+    "Added unified status policy: contract/artifact/critical gates, consultative warnings separated, declared status enums mapped at root and in output_contract.",
+    "Added early contract-aware drafts for missing, invalid, or crashing runs.",
+    "Added PDF text extraction with pypdf fallback and figure-only observation bindings to actual visual_review findings.",
+    "Fixed numeric consistency to inspect attribute values rather than source locators, and fixed source propagation for edit operations.",
+    "Separated legitimate reverse-edge feedback from same-direction contradictions and added negated-predicate checks.",
+    "Required evidence for scientific edit operations while retaining byte-level preservation proofs.",
+    "Added same-spec naive SVG/XML controls, measured gain_report.json and real side-by-side gain_comparison.png.",
+    "Made PNG DPI and PDF font/text checks use read-back values in export contract gating; added DPI-aware CairoSVG/rsvg rendering.",
+    "Fixed chart x-label/legend overlap and added preflight/probe/materials records for chart and edit cases.",
+    "Added SUBMISSION.md rubric-evidence index, rewrote README, and corrected GITHUB_URL.txt to the submission subdirectory.",
+    "Removed generated self-check output and bytecode caches from the install root."
+  ],
+  "expected_gain": {
+    "low": 3,
+    "high": 8,
+    "confidence": "medium (0.65)",
+    "reference_score": 72,
+    "estimated_score_range": [
+      75,
+      80
+    ],
+    "basis": "PDF false-partial path repair, shorter Skill instructions, honest completion mapping and reproducible in-run controls; not an official score."
+  },
+  "risks": [
+    "Scientific semantics and visual inspection still depend on the runtime Agent; no official fixed case was run locally.",
+    "Complex layouts or external SVGs with unusual CSS/transforms may still require local adjustment.",
+    "The naive control shares the semantic spec and is not the platform base-Agent comparison; gain metrics are not benchmark scores.",
+    "Unknown output_contract fields remain null and deliberately downgrade to partial.",
+    "CMYK, Playwright/Chromium auditing and large-table chart binding were not added because of unverified benefit or dependency risk.",
+    "The prescribed GitHub URL was updated but was not submitted or verified remotely."
+  ]
+}

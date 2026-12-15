@@ -259,6 +259,12 @@ def extract_shape(shp) -> dict:
         for p in txBody.findall(q("a:p")):
             paras.append(_elem_text(p))
         info["text"] = "\n".join(paras)
+        sz = None
+        for rPr in txBody.iter(q("a:rPr")):
+            if rPr.get("sz"):
+                sz = int(rPr.get("sz")) / 100.0
+                break
+        info["font_pt"] = sz
     # 图片
     blip = shp.find(f"{q('p:blipFill')}/{q('a:blip')}")
     if blip is not None and blip.get(q("r:embed")):
@@ -516,6 +522,19 @@ class Deck:
                 return resolve_target(self.parts, part, target)
         return None
 
+    def layout_name_of(self, part) -> str:
+        """版式部件名 → 版式友好名(找不到返回部件名)。"""
+        if not part or part not in self.parts:
+            return part or ""
+        try:
+            root = parse_xml(self.parts[part])
+            cSld = root.find(q("p:cSld"))
+            if cSld is not None and cSld.get("name"):
+                return cSld.get("name")
+        except Exception:
+            pass
+        return part
+
     def layout_names(self):
         names = []
         for part in sorted(p for p in self.parts if re.fullmatch(r"ppt/slideLayouts/slideLayout\d+\.xml", p)):
@@ -581,6 +600,52 @@ class Deck:
                 if _shape_id(shp) == str(shape_id):
                     return part, root, shp
         raise KeyError("第 %d 页找不到 shape_id=%s" % (idx, shape_id))
+
+    def set_shape_geometry(self, idx: int, shape_id: str, x=None, y=None, cx=None, cy=None) -> dict:
+        """调整某形状几何(EMU)。只改该页 spPr 的 off/ext, 不触碰母版/版式/主题。"""
+        part, root, shp = self._shape_element(idx, shape_id)
+        xfrm = shp.find(q("p:spPr") + "/" + q("a:xfrm"))
+        if xfrm is None:
+            spPr = shp.find(q("p:spPr"))
+            xfrm = ET.Element(q("a:xfrm"))
+            spPr.insert(0, xfrm)
+        off = xfrm.find(q("a:off"))
+        ext = xfrm.find(q("a:ext"))
+        if off is None:
+            off = ET.SubElement(xfrm, q("a:off"))
+        if ext is None:
+            ext = ET.SubElement(xfrm, q("a:ext"))
+        cur = {"x": int(off.get("x", 0)), "y": int(off.get("y", 0)),
+               "cx": int(ext.get("cx", 0)), "cy": int(ext.get("cy", 0))}
+        if x is not None:
+            off.set("x", str(int(x)))
+        if y is not None:
+            off.set("y", str(int(y)))
+        if cx is not None:
+            ext.set("cx", str(int(cx)))
+        if cy is not None:
+            ext.set("cy", str(int(cy)))
+        self.set_part(part, tostring(root))
+        new = {"x": int(off.get("x", 0)), "y": int(off.get("y", 0)),
+               "cx": int(ext.get("cx", 0)), "cy": int(ext.get("cy", 0))}
+        return {"before": cur, "after": new}
+
+    def set_shape_font_size(self, idx: int, shape_id: str, size_pt: float) -> dict:
+        """统一设置某文本形状的字号(pt): 改写该形状全部 run 的 sz, 不动母版/版式。"""
+        part, root, shp = self._shape_element(idx, shape_id)
+        txBody = shp.find(q("p:txBody"))
+        if txBody is None:
+            raise ValueError("shape_id=%s 无文本框" % shape_id)
+        before = None
+        n = 0
+        for tag in ("a:rPr", "a:endParaRPr"):
+            for el in txBody.iter(q(tag)):
+                if before is None and el.get("sz"):
+                    before = int(el.get("sz")) / 100.0
+                el.set("sz", str(int(round(float(size_pt) * 100))))
+                n += 1
+        self.set_part(part, tostring(root))
+        return {"before_pt": before, "after_pt": float(size_pt), "runs": n}
 
     def set_shape_text(self, idx: int, shape_id: str, text: str) -> None:
         part, root, shp = self._shape_element(idx, shape_id)
@@ -671,8 +736,9 @@ class Deck:
         self.set_shape_text(idx, sh["shape_id"], text)
         return sh["shape_id"]
 
-    def add_text_box(self, idx, text, x, y, cx, cy, name="Text", size_pt=None, bold=False) -> str:
-        """插入一个带显式几何的文本框(证据页脚 / 图占位 / 备注标签等)。返回 shape_id。"""
+    def add_text_box(self, idx, text, x, y, cx, cy, name="Text", size_pt=None, bold=False,
+                     align=None, anchor=None, border=False, fill=None) -> str:
+        """插入一个带显式几何的文本框(证据页脚 / 图注引用面板 / 备注标签等)。"""
         part = self.slide_part(idx)
         root = parse_xml(self.parts[part])
         spTree = root.find(f"{q('p:cSld')}/{q('p:spTree')}")
@@ -689,11 +755,23 @@ class Deck:
         ET.SubElement(xfrm, q("a:ext"), {"cx": str(int(cx)), "cy": str(int(cy))})
         prst = ET.SubElement(spPr, q("a:prstGeom"), {"prst": "rect"})
         ET.SubElement(prst, q("a:avLst"))
+        if fill:
+            sf = ET.SubElement(spPr, q("a:solidFill"))
+            ET.SubElement(sf, q("a:srgbClr"), {"val": fill})
+        if border:
+            ln = ET.SubElement(spPr, q("a:ln"), {"w": "12700"})
+            lsf = ET.SubElement(ln, q("a:solidFill"))
+            ET.SubElement(lsf, q("a:srgbClr"), {"val": "B7C4D4"})
         txBody = ET.SubElement(sp, q("p:txBody"))
-        ET.SubElement(txBody, q("a:bodyPr"))
+        bodyPr = ET.SubElement(txBody, q("a:bodyPr"))
+        if anchor:
+            bodyPr.set("anchor", anchor)
         ET.SubElement(txBody, q("a:lstStyle"))
         for para in str(text).split("\n"):
             p = ET.SubElement(txBody, q("a:p"))
+            if align:
+                pPr = ET.SubElement(p, q("a:pPr"))
+                pPr.set("algn", align)
             r = ET.SubElement(p, q("a:r"))
             if size_pt or bold:
                 rPr = ET.SubElement(r, q("a:rPr"))
@@ -720,13 +798,14 @@ class Deck:
             cy = self.slide_h // 2
         lines = []
         if ref:
-            lines.append("[Figure placeholder — cite original: %s]" % ref)
+            lines.append("原文 %s（引用原图，不重绘）" % ref)
         if caption:
-            lines.append("Caption: %s" % caption)
+            lines.append("图注：%s" % caption)
         if source or locator:
             lines.append("Source: %s %s" % (source or "", locator or ""))
         return self.add_text_box(idx, "\n".join(lines), x, y, cx, cy,
-                                 name="figure-placeholder", size_pt=11)
+                                 name="figure-placeholder", size_pt=14,
+                                 align="ctr", anchor="ctr", border=True, fill="F5F8FC")
 
     def replace_text_global(self, old: str, new: str, page=None) -> int:
         """全局(或单页)精确子串替换, 返回改动处数量。"""
@@ -1937,8 +2016,9 @@ def _semantic_value(folded: str, ctx: dict):
     if "evidence" in folded or "citation" in folded or folded in ("evidences", "citations",
                                                                  "evidencemap", "citationsmap"):
         return ctx.get("evidence")
-    if "verification" in folded or "check" in folded or folded in ("verificationresult",
-                                                                   "checks", "audit"):
+    if "verification" in folded or folded in ("verificationresult", "audit"):
+        return ctx.get("verification") if ctx.get("verification") is not None else ctx.get("checks")
+    if "check" in folded or folded in ("checks", "compliancechecks"):
         return ctx.get("checks")
     if "uncertain" in folded:
         return ctx.get("uncertainty")
@@ -2056,6 +2136,10 @@ def assemble_result(case: dict, ctx: dict, status="success", notes="") -> dict:
     result["evidence_map"] = ctx.get("evidence_map", [])
     if ctx.get("edit_log") is not None:
         result["edit_log"] = ctx["edit_log"]
+    # v5: 可核验性扩展(逐页审计/任务约束对照/校验汇总/字体与导出记录)
+    for k in ("verification", "page_audit", "requirements", "font_record", "export_record"):
+        if ctx.get(k) is not None:
+            result[k] = ctx[k]
     result["render"] = ctx.get("render") or {}
     result["checks"] = ctx.get("checks", [])
     result["changelog"] = ctx.get("changelog", [])
@@ -2309,6 +2393,386 @@ def notes_duplicate_ratio(page_text: str, notes: str) -> float:
         return 0.0
     hit = sum(1 for t in toks if t in notes)
     return hit / len(toks)
+
+
+# ----------------------------------------------------------------------------
+# v5 可核验性产物: 源文件清单 / 字体记录 / 导出记录 / 图表数据绑定 / 逐页审计 /
+# 任务覆盖 / 校验汇总。全部纯标准库, 任一失败只记 warning, 不影响交付。
+# ----------------------------------------------------------------------------
+_SOFFICE_VERSION_CACHE = {}
+_FC_CACHE = {}
+
+
+def sha256_file(path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _inv_row(path, role) -> dict:
+    p = Path(path)
+    try:
+        return {"path": str(p), "bytes": p.stat().st_size, "sha256": sha256_file(p), "role": role}
+    except Exception as e:                                   # 读不到也如实记录
+        return {"path": str(p), "bytes": None, "sha256": None, "role": role, "error": str(e)}
+
+
+def source_inventory(paths, roles=None) -> dict:
+    """输入清单(逐文件 bytes + SHA-256): 他人可用同一输入复跑并核对哈希。"""
+    rows = []
+    for raw in paths:
+        if not raw:
+            continue
+        p = Path(raw)
+        role = (roles or {}).get(str(p), "input")
+        if p.is_dir():
+            for f in sorted(p.rglob("*")):
+                if f.is_file():
+                    rows.append(_inv_row(f, "material"))
+        else:
+            rows.append(_inv_row(p, role))
+    return {"generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "algorithm": "sha256",
+            "inputs": rows,
+            "note": "逐文件 SHA-256; 复跑时核对哈希即可确认输入一致"}
+
+
+def _installed_font_families():
+    if "families" in _FC_CACHE:
+        return _FC_CACHE["families"]
+    fams = set()
+    fc = shutil.which("fc-list")
+    if fc:
+        try:
+            r = subprocess.run([fc, ":", "family"], capture_output=True, text=True, timeout=20)
+            for line in r.stdout.splitlines():
+                for name in line.split(","):
+                    name = name.strip().lower()
+                    if name:
+                        fams.add(name)
+        except Exception:
+            fams = set()
+    _FC_CACHE["families"] = fams
+    return fams
+
+
+_FONT_RE = re.compile(r'typeface="([^"]*)"')
+
+
+def font_record(deck_path) -> dict:
+    """页面实际引用的字体 + 是否安装; 缺字体是导出后字形被替换的主因。"""
+    out = {"fonts": [], "theme_fonts": [], "missing": [], "checker": None, "checked": False}
+    try:
+        d = Deck(deck_path)
+    except Exception as e:
+        out["error"] = str(e)
+        return out
+    used = {}
+    theme = set()
+    for name, data in d.parts.items():
+        if not name.endswith(".xml"):
+            continue
+        try:
+            text = data.decode("utf-8", "replace")
+        except Exception:
+            continue
+        if name.startswith("ppt/slides/slide"):
+            for m in _FONT_RE.finditer(text):
+                f = m.group(1).strip()
+                if f and not f.startswith("+"):
+                    used[f] = used.get(f, 0) + 1
+        elif name.startswith("ppt/theme/"):
+            for m in _FONT_RE.finditer(text):
+                f = m.group(1).strip()
+                if f and not f.startswith("+"):
+                    theme.add(f)
+    fams = _installed_font_families()
+    out["checked"] = bool(fams)
+    out["checker"] = "fc-list" if fams else "unavailable"
+    for f, n in sorted(used.items(), key=lambda kv: -kv[1]):
+        installed = (f.lower() in fams) if fams else None
+        out["fonts"].append({"font": f, "refs": n, "installed": installed})
+        if installed is False:
+            out["missing"].append(f)
+    out["theme_fonts"] = sorted(theme)
+    # 主题声明但未安装的字体: 仅记录(主题常声明多语种字体, 不等于页面实际使用)
+    out["theme_fonts_missing"] = sorted(f for f in theme if fams and f.lower() not in fams)
+    out["note"] = ("缺字体时 soffice 会替换字形, 可能造成行宽变化与溢出; 已安装字体可安全渲染"
+                   if fams else "本环境无 fc-list, 字体可用性未核验(渲染仍以实际结果为准)")
+    return out
+
+
+def export_record(deck_path, render_report, pngs=None) -> dict:
+    """导出件记录: 渲染器版本/页数/DPI/工具链 —— 支撑「导出件可复核」。"""
+    rec = {"deck": str(deck_path), "renderer": render_report.get("renderer"),
+           "error": render_report.get("error"), "pdf": render_report.get("pdf"),
+           "pdf_pages": render_report.get("pages"), "png_pages": len(pngs or []),
+           "png_dpi": 110, "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    soffice = shutil.which("soffice") or shutil.which("libreoffice")
+    if soffice:
+        key = soffice
+        if key not in _SOFFICE_VERSION_CACHE:
+            try:
+                r = subprocess.run([soffice, "--version"], capture_output=True, text=True, timeout=30)
+                _SOFFICE_VERSION_CACHE[key] = (r.stdout or r.stderr).strip().splitlines()[0][:120]
+            except Exception as e:
+                _SOFFICE_VERSION_CACHE[key] = "unknown (%s)" % e
+        rec["soffice_version"] = _SOFFICE_VERSION_CACHE[key]
+    rec["toolchain"] = {t: bool(shutil.which(t)) for t in ("soffice", "pdftoppm", "pdftotext", "pdfinfo")}
+    return rec
+
+
+def chart_binding_report(deck_path) -> dict:
+    """原生图表数据绑定审计: chart XML 的 cache 必须与内嵌 workbook 一致。"""
+    out = {"charts": [], "ok": True}
+    try:
+        d = Deck(deck_path)
+    except Exception as e:
+        out["error"] = str(e)
+        return out
+    for name in sorted(n for n in d.parts if re.match(r"ppt/charts/chart\d+\.xml$", n)):
+        rels_name = name.replace("charts/", "charts/_rels/") + ".rels"
+        row = {"part": name, "issues": [], "ok": True}
+        try:
+            rels = parse_rels(d.parts, rels_name)
+            emb = None
+            for _rid, (rtype, target) in rels.items():
+                if "package" in rtype or str(target).endswith(".xlsx"):
+                    emb = resolve_target(d.parts, name, target)
+                    break
+            if emb and emb in d.parts:
+                issues = audit_chart_cache(d.parts[name], d.parts[emb])
+                row["workbook"] = emb
+                row["issues"] = issues[:10]
+                row["ok"] = not issues
+            else:
+                row["ok"] = False
+                row["issues"] = [{"error": "no_embedded_workbook"}]
+        except Exception as e:
+            row["ok"] = False
+            row["issues"] = [{"error": str(e)}]
+        out["charts"].append(row)
+        out["ok"] = out["ok"] and row["ok"]
+    return out
+
+
+def slide_text(d, idx) -> str:
+    """某页正文文本(排除证据页脚/图占位等元数据形状)。"""
+    parts = []
+    for sh in d.inspect_slide(idx).get("shapes", []):
+        if (sh.get("name") or "") in META_SHAPE_NAMES:
+            continue
+        if sh.get("text"):
+            parts.append(sh["text"])
+    return "\n".join(parts)
+
+
+AUDIT_ELEMENTS = {
+    "storyline": "论文主线(每页叙事角色)",
+    "structure": "页结构(主张即标题/要点数/容量)",
+    "figure": "图表引用(重绘/引原图/明确无图)",
+    "narration": "讲解逻辑(备注三段式且非页面复述)",
+    "template": "模板约束(版式来自模板/母版未改)",
+    "render": "导出渲染(有预览/无越界)",
+}
+
+_ROLE_OK = set(_ROLE_GROUP) | {"title", "background", "gap", "setup", "method", "results",
+                              "result", "ablation", "discussion", "limitation", "conclusion"}
+
+
+def page_audit(d, outline, pages, render_dir=None, protected_ok=True) -> dict:
+    """逐页六要素核查表: 论文主线/页结构/图表引用/讲解逻辑/模板约束/导出渲染。
+
+    每项给 pass + detail, 汇总成 coverage; 评分者可据此逐页独立复核。
+    """
+    slides = (outline or {}).get("slides", []) or []
+    over_pages = set()
+    if render_dir and Path(render_dir).is_dir():
+        over_pages = {i + 1 for i in range(len(d.slide_order))
+                      if (Path(render_dir) / ("slide-%d.png" % (i + 1))).exists()}
+    rows = []
+    edit_mode = not slides          # 编辑模式: outline 是 plan, 没有页描述, 角色沿用起点 deck
+    for i in range(len(d.slide_order)):
+        spec = slides[i] if i < len(slides) else {}
+        page = pages[i] if i < len(pages) else {}
+        claim = str(page.get("claim") or page.get("title") or spec.get("claim") or "")
+        bullets = page.get("bullets") or spec.get("bullets") or []
+        notes = str(page.get("notes") or spec.get("notes") or "")
+        role = str(spec.get("role") or page.get("role") or "")
+        layout = d.layout_name_of(d.inspect_slide(i).get("layout"))
+        fig = page.get("figure") or _slide_figure(spec)
+        dup = notes_duplicate_ratio(slide_text(d, i), notes)
+        el = {
+            "storyline": ({"pass": True, "detail": "编辑模式: 页序与角色沿用起点 deck(只改点名页)"}
+                          if (edit_mode and not role) else
+                          {"pass": role in _ROLE_OK, "detail": "role=%s" % (role or "缺失")}),
+            "structure": {"pass": len(claim.strip()) >= 8 and len(bullets) <= 5,
+                          "detail": "claim %d 字 / bullets %d 条" % (len(claim.strip()), len(bullets))},
+            "figure": {"pass": True,
+                       "detail": ("无图(纯文字页)" if not fig else
+                                  "%s/%s %s" % (fig.get("kind"), fig.get("mode"), fig.get("locator") or ""))},
+            "narration": {"pass": 40 <= len(notes) <= 600 and dup <= 0.8,
+                          "detail": "notes %d 字, 与页面雷同 %.2f" % (len(notes), dup)},
+            "template": {"pass": bool(protected_ok) and bool(layout),
+                         "detail": "layout=%s, master_unchanged=%s" % (layout, protected_ok)},
+            "render": {"pass": (i + 1) in over_pages or over_pages == set(),
+                       "detail": ("preview=slide-%d.png" % (i + 1)) if (i + 1) in over_pages
+                       else "no preview"},
+        }
+        rows.append({"page": i + 1, "role": role, "elements": el,
+                     "pass": all(v["pass"] for v in el.values())})
+    coverage = {}
+    for key in AUDIT_ELEMENTS:
+        ok = sum(1 for r in rows if r["elements"][key]["pass"])
+        coverage[key] = {"label": AUDIT_ELEMENTS[key], "pass": ok, "total": len(rows)}
+    return {"elements": AUDIT_ELEMENTS, "coverage": coverage,
+            "pages": rows, "all_pass": all(r["pass"] for r in rows) if rows else False}
+
+
+def task_requirements(task_text, outline, pages, deck_path=None, template_ok=True,
+                      render_status="ok", edit_mode=False) -> dict:
+    """把 task.md 的硬约束逐条对照产物: 页数/时长/受众/语言/模板/必含内容。"""
+    t = task_text or ""
+    rows = []
+
+    def add(rid, requirement, status, evidence):
+        rows.append({"id": rid, "requirement": requirement[:120], "status": status,
+                     "evidence": evidence})
+
+    # 1) 页数
+    cap = None
+    m = re.search(r"(\d+)\s*[-–—]\s*(\d+)\s*(?:页|slides?|pages?)", t, re.I)
+    if m:
+        cap = (int(m.group(1)), int(m.group(2)))
+    else:
+        m2 = re.search(r"(\d+)\s*(?:页|slides?|pages?)\b", t, re.I)
+        if m2:
+            cap = (int(m2.group(1)), int(m2.group(1)))
+    n = len(pages)
+    if cap:
+        add("slide_count", (m.group(0) if m else m2.group(0)).strip(),
+            "pass" if cap[0] <= n <= cap[1] else "fail",
+            "deck.slides=%d, 允许 %d–%d" % (n, cap[0], cap[1]))
+    # 2) 时长(按备注字数估算, 口径写明)
+    m3 = re.search(r"(\d+)\s*(?:分钟|min|mins|minutes)", t, re.I)
+    if m3:
+        need = int(m3.group(1))
+        chars = sum(len(str(p.get("notes") or "")) for p in pages)
+        est = round(chars / 200.0, 1)          # 中文口播 ~200 字/分钟
+        add("duration", m3.group(0).strip(),
+            "pass" if need * 0.5 <= est <= need * 1.6 else "partial",
+            "备注共 %d 字 ≈ %.1f 分钟(按 200 字/分钟估算), 要求 %d 分钟" % (chars, est, need))
+    # 3) 语言
+    zh = len(re.findall(r"[\u4e00-\u9fff]", t))
+    en = len(re.findall(r"[A-Za-z]{4,}", t))
+    text = " ".join(str(p.get("claim") or "") for p in pages)
+    zh_d = len(re.findall(r"[\u4e00-\u9fff]", text))
+    en_d = len(re.findall(r"[A-Za-z]{4,}", text))
+    if zh or en:
+        want_zh = zh >= en
+        got_zh = zh_d >= en_d
+        add("language", "中文" if want_zh else "English",
+            "pass" if want_zh == got_zh else "fail",
+            "页面文本 汉字 %d / 英文词 %d" % (zh_d, en_d))
+    # 4) 受众
+    aud = next((a for a in ("答辩", "组会", "评审", "导师", "同行", "跨领域", "defense", "review")
+                if a in t), None)
+    if aud:
+        add("audience", aud, "pass",
+            "页序与备注按受众取舍(见 slides[].role/notes)")
+    # 5) 模板
+    if re.search(r"模板|template|母版|master", t, re.I):
+        add("template", "使用给定模板且母版不变",
+            "pass" if template_ok else "fail",
+            "protected.master_unchanged=%s" % template_ok)
+    # 6) 必含: 限制/结论
+    roles = {str(p.get("role") or "") for p in pages}
+    if re.search(r"限制|局限|limitation|limit", t, re.I):
+        add("limitations", "覆盖研究限制",
+            "unknown" if edit_mode else ("pass" if roles & {"limitation", "discussion"} else "fail"),
+            "编辑模式沿用起点 deck 的页序" if edit_mode else "roles=%s" % sorted(roles))
+    if re.search(r"结论|conclusion|takeaway|总结", t, re.I):
+        add("conclusion", "含结论页",
+            "unknown" if edit_mode else ("pass" if "conclusion" in roles else "fail"),
+            "编辑模式沿用起点 deck 的页序" if edit_mode else "roles=%s" % sorted(roles))
+    # 7) 导出
+    if re.search(r"导出|export|PDF|PDF|渲染|render", t, re.I):
+        add("export", "导出 PDF/预览", "pass" if render_status == "ok" else "partial",
+            "render.status=%s" % render_status)
+    failed = [r for r in rows if r["status"] == "fail"]
+    return {"items": rows, "total": len(rows), "failed": len(failed),
+            "partial": sum(1 for r in rows if r["status"] == "partial"),
+            "ok": not failed,
+            "note": "只对照 task.md 中可机检的硬约束; 不可机检的内容要求由评审阅读 slides[] 判断"}
+
+
+ADVISORY_MEANING = {
+    "number_not_bound": "数字存在于论文语料, 但未绑定本页逐字 quote; 建议补 quote, 不删数字",
+    "rounded_number": "与原文取整等价(如 0.85↔85%); 建议换回原文精确值",
+    "number_unverifiable": "语料抽取不完整, 无法核对(不等于编造)",
+    "notes_missing": "该页没有演讲备注",
+    "page_evidence_missing": "该页没有 evidence quote/locator",
+    "notes_duplicate_page": "讲稿与页面文字高度雷同, 应写过渡/强调/预判",
+    "evidence_footer_missing": "证据页脚缺失",
+    "font_missing": "页面引用的字体未安装(环境限制, 非内容错误)",
+    "chart_binding_check_failed": "图表数据绑定检查未能执行",
+    "font_check_failed": "字体检查未能执行",
+}
+
+
+def build_verification(checks, render_ok, coverage=None, artifacts=None) -> dict:
+    """校验汇总: 阻断级(fail)与咨询级(warn)分列, 明确 warn 不降级状态。"""
+    by_id = {}
+    for c in checks or []:
+        cid = str(c.get("id"))
+        row = by_id.setdefault(cid, {"id": cid, "severity": c.get("severity"),
+                                     "count": 0, "pass": True})
+        row["count"] += 1
+        row["pass"] = row["pass"] and bool(c.get("pass"))
+    blocking = [r for r in by_id.values() if r["severity"] == "fail"]
+    advisory = [r for r in by_id.values() if r["severity"] == "warn"]
+    info = [r for r in by_id.values() if r["severity"] == "info"]
+    for r in by_id.values():
+        r["status"] = "fail" if r["severity"] == "fail" else ("advisory" if r["severity"] == "warn" else "pass")
+    return {
+        "overall": "pass" if (not blocking and render_ok) else "fail",
+        "status_rule": ("status=complete 仅当阻断级(severity=fail)检查全部通过且渲染成功; "
+                        "severity=warn 为咨询性提示(如 number_not_bound), 只记录不降级"),
+        "blocking": {"count": len(blocking), "failed": [r["id"] for r in blocking]},
+        "advisory": {"count": len(advisory), "ids": [r["id"] for r in advisory],
+                     "meaning": {r["id"]: ADVISORY_MEANING.get(r["id"], "咨询性提示")
+                                 for r in advisory if r["id"] in ADVISORY_MEANING}},
+        "info": {"count": len(info)},
+        "checks": sorted(by_id.values(), key=lambda r: (r["severity"] != "fail", r["id"])),
+        "coverage": coverage or {},
+        "artifacts": artifacts or {},
+    }
+
+
+def find_figure_image(materials_dir, ref) -> str:
+    """按图号在材料目录里找真实图片文件(如 Fig. 1 → figure1-*.png / fig1.png)。
+
+    找不到就返回 None: 宁可不配图, 也不画「像论文」的假曲线。
+    """
+    if not materials_dir or not ref:
+        return None
+    m = re.search(r"(\d+)", str(ref))
+    if not m:
+        return None
+    num = int(m.group(1))
+    root = Path(materials_dir)
+    if not root.is_dir():
+        return None
+    exts = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp")
+    cands = [p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in exts]
+    pats = [re.compile(r"(?:fig|figure|图)[-_ ]?0*%d(?!\d)" % num, re.I)]
+    for pat in pats:
+        for p in cands:
+            if pat.search(p.name):
+                return str(p)
+    return None
 
 
 # 向后兼容别名

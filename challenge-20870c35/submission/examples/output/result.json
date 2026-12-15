@@ -1,6 +1,5 @@
 {
   "case_id": "example-interdisciplinary",
-  "status": "success",
   "audience": "interdisciplinary",
   "goal": "explain_to_cross_field",
   "files": {
@@ -24,17 +23,18 @@
       "talk_p-7.png",
       "talk_p-8.png",
       "talk_p-9.png"
-    ]
+    ],
+    "gain_report": "gain_report.json"
   },
   "deck": {
-    "path": "/tmp/subex/out/talk.pptx",
+    "path": "talk.pptx",
     "slides": 9,
     "template_used": null,
     "cjk_font": "Noto Sans CJK SC",
     "overflow": [],
     "deterministic": true,
     "deterministic_method": "bytes",
-    "sha256": "ca611441de1739eea53ecc6c391dbf87f5493690dc08ae7a8b5065f6fb9148df",
+    "sha256": "db2566c126723ea6a374a8aaea4fdfe88cc9c4f0d4853e4007825d215398cb29",
     "verification": {
       "slide_count_ok": true,
       "no_placeholder_residue": true,
@@ -261,7 +261,7 @@
     "summary": {
       "errors": 0,
       "warnings": 0,
-      "info": 7
+      "info": 11
     },
     "issues": [
       {
@@ -273,6 +273,21 @@
         "level": "info",
         "code": "suggest_key_numbers",
         "message": "slide s4: visible numbers have no key_numbers declared — add key_numbers (display=verbatim source string) for the KPI highlights"
+      },
+      {
+        "level": "info",
+        "code": "notes_missing_key_number",
+        "message": "slide s5: speaker notes never mention key number(s) ['0.91 V', '60 mV'] — say the number out loud"
+      },
+      {
+        "level": "info",
+        "code": "notes_missing_key_number",
+        "message": "slide s6: speaker notes never mention key number(s) ['2.4×10^19 sites/g'] — say the number out loud"
+      },
+      {
+        "level": "info",
+        "code": "notes_missing_key_number",
+        "message": "slide s7: speaker notes never mention key number(s) ['210 mW/cm²', '<5%'] — say the number out loud"
       },
       {
         "level": "info",
@@ -293,6 +308,11 @@
         "level": "info",
         "code": "number_repeated_across_claims",
         "message": "number '500' appears in 3 claims (s7, s8, s9) — keep each key figure on exactly one slide"
+      },
+      {
+        "level": "info",
+        "code": "qa_category_missing",
+        "message": "qa does not cover question categories ['limitation'] — add mechanism/data/control/limitation questions"
       },
       {
         "level": "info",
@@ -326,6 +346,161 @@
     "preview": "talk.pdf"
   },
   "unfilled_output_contract": [],
+  "status": "success",
+  "status_internal": "success",
+  "status_reason": "success: contract complete, key checks passed, deliverables open (errors=0, gaps=0, advisories=0, contract=7/7 filled, deck=ok)",
+  "gaps": [],
+  "advisories": [],
+  "closure": {
+    "items": [
+      {
+        "id": "goal",
+        "label": "报告目标明确",
+        "status": "pass",
+        "detail": "goal=explain_to_cross_field",
+        "evidence": [
+          "plan.goal = explain_to_cross_field"
+        ],
+        "fix": ""
+      },
+      {
+        "id": "audience",
+        "label": "听众定位（已知/未知概念与关注点）",
+        "status": "pass",
+        "detail": "profile=interdisciplinary；已知 2、需解释 3、关注点 3",
+        "evidence": [
+          "assets/audience_profiles.json → interdisciplinary"
+        ],
+        "fix": ""
+      },
+      {
+        "id": "narrative",
+        "label": "叙事顺序（问题→方法→结果→结论，含局限页）",
+        "status": "pass",
+        "detail": "标题页在最前，问题→方法→结果→结论，含局限页",
+        "evidence": [
+          "sections = ['title', 'background', 'problem', 'method', 'results', 'results', 'results', 'conclusion', 'conclusion']"
+        ],
+        "fix": ""
+      },
+      {
+        "id": "page_claim",
+        "label": "逐页一条主张 + 证据定位",
+        "status": "pass",
+        "detail": "9 页均有 claim 与 locator+quote",
+        "evidence": [],
+        "fix": ""
+      },
+      {
+        "id": "notes",
+        "label": "讲解备注与页面结论对应",
+        "status": "pass",
+        "detail": "每页均有非空备注，且未检出复读页面",
+        "evidence": [],
+        "fix": ""
+      },
+      {
+        "id": "qa",
+        "label": "问答准备（机制/数据/对照/局限 + 敌意探针）",
+        "status": "warn",
+        "detail": "3 条问答；覆盖 ['control', 'data', 'mechanism']；缺类别 ['limitation']",
+        "evidence": [
+          "qa ids = ['q1', 'q2', 'q3']"
+        ],
+        "fix": "补齐 mechanism/data/control/limitation 与两条敌意探针"
+      },
+      {
+        "id": "conclusion_strength",
+        "label": "结论强度与证据匹配",
+        "status": "pass",
+        "detail": "结论页证据强度不高于最弱结果页",
+        "evidence": [],
+        "fix": ""
+      },
+      {
+        "id": "evidence_binding",
+        "label": "页级证据绑定（数字/引文可回溯）",
+        "status": "pass",
+        "detail": "未检出数字无出处、引文不逐字或 locator 未知",
+        "evidence": [],
+        "fix": ""
+      },
+      {
+        "id": "render",
+        "label": "导出渲染（PDF/PNG 可打开）",
+        "status": "pass",
+        "detail": "pdf=talk.pdf；png 9 张",
+        "evidence": [],
+        "fix": ""
+      },
+      {
+        "id": "timing",
+        "label": "时间预算（估算 ≤ 可用时长）",
+        "status": "pass",
+        "detail": "估算 362.1s ≤ 预算 720.0s（语速估算，非实测）",
+        "evidence": [],
+        "fix": ""
+      }
+    ],
+    "summary": {
+      "total": 10,
+      "pass": 9,
+      "warn": 1,
+      "fail": 0
+    }
+  },
+  "gain_report": {
+    "baseline_issue_counts": {
+      "errors": 1,
+      "warnings": 11,
+      "info": 5
+    },
+    "baseline_caught": 0,
+    "skill_caught": 5,
+    "defects": {
+      "d1": {
+        "name": "fabricated_number",
+        "desc": "a claim states a number (99.9%) that appears nowhere in the material",
+        "baseline": false,
+        "skill": true
+      },
+      "d2": {
+        "name": "quote_not_verbatim",
+        "desc": "an evidence quote was reworded and no longer matches the source",
+        "baseline": false,
+        "skill": true
+      },
+      "d3": {
+        "name": "number_not_in_quote",
+        "desc": "a claim states a number (12) that is not inside its evidence quote",
+        "baseline": false,
+        "skill": true
+      },
+      "d4": {
+        "name": "missing_limitation",
+        "desc": "the talk has no limitation slide and hides research limits",
+        "baseline": false,
+        "skill": true
+      },
+      "d5": {
+        "name": "notes_restate_visible",
+        "desc": "speaker notes just restate the visible slide text",
+        "baseline": false,
+        "skill": true
+      }
+    },
+    "gain": 5,
+    "measured_seconds": 0.002,
+    "deterministic": true,
+    "note": "baseline = naive planner with no verification; skill = talkskill checks",
+    "in_run": true,
+    "skill_issue_counts": {
+      "errors": 0,
+      "warnings": 0,
+      "info": 11
+    },
+    "scope": "same input material, same checks: naive planner vs this plan; self-test control, not the platform baseline"
+  },
   "contract_skeleton": {
     "pptx": "boolean",
     "notes": "boolean",
@@ -344,12 +519,12 @@
     "fonts_listed": 7
   },
   "phase_seconds": {
-    "started_at": 1797218093.326191,
-    "case_read": 0.13,
-    "timing": 0.3,
-    "deck": 0.75,
-    "outputs": 0.78,
-    "render": 4.6
+    "started_at": 1797352533.347474,
+    "case_read": 0.0,
+    "timing": 0.02,
+    "deck": 1.48,
+    "outputs": 1.68,
+    "render": 15.56
   },
   "deadline_seconds": 900.0,
   "material": {

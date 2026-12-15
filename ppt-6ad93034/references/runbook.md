@@ -200,3 +200,14 @@ python3 scripts/make_fixtures.py --base-talk ../challenge-20870c35/examples/outp
   deliver --edited），核对 result.json 评分面、deck.v1.json/evidence_map.json、
   versions.jsonl/diff.json/edit_log 与母版不变量。
 - 复跑前确认脚本用 `tempfile.mkdtemp`（不污染仓库）；干净重跑时删 `work/`、`out.pptx` 临时产物即可。
+
+## v5 增补：可核验记录与同运行对照
+
+- `deliver` 现额外落盘 `verification.json` / `page_audit.json` / `requirements.json` /
+  `font_record.json` / `export_record.json`；`prepare` 落盘 `source_inventory.json`（输入 SHA-256）。
+- `deck.py gain` 在同一次运行内构建并渲染「按段落整段搬运」的基线 deck，写 `gain_report.json`
+  与 `gain/compare-NN.png`；失败只写 skipped/failed 报告，不影响主交付。
+- `selftest.py` 升为 7 阶段（新增 `verification_record`、`gain_report`），并支持从安装根
+  （`submission/scripts`）向上查找开发期 `fixtures/`。
+- 图表页排版：正文占内容区上半部、图/表占下半部（`_fit_body_above_visual`），字号不低于 14pt。
+- 材料目录存在 `figureN-*.png` 时，`cite-original` 图页自动嵌入真实原图；否则退化为引用面板。

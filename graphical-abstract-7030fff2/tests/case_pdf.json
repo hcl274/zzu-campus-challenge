@@ -1,0 +1,7 @@
+{
+  "case_id": "CASE-PDF-SYNTH-001",
+  "materials": ["pdf/material.pdf"],
+  "output_contract": {
+    "required_fields": ["case_id", "status", "editable_source", "exports", "provenance", "uncertainty", "coverage"]
+  }
+}

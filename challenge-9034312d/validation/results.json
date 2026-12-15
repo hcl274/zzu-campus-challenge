@@ -1,0 +1,108 @@
+{
+  "checker": "validation.harness.v1",
+  "cases": {
+    "spec1_apparatus": {
+      "skill": {
+        "status": "success",
+        "svg_editable": true,
+        "png_valid": true,
+        "pdf_valid": true,
+        "checks_run": 1,
+        "errors": 0,
+        "warnings": 0,
+        "elements_with_sources": 18,
+        "evidence_verified": 35,
+        "evidence_total": 35,
+        "gain_verdict": "Skill adds: +136 provenance attributes, +4 SVG layers, +16 selectable text elements, legend, real PNG/PDF export, 1 machine checks, 35/35 source quotes re-verified; baseline has none of these",
+        "artifact_files": [
+          "svg",
+          "png",
+          "pdf",
+          "probe",
+          "evidence_report",
+          "audit_report",
+          "element_map",
+          "provenance",
+          "gain_report"
+        ]
+      },
+      "baseline": {
+        "status": "ok",
+        "files": 1,
+        "svg_bytes": 5051,
+        "checks_run": 0,
+        "evidence_verified": 0,
+        "note": "plain boxes + straight lines; no checks, no provenance, no exports"
+      }
+    },
+    "spec2_route": {
+      "skill": {
+        "status": "success",
+        "svg_editable": true,
+        "png_valid": true,
+        "pdf_valid": true,
+        "checks_run": 2,
+        "errors": 0,
+        "warnings": 0,
+        "elements_with_sources": 11,
+        "evidence_verified": 22,
+        "evidence_total": 22,
+        "gain_verdict": "Skill adds: +44 provenance attributes, +5 SVG layers, +24 selectable text elements, legend, real PNG/PDF export, 2 machine checks, 22/22 source quotes re-verified; baseline has none of these",
+        "artifact_files": [
+          "svg",
+          "png",
+          "pdf",
+          "probe",
+          "evidence_report",
+          "audit_report",
+          "element_map",
+          "provenance",
+          "gain_report"
+        ]
+      },
+      "baseline": {
+        "status": "ok",
+        "files": 1,
+        "svg_bytes": 3199,
+        "checks_run": 0,
+        "evidence_verified": 0,
+        "note": "plain boxes + straight lines; no checks, no provenance, no exports"
+      }
+    },
+    "spec3_pathway": {
+      "skill": {
+        "status": "success",
+        "svg_editable": true,
+        "png_valid": true,
+        "pdf_valid": true,
+        "checks_run": 0,
+        "errors": 0,
+        "warnings": 0,
+        "elements_with_sources": 8,
+        "evidence_verified": 16,
+        "evidence_total": 16,
+        "gain_verdict": "Skill adds: +32 provenance attributes, +4 SVG layers, +9 selectable text elements, legend, real PNG/PDF export, 16/16 source quotes re-verified; baseline has none of these",
+        "artifact_files": [
+          "svg",
+          "png",
+          "pdf",
+          "probe",
+          "evidence_report",
+          "audit_report",
+          "element_map",
+          "provenance",
+          "gain_report"
+        ]
+      },
+      "baseline": {
+        "status": "ok",
+        "files": 1,
+        "svg_bytes": 2320,
+        "checks_run": 0,
+        "evidence_verified": 0,
+        "note": "plain boxes + straight lines; no checks, no provenance, no exports"
+      }
+    }
+  },
+  "note": "official case materials are not public; these three specs reproduce the same figure structures (apparatus / route / pathway) with synthetic stand-in content"
+}

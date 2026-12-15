@@ -19,7 +19,7 @@
   "artifacts": {
     "svg": {
       "path": "figure.svg",
-      "sha256": "c0a98cfaf7d0ce0f5dda080c91ddb41bdc3baaa790757ac72621983e20d4b20c",
+      "sha256": "488896fce88dd1200e4bd729e4113ad238a6aede3bd9218613f9a1f5ef9751f7",
       "bytes": 13400
     },
     "png": {
@@ -29,12 +29,12 @@
     },
     "pdf": {
       "path": "figure.pdf",
-      "sha256": "67f82f24dc9d50e6cef37d51566618dce57dd91b790bbe40a91a45dd6e973686",
+      "sha256": "12f53dc0b8b9dab500116453341418910f052750e7ea6948ac8986d4a4d2b681",
       "bytes": 10265
     },
     "pptx": {
       "path": "figure.pptx",
-      "sha256": "978a337cf476f15ee38bceddee67b8d2f1c7448914ad0890daffb711eef83eb1",
+      "sha256": "00000f8822146f87e985772fb6929af01c78ca6bf65b5052f45cf137d486cfe4",
       "bytes": 42317
     }
   }

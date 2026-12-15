@@ -54,10 +54,18 @@ def _soffice_to_pdf(svg_path, pdf_path):
     if not _which("soffice"):
         return None
     outdir = os.path.dirname(pdf_path) or "."
-    rc, out, err = _run(["soffice", "--headless", "--convert-to", "pdf",
-                         "--outdir", outdir, svg_path], timeout=240)
-    if rc != 0:
-        return None
+    # One private user profile per process avoids the "another instance is
+    # running" lock when several cases run in parallel, without paying the
+    # first-run profile initialisation on every single conversion.
+    if not hasattr(_soffice_to_pdf, "_profile"):
+        _soffice_to_pdf._profile = "file:///tmp/lo-profile-%d" % os.getpid()
+    profile = _soffice_to_pdf._profile
+    for attempt in range(2):
+        rc, out, err = _run(["soffice", "-env:UserInstallation=" + profile,
+                             "--headless", "--convert-to", "pdf",
+                             "--outdir", outdir, svg_path], timeout=240)
+        if rc == 0:
+            break
     base = os.path.splitext(os.path.basename(svg_path))[0] + ".pdf"
     produced = os.path.join(outdir, base)
     if produced != pdf_path and os.path.exists(produced):
@@ -109,6 +117,25 @@ def render_png(svg_path, png_path, diagram=None, scale=2.0, dpi=150):
     return False, None, "no SVG->PNG renderer available"
 
 
+def render_pair(svg_path, png_path, pdf_path, diagram=None, dpi=300):
+    """Render PDF first, then derive PNG from that PDF.
+
+    One LibreOffice round-trip produces both deliverables (the previous code
+    ran the SVG->PDF conversion twice: once inside render_png's fallback and
+    once for the PDF itself).  Falls back to an independent PNG render when the
+    PDF path fails.
+    """
+    pdf_ok, pdf_renderer, pdf_note = render_pdf(svg_path, pdf_path, diagram)
+    png_ok, png_renderer, png_note = False, None, ""
+    if pdf_ok:
+        r2 = _pdf_to_png(pdf_path, png_path, dpi)
+        if r2:
+            png_ok, png_renderer = True, "%s->%s" % (pdf_renderer, r2)
+    if not png_ok:
+        png_ok, png_renderer, png_note = render_png(svg_path, png_path, diagram, dpi=dpi)
+    return png_ok, png_renderer, png_note, pdf_ok, pdf_renderer, pdf_note
+
+
 def render_pdf(svg_path, pdf_path, diagram=None):
     try:
         import cairosvg
@@ -132,11 +159,34 @@ def render_pdf(svg_path, pdf_path, diagram=None):
     return False, None, "no SVG->PDF renderer available"
 
 
+def _cjk_font_family():
+    """Best available CJK-capable family for the matplotlib fallback."""
+    try:
+        from matplotlib import font_manager
+        names = {f.name for f in font_manager.fontManager.ttflist}
+        for cand in ("Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP",
+                     "Noto Sans CJK KR", "WenQuanYi Zen Hei", "SimHei", "Microsoft YaHei",
+                     "Source Han Sans SC", "Source Han Sans CN"):
+            if cand in names:
+                return cand
+        for name in sorted(names):
+            if "CJK" in name or "Han" in name:
+                return name
+    except Exception:
+        pass
+    return "DejaVu Sans"
+
+
 def _draw_matplotlib(diagram):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
+    try:
+        plt.rcParams["font.family"] = _cjk_font_family()
+        plt.rcParams["axes.unicode_minus"] = False
+    except Exception:
+        pass
     nodes = diagram.get("nodes", [])
     edges = diagram.get("edges", [])
     positions = diagram.get("positions", {})
@@ -240,12 +290,16 @@ def verify_pdf(path):
         if rc == 0:
             lines = [l for l in out.splitlines() if l.strip() and not l.startswith("name")]
             fonts = []
-            for l in lines[1:]:
+            for l in lines:
                 parts = l.split()
-                if len(parts) >= 5:
-                    fonts.append({"name": parts[0], "type": parts[1], "emb": parts[2]})
+                # columns: name type [subtype] encoding emb sub uni object-id(2 tokens);
+                # parse from the right so "Type 1" and multi-token names do not shift them
+                if len(parts) >= 8:
+                    fonts.append({"name": parts[0], "type": " ".join(parts[1:-6]),
+                                  "emb": parts[-5], "sub": parts[-4], "uni": parts[-3]})
             info["fonts"] = fonts
             info["fonts_embedded"] = all(f["emb"] == "yes" for f in fonts) if fonts else None
+            info["fonts_substituted"] = [f["name"] for f in fonts if f["emb"] != "yes"]
     return info
 
 

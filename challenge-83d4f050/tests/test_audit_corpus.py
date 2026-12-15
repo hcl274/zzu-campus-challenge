@@ -85,6 +85,20 @@ CASES = [
     ("cn-bind", ("a", "b", "binds"), "A 与 B 结合", ("a", "b", "binds", "verified")),
     ("cn-transloc", ("a", "b", "translocates"), "A 将 B 转运入核",
      ("a", "b", "translocates", "verified")),
+    # ---- iteration-6 additions: intervention statements must be read as a
+    # double negative (iteration 5 rewrote these arrows to the opposite sign) ----
+    ("interv-inhibitor", ("ras", "erk", "activates"), "RAS inhibition attenuates ERK phosphorylation",
+     ("ras", "erk", "activates", "verified")),
+    ("interv-inhibitor-2", ("grb2", "sos", "activates"), "GRB2 inhibitor blocks SOS recruitment",
+     ("grb2", "sos", "activates", "verified")),
+    ("interv-knockout", ("ikk", "nfkb", "activates"), "IKKβ knockout abolishes NF-κB activation",
+     ("ikk", "nfkb", "activates", "verified")),
+    ("interv-loss-positive", ("akt", "mtor", "inhibits"), "Loss of AKT enhances mTORC1 activation",
+     ("akt", "mtor", "inhibits", "verified")),
+    ("interv-wrong-decl", ("ras", "erk", "inhibits"), "RAS inhibition attenuates ERK phosphorylation",
+     ("ras", "erk", "activates", "corrected")),
+    ("requires-event", ("ikk", "nfkb", "activates"), "NF-κB activation requires IKK",
+     ("ikk", "nfkb", "activates", "verified")),
 ]
 
 

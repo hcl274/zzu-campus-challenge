@@ -554,8 +554,8 @@ def apply_edits(svg_text, ops, expected_sha256=None):
         kind = op.get("op")
         elid = str(op.get("id", ""))
         rec = {"op": kind, "id": elid, "before": None, "after": None,
-               "status": "ok",
-               "reason": op.get("reason"), "evidence": op.get("evidence")}
+               "status": "ok", "reason": op.get("reason"),
+               "source": op.get("source"), "evidence": op.get("evidence")}
         if kind in ("group", "add_node"):
             # structural ops are applied byte-level at the end (below)
             continue
@@ -923,8 +923,8 @@ def _apply_structural_bytelevel(text, ops):
     for op in ops:
         kind = op.get("op")
         rec = {"op": kind, "id": op.get("id"), "before": None, "after": None,
-               "status": "ok",
-               "reason": op.get("reason"), "evidence": op.get("evidence")}
+               "status": "ok", "reason": op.get("reason"),
+               "source": op.get("source"), "evidence": op.get("evidence")}
         if kind == "add_node" and op.get("id"):
             nid = str(op["id"])
             if any(c in spans for c in (f"node-{nid}", nid)):

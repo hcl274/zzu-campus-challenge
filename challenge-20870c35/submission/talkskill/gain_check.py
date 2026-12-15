@@ -168,7 +168,14 @@ def run_gain_check(input_dir: str, out_dir: str) -> dict:
         }
     baseline_caught = sum(1 for d in defects.values() if d["baseline"])
     skill_caught = sum(1 for d in defects.values() if d["skill"])
+    def _counts(items):
+        return {
+            "errors": sum(1 for i in items if i.get("level") == "error"),
+            "warnings": sum(1 for i in items if i.get("level") == "warning"),
+            "info": sum(1 for i in items if i.get("level") == "info"),
+        }
     report = {
+        "baseline_issue_counts": _counts(issues),
         "baseline_caught": baseline_caught,
         "skill_caught": skill_caught,
         "defects": defects,

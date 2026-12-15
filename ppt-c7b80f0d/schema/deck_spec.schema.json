@@ -46,6 +46,38 @@
           "items": {
             "type": "string"
           }
+        },
+        "narrative": {
+          "type": "object",
+          "description": "叙事骨架：主线弧线、必需角色、显式省略的章节",
+          "properties": {
+            "arc": {
+              "type": "string"
+            },
+            "outline": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "omitted_sections": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "section": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "section"
+                ]
+              }
+            }
+          }
         }
       }
     },
@@ -86,6 +118,19 @@
               "table",
               "closing",
               "blank"
+            ]
+          },
+          "narrative_role": {
+            "type": "string",
+            "description": "叙事角色：title/question/method/result/discussion/limitation/conclusion（推荐显式写出；缺省时由 evidence 的 section 或标题措辞推断）",
+            "enum": [
+              "title",
+              "question",
+              "method",
+              "result",
+              "discussion",
+              "limitation",
+              "conclusion"
             ]
           },
           "title": {

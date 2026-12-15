@@ -1,0 +1,27 @@
+{
+  "schema": "figskill/cell-index/v1",
+  "direction": "source cell -> mark ids (reverse of mapping.csv)",
+  "cells": {
+    "data.csv|row=0|col=Expression (a.u.)": [
+      "bar-0-0"
+    ],
+    "data.csv|row=1|col=Expression (a.u.)": [
+      "bar-0-1"
+    ],
+    "data.csv|row=2|col=Expression (a.u.)": [
+      "bar-0-2"
+    ],
+    "data.csv|row=3|col=Expression (a.u.)": [
+      "bar-0-3"
+    ],
+    "data.csv|row=4|col=Expression (a.u.)": [
+      "bar-0-4"
+    ]
+  },
+  "counts": {
+    "cells_indexed": 5,
+    "marks": 12,
+    "marks_without_cell": 0,
+    "isolated_cells": 0
+  }
+}

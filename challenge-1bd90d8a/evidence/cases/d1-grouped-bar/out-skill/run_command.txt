@@ -1,0 +1,1 @@
+python3 -m figskill.run --input ../evidence/cases/d1-grouped-bar/case.json --work ../evidence/cases/d1-grouped-bar/w --out ../evidence/cases/d1-grouped-bar/out-skill

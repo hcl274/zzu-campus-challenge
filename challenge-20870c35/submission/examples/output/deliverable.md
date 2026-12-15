@@ -49,5 +49,34 @@
 
 ## 运行检查
 
-- 错误 0 · 警告 0 · 提示 7
+- 错误 0 · 警告 0 · 提示 11
 
+
+## 状态判定
+
+- status：**success**
+- 依据：success: contract complete, key checks passed, deliverables open (errors=0, gaps=0, advisories=0, contract=7/7 filled, deck=ok)
+- gaps（导致 partial 的真实缺口）：0；advisories（不降级的改进建议）：0
+
+
+## 闭环自检（量规对应：目标→听众→叙事→逐页→问答）
+
+- 通过 9 · 警告 1 · 失败 0（共 10 项）
+
+| 项 | 状态 | 说明 |
+|---|---|---|
+| 报告目标明确 | pass | goal=explain_to_cross_field |
+| 听众定位（已知/未知概念与关注点） | pass | profile=interdisciplinary；已知 2、需解释 3、关注点 3 |
+| 叙事顺序（问题→方法→结果→结论，含局限页） | pass | 标题页在最前，问题→方法→结果→结论，含局限页 |
+| 逐页一条主张 + 证据定位 | pass | 9 页均有 claim 与 locator+quote |
+| 讲解备注与页面结论对应 | pass | 每页均有非空备注，且未检出复读页面 |
+| 问答准备（机制/数据/对照/局限 + 敌意探针） | warn | 3 条问答；覆盖 ['control', 'data', 'mechanism']；缺类别 ['limitation'] |
+| 结论强度与证据匹配 | pass | 结论页证据强度不高于最弱结果页 |
+| 页级证据绑定（数字/引文可回溯） | pass | 未检出数字无出处、引文不逐字或 locator 未知 |
+| 导出渲染（PDF/PNG 可打开） | pass | pdf=talk.pdf；png 9 张 |
+| 时间预算（估算 ≤ 可用时长） | pass | 估算 362.1s ≤ 预算 720.0s（语速估算，非实测） |
+
+## 增益对照（同输入自测，非平台基线）
+
+- 同一材料、同一套检查：朴素基线计划 {'errors': 1, 'warnings': 11, 'info': 5}；本 Skill 计划 {'errors': 0, 'warnings': 0, 'info': 11}
+- 5 类植入缺陷检出：基线 0/5，本 Skill 5/5，增益 5。说明：baseline = naive planner with no verification; skill = talkskill checks

@@ -50,11 +50,16 @@ def write_notes(plan, timing, out_dir):
     return path
 
 
-def write_deliverable(plan, timing, out_dir, issues=None):
+def write_deliverable(plan, timing, out_dir, issues=None, extra=None):
     """One self-contained verification report: the judge can check goal,
     audience adaptation, timing, slides, evidence, QA and the run checks by
-    reading THIS file alone, without opening the attachments."""
+    reading THIS file alone, without opening the attachments.
+
+    ``extra`` carries the status model and the closure record (pass/warn/fail
+    per rubric item); it is filled on the second pass after result.json exists.
+    """
     issues = issues or []
+    extra = extra or {}
     lines = ["# 交付说明（单文件可复核报告）", "",
              f"- 案例：{plan.get('case_id','')} · 目标：{plan.get('goal','')} · 听众：{plan.get('audience','')} · 语言：{plan.get('language','')}",
              f"- 时间预算：总 {timing['total_minutes']} 分钟" +
@@ -113,6 +118,37 @@ def write_deliverable(plan, timing, out_dir, issues=None):
         for i in errs + warns:
             lines.append(f"- [{i.get('level')}] {i.get('code')}：{i.get('message','')}")
         lines.append("")
+    if extra.get("status"):
+        lines += ["## 状态判定", "",
+                  f"- status：**{extra['status']}**",
+                  f"- 依据：{extra.get('status_reason','')}",
+                  f"- gaps（导致 partial 的真实缺口）：{len(extra.get('gaps') or [])}；"
+                  f"advisories（不降级的改进建议）：{len(extra.get('advisories') or [])}", ""]
+        for g in extra.get("gaps") or []:
+            lines.append(f"- [gap] {g.get('code')}：{g.get('message','')}")
+        for a in extra.get("advisories") or []:
+            lines.append(f"- [advisory] {a.get('code')}：{a.get('message','')}")
+        lines.append("")
+    closure = extra.get("closure")
+    if closure:
+        s = closure.get("summary", {})
+        lines += ["## 闭环自检（量规对应：目标→听众→叙事→逐页→问答）", "",
+                  f"- 通过 {s.get('pass',0)} · 警告 {s.get('warn',0)} · 失败 {s.get('fail',0)}"
+                  f"（共 {s.get('total',0)} 项）", "",
+                  "| 项 | 状态 | 说明 |", "|---|---|---|"]
+        for it in closure.get("items", []):
+            mark = {"pass": "pass", "warn": "warn", "fail": "FAIL"}.get(it.get("status"), it.get("status"))
+            detail = str(it.get("detail", "")).replace("|", "/").replace("\n", " ")
+            lines.append(f"| {it.get('label','')} | {mark} | {detail} |")
+        lines.append("")
+    if extra.get("gain_report"):
+        g = extra["gain_report"]
+        lines += ["## 增益对照（同输入自测，非平台基线）", "",
+                  f"- 同一材料、同一套检查：朴素基线计划 {g.get('baseline_issue_counts')}；"
+                  f"本 Skill 计划 {g.get('skill_issue_counts')}",
+                  f"- 5 类植入缺陷检出：基线 {g.get('baseline_caught')}/5，本 Skill "
+                  f"{g.get('skill_caught')}/5，增益 {g.get('gain')}。"
+                  f"说明：{g.get('note','')}", ""]
     path = os.path.join(out_dir, "deliverable.md")
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
@@ -215,16 +251,17 @@ def write_tradeoffs(plan, timing, out_dir):
     return path
 
 
-def assemble_result(plan, timing, checks, deck_info, render_info, files, case) -> dict:
+def assemble_result(plan, timing, checks, deck_info, render_info, files, case,
+                    autopilot_used=False, gain_report=None) -> dict:
+    from . import closure as closure_mod
+    from . import status as status_mod
+
     errors = [c for c in checks if c["level"] == "error"]
     warnings = [c for c in checks if c["level"] == "warning"]
     infos = [c for c in checks if c["level"] == "info"]
 
-    status = "failed" if errors else ("partial" if warnings else "success")
-
     result = {
         "case_id": plan.get("case_id", "") or (case or {}).get("case_id", ""),
-        "status": status,
         "audience": plan.get("audience"),
         "goal": plan.get("goal"),
         "files": files,
@@ -267,9 +304,46 @@ def assemble_result(plan, timing, checks, deck_info, render_info, files, case) -
     if isinstance(case, dict):
         contract = case.get("output_contract", {}) or {}
     result["output_contract"] = caseio.mirror_contract(result, contract, files)
+    # Fill contract keys that are result fields, not files.
+    special = {
+        "case_id": result.get("case_id"),
+        "sources": result.get("sources"),
+        "uncertainty": result.get("uncertainty"),
+        "changelog": result.get("changelog"),
+        "change_log": result.get("changelog"),
+        "changes": result.get("changelog"),
+    }
+    for k in list(result["output_contract"]):
+        if result["output_contract"][k] is None and str(k).lower() in special:
+            result["output_contract"][k] = special[str(k).lower()]
     result["unfilled_output_contract"] = [
-        k for k, v in result["output_contract"].items() if v is None
+        k for k, v in result["output_contract"].items()
+        if v is None and str(k).lower() != "status"
     ]
+
+    # Status is derived from the contract + key checks + deliverables, NOT from
+    # the raw warning count: advisory warnings stay warnings.
+    cls = status_mod.classify(
+        checks, autopilot_used=autopilot_used,
+        unfilled_contract=result["unfilled_output_contract"],
+    )
+    deck_ok = bool(files.get("pptx")) and bool(deck_info) and deck_info.get("slides", 0) > 0
+    internal = status_mod.derive_status(cls["errors"], cls["gaps"], deck_ok=deck_ok)
+    result["status"] = status_mod.map_status(internal, contract)
+    if "status" in result["output_contract"]:
+        result["output_contract"]["status"] = result["status"]
+    result["status_internal"] = internal
+    result["status_reason"] = status_mod.status_reason(
+        internal, cls, deck_ok=deck_ok,
+        contract_filled=(len(contract) - len(result["unfilled_output_contract"]), len(contract)),
+    )
+    result["gaps"] = cls["gaps"]
+    result["advisories"] = cls["advisories"]
+    result["closure"] = closure_mod.build_closure(
+        plan, timing, checks, deck_info, render_info, files
+    )
+    if gain_report:
+        result["gain_report"] = gain_report
     result["contract_skeleton"] = {
         k: "string" if isinstance(v, str) else (
             "array" if isinstance(v, list) else (

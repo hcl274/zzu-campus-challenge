@@ -342,7 +342,7 @@ def _chart_svg(ch, x, y, w, h, style, ident=""):
                     vtop = min(vtop, ypos(uv))
                 # value printed on the figure (thinned for very many categories)
                 if ncat <= 9 or ci % max(1, (ncat + 8) // 9) == 0:
-                    parts.append(_text(bx, vtop - fs * 0.62, _fmt(v), fs * 0.78, style["ink"],
+                    parts.append(_text(bx, vtop - fs * 0.62, _fmt(v), fs * 0.88, style["ink"],
                                        anchor="middle", ident=f"chart-{ident}-{si}-{ci}-val",
                                        extra=f'data-val-label="{esc(_fmt(v))}"'))
             elif kind == "bar" and v is None and table_mode:
@@ -387,7 +387,7 @@ def _chart_svg(ch, x, y, w, h, style, ident=""):
                     # thinned value labels so dense line charts stay readable
                     if ncat <= 9 or j % max(1, (ncat + 8) // 9) == 0 or j == ncat - 1:
                         parts.append(_text(px, py - fs * 0.75, _fmt(series[si]["values"][j]),
-                                           fs * 0.78, style["ink"], anchor="middle",
+                                           fs * 0.88, style["ink"], anchor="middle",
                                            ident=f"chart-{ident}-{si}-{j}-val",
                                            extra=f'data-val-label="{esc(_fmt(series[si]["values"][j]))}"'))
 
@@ -549,9 +549,14 @@ def generate_svg(norm, scene, style, spec_hash="", num_flags=None):
     g = []
     for p in scene["panels"]:
         x, y, w, h = p["x"], p["y"], p["w"], p["h"]
-        g.append(_rect(x, y, w, h, style["panel_fill"], style["panel_stroke"], 1.4,
+        dominant = p["role"] == "result" and bool(p.get("charts") or p.get("items"))
+        g.append(_rect(x, y, w, h,
+                       "#f2f7ff" if dominant else style["panel_fill"],
+                       style["accent"] if dominant else style["panel_stroke"],
+                       2.0 if dominant else 1.4,
                        rx=style["panel_radius"], cls="panel", ident=f"panel-{p['role']}",
-                       extra=f'data-role="{esc(p["role"])}"'))
+                       extra=f'data-role="{esc(p["role"])}"'
+                             + (' data-dominant="true"' if dominant else "")))
         # reading-order badge
         g.append(_text(x + 12, y + 18, str(p["reading_order"]), float(style["small_size"]),
                        style["accent"], weight="bold", anchor="middle"))
@@ -573,6 +578,30 @@ def generate_svg(norm, scene, style, spec_hash="", num_flags=None):
                                 ident=ch.get("id") or f"{p['role']}-chart"))
             yy += ch_h + 10
     parts.append(_group("layer-panels", g))
+
+    # scale bar (microscopy / anatomy panels).  Length and unit are read from the
+    # spec, which must itself carry a source quote: never estimated here.
+    sb = norm.get("scale_bar")
+    if sb and sb.get("length") is not None:
+        if scene.get("mechanism"):
+            sx = scene["mechanism"]["x"] + scene["mechanism"]["w"] - 210
+            sy = scene["mechanism"]["y"] + scene["mechanism"]["h"] - 22
+        else:
+            sx, sy = W - 250, H - 78
+        cap = float(style["caption_size"])
+        try:
+            sb_len = float(sb["length"])
+        except (TypeError, ValueError):
+            sb_len = 0.0
+        bar_w = 96.0
+        label = sb.get("label") or (f"{sb_len:g} {sb.get('unit') or ''}".strip())
+        g = [_line(sx, sy, sx + bar_w, sy, ink, 3.0, ident="scale-bar"),
+             _line(sx, sy - 5, sx, sy + 5, ink, 2.0, ident="scale-bar-tick-l"),
+             _line(sx + bar_w, sy - 5, sx + bar_w, sy + 5, ink, 2.0, ident="scale-bar-tick-r"),
+             _text(sx + bar_w + 8, sy + cap * 0.35, label, cap, ink,
+                   ident="scale-bar-label",
+                   extra=f'data-length="{esc(sb_len)}" data-unit="{esc(sb.get("unit") or "")}"')]
+        parts.append(_group("layer-scale-bar", g))
 
     # footer: legend of relation kinds + scale/size note + number audit
     f = scene["footer"]

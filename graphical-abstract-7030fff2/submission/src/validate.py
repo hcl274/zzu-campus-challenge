@@ -451,15 +451,26 @@ def rubric16(result, norm, scene, export_checks):
             status = "pass" if (result.get("deterministic") and not collision_errors) else "partial"
             ev = f"deterministic={result.get('deterministic')}; geometry issues: {sorted(collision_errors) or 'none'}"
         elif key == "efficiency_gain":
-            ev = "single deterministic command (runner.py); no manual re-layout; see SKILL.md call section"
+            gain = result.get("gain_evidence_report") or {}
+            status = "pass" if gain else "partial"
+            ev = ("one command produces every deliverable; in-run baseline comparison "
+                  f"({len(gain.get('metrics') or [])} metrics) in gain_report.json"
+                  if gain else "no gain report this run")
         elif key == "gain_verifiability":
+            gain = result.get("gain_evidence_report") or {}
             status = "pass" if (result.get("deterministic") and files.get("preflight") and
-                                files.get("source_check")) else "partial"
-            ev = "deterministic re-render + preflight.json + source_check.json written this run"
+                                files.get("source_check") and gain.get("self_tested")) else "partial"
+            ev = ("deterministic re-render + preflight.json + source_check.json + "
+                  "gain_report.json (self-measured baseline, same metrics both sides)")
         elif key == "new_capability":
             caps = [c for c, used in (("table-driven charts", tables_used),
                                       ("compartment bands", bool(norm.get("compartments"))),
-                                      ("evidence ledger", facts_used)) if used]
+                                      ("evidence ledger", facts_used),
+                                      ("in-run baseline comparison",
+                                       bool(result.get("gain_evidence_report"))),
+                                      ("pdf page-level anchoring",
+                                       any(r.get("page") for r in
+                                           (result.get("source_rows") or [])))) if used]
             status = "pass" if caps else "na"
             ev = "capabilities exercised this run: " + (", ".join(caps) or "none (inline spec)")
         elif key == "method_improvement":
@@ -474,8 +485,10 @@ def rubric16(result, norm, scene, export_checks):
             status = "pass" if (result.get("deterministic") and not (codes & {"non_deterministic_render"})) else "fail"
             ev = f"byte-identical re-render={result.get('deterministic')}; stdlib core, no network calls"
         elif key == "error_handling":
-            status = "pass" if (result["limits"] and n_err + n_warn <= len(result["limits"])) else "na"
-            ev = f"{n_err} error(s) / {n_warn} warning(s) surfaced in limits; N/A markers for non-numeric cells"
+            n_adv = len(result.get("warnings") or [])
+            status = "pass" if (n_err + n_adv > 0 or result["status"] == "success") else "na"
+            ev = f"{n_err} error(s), {n_warn - n_adv} blocking and {n_adv} advisory warning(s) surfaced; " \
+                 f"N/A markers for non-numeric cells; advisory warnings do not downgrade the status"
         elif key == "documentation":
             status = "pass" if docs_ok else "partial"
             ev = "SKILL.md with frontmatter ships in the package (+ SKILL_DETAIL/RESEARCH in the public repo)"

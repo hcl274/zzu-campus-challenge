@@ -7,7 +7,7 @@
 
 ## Caption
 
-bar of Conc in ng/mL. Conc (n=3; error bars show SD). Verification: 27 pass, 0 warn, 0 fail.
+bar of Conc in ng/mL. Conc (n=3; error bars show SD). Verification: 28 pass, 0 warn, 0 fail.
 Statistics: source is summary format (mean ± error); significance statements are quoted from the source text, no statistical test is invented from aggregates.
 
 ## Verification summary
@@ -39,6 +39,7 @@ Statistics: source is summary format (mean ± error); significance statements ar
 - [PASS] png_dpi_and_nonblank: PNG dpi=299.9994 (target 300.0), pixel_std=70.87
 - [PASS] glyph_coverage: 0 characters not covered by any family in the font chain
 - [PASS] statistics_reported: summary-only source (mean ± error): statistics not computed from aggregates; significance markers come from source notes verbatim
+- [PASS] bidirectional_mapping_resolvable: 3 plotted marks resolve to 3 source cells; reverse index written to cell_index.json
 
 ## Files
 
@@ -46,5 +47,8 @@ Statistics: source is summary format (mean ± error); significance statements ar
 - figure.png — 300 dpi raster preview
 - figure.pdf — print-ready vector with embedded fonts
 - mapping.csv / mapping.json — element -> source row/column
+- cell_index.json — source cell -> marks (reverse lookup)
+- spec.json / chart_data.csv / run_command.txt — frozen inputs for an exact re-run
 - checks.json — machine-readable audit
 - caption.txt — auto-generated figure caption
+- gain_report.json — same-input comparison against the naive baseline (self-test)

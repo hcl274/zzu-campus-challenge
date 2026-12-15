@@ -1,0 +1,47 @@
+{
+  "schema": "figskill/gain/v1",
+  "self_test": true,
+  "note": "within-run comparison on identical frozen data and the same export formats; measured from the delivered files, not an official benchmark score",
+  "status": "measured",
+  "frozen_data": "chart_data.csv",
+  "baseline_dir": "baseline",
+  "same_input_same_export_set": true,
+  "metrics": {
+    "editable_text_after_one_shot": {
+      "baseline": false,
+      "skill": true
+    },
+    "source_bindings": {
+      "baseline": 0,
+      "skill": 30
+    },
+    "semantic_ids": {
+      "baseline": 0,
+      "skill": 7
+    },
+    "addressable_layers": {
+      "baseline": 0,
+      "skill": 6
+    },
+    "element_to_cell_mapping_rows": {
+      "baseline": 0,
+      "skill": 6
+    },
+    "automated_consistency_checks": {
+      "baseline": 0,
+      "skill": 28
+    },
+    "manual_edits_to_parity": {
+      "baseline_towards_skill": 47,
+      "skill": 1
+    },
+    "runtime_seconds": {
+      "baseline": 0.39,
+      "skill": 3.48
+    }
+  },
+  "baseline_side_by_side": [
+    "baseline/baseline.png",
+    "figure.png"
+  ]
+}

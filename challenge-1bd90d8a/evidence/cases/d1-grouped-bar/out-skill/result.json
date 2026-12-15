@@ -9,6 +9,7 @@
   "export_artifact": "figure.svg",
   "status": "complete",
   "schema": "figskill/result/v1",
+  "status_reason": [],
   "parse": {
     "status": "ok",
     "notes": [
@@ -16,6 +17,49 @@
     ]
   },
   "case_status": "complete",
+  "deliverables": {
+    "checked": 4,
+    "openable": 4,
+    "files": {
+      "svg": {
+        "path": "figure.svg",
+        "exists": true,
+        "bytes": 15777,
+        "openable": true,
+        "detail": "XML parsed, editable <text> present"
+      },
+      "png": {
+        "path": "figure.png",
+        "exists": true,
+        "bytes": 27489,
+        "openable": true,
+        "detail": "raster decoded (1074x834)"
+      },
+      "pdf": {
+        "path": "figure.pdf",
+        "exists": true,
+        "bytes": 11414,
+        "openable": true,
+        "detail": "PDF header and trailer present (11414 bytes)"
+      },
+      "pptx": {
+        "path": "figure.pptx",
+        "exists": true,
+        "bytes": 28107,
+        "openable": true,
+        "detail": "OOXML package valid (11 parts)"
+      }
+    },
+    "problems": []
+  },
+  "bidirectional_mapping": {
+    "file": "cell_index.json",
+    "mark_to_cell": "mapping.csv",
+    "cell_to_marks": "cell_index.json",
+    "cells_indexed": 5,
+    "marks_without_cell": [],
+    "isolated_cells": 0
+  },
   "artifact": {
     "editable_source": "figure.svg",
     "exports": [
@@ -35,8 +79,8 @@
     "chart_type": "bar",
     "series": 1,
     "elements": 12,
-    "checks": 27,
-    "checks_pass": 27,
+    "checks": 28,
+    "checks_pass": 28,
     "checks_fail": 0,
     "checks_warn": 0,
     "checks_unverified": 0,
@@ -75,7 +119,7 @@
       {
         "class": "encoding",
         "label": "数据编码",
-        "pass": 10,
+        "pass": 11,
         "fail": 0,
         "warn": 0,
         "unverified": 0,
@@ -89,7 +133,8 @@
           "axis_baseline_zero",
           "null_and_negative_handled",
           "values_complete",
-          "marks_present"
+          "marks_present",
+          "bidirectional_mapping_resolvable"
         ]
       },
       {
@@ -138,7 +183,7 @@
   },
   "sources": [
     {
-      "path": "evidence/cases/d1-grouped-bar/data.csv",
+      "path": "../evidence/cases/d1-grouped-bar/data.csv",
       "name": "data.csv",
       "format": "csv",
       "sheet": null,
@@ -153,7 +198,7 @@
       ]
     },
     {
-      "path": "evidence/cases/d1-grouped-bar/note.md",
+      "path": "../evidence/cases/d1-grouped-bar/note.md",
       "name": "note.md",
       "sha256": "4ac3fbc50a9183bcbdfb518771eac87bb0617be10d6c9b64a44de492e9032edd",
       "role": "note",
@@ -466,6 +511,18 @@
       "evidence": null,
       "class": "labels",
       "severity": "soft"
+    },
+    {
+      "check": "bidirectional_mapping_resolvable",
+      "result": "pass",
+      "note": "5 plotted marks resolve to 5 source cells; reverse index written to cell_index.json",
+      "evidence": {
+        "plotted_marks": 5,
+        "source_cells": 5,
+        "marks_without_cell": []
+      },
+      "class": "encoding",
+      "severity": "hard"
     }
   ],
   "evidence": [
@@ -680,7 +737,7 @@
   "missing_information": [],
   "uncertainty": [],
   "statistics": null,
-  "caption": "bar of Expression in a.u.. Expression (n=5; error bars show SD). Verification: 27 pass, 0 warn, 0 fail.\nStatistics: source is summary format (mean ± error); significance statements are quoted from the source text, no statistical test is invented from aggregates.",
+  "caption": "bar of Expression in a.u.. Expression (n=5; error bars show SD). Verification: 28 pass, 0 warn, 0 fail.\nStatistics: source is summary format (mean ± error); significance statements are quoted from the source text, no statistical test is invented from aggregates.",
   "axes": {
     "xlim": [
       -0.6048000000000001,
@@ -730,5 +787,58 @@
       "mono": "DejaVu Sans Mono",
       "warnings": []
     }
+  },
+  "reproduce": {
+    "command": "run_command.txt",
+    "spec": "spec.json",
+    "frozen_data": "chart_data.csv",
+    "environment_manifest": "reproduce.json"
+  },
+  "gain_evidence": {
+    "schema": "figskill/gain/v1",
+    "self_test": true,
+    "note": "within-run comparison on identical frozen data and the same export formats; measured from the delivered files, not an official benchmark score",
+    "status": "measured",
+    "frozen_data": "chart_data.csv",
+    "baseline_dir": "baseline",
+    "same_input_same_export_set": true,
+    "metrics": {
+      "editable_text_after_one_shot": {
+        "baseline": false,
+        "skill": true
+      },
+      "source_bindings": {
+        "baseline": 0,
+        "skill": 58
+      },
+      "semantic_ids": {
+        "baseline": 0,
+        "skill": 19
+      },
+      "addressable_layers": {
+        "baseline": 0,
+        "skill": 12
+      },
+      "element_to_cell_mapping_rows": {
+        "baseline": 0,
+        "skill": 12
+      },
+      "automated_consistency_checks": {
+        "baseline": 0,
+        "skill": 28
+      },
+      "manual_edits_to_parity": {
+        "baseline_towards_skill": 71,
+        "skill": 1
+      },
+      "runtime_seconds": {
+        "baseline": 0.41,
+        "skill": 2.09
+      }
+    },
+    "baseline_side_by_side": [
+      "baseline/baseline.png",
+      "figure.png"
+    ]
   }
 }

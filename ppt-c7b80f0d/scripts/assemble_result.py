@@ -24,6 +24,9 @@ import re
 from pathlib import Path
 
 from common import read_json, write_json
+from status_policy import (build_checklist, classify, contract_field_names,
+                           contract_status_enum, map_status)
+
 
 
 def _squash(t):
@@ -55,10 +58,15 @@ def _get_case_id(case):
 
 
 def _not_null(path, kind, detail):
-    """A structured placeholder for a missing artifact — never "" / null."""
-    if path:
+    """A structured placeholder for a missing artifact — never "" / null.
+
+    A path that was *requested* but never produced must not be echoed as if the
+    file existed, so existence is verified here.
+    """
+    if path and Path(str(path)).exists() and Path(str(path)).stat().st_size > 0:
         return path
-    return {"kind": kind, "status": "not_generated", "detail": detail}
+    return {"kind": kind, "status": "not_generated", "detail": detail,
+            "requested_path": str(path) if path else None}
 
 
 def _evidence_state(src, quote_verified):
@@ -202,6 +210,8 @@ def main():
     ap.add_argument("--qa", default="")
     ap.add_argument("--verify", default="")
     ap.add_argument("--build", default="")
+    ap.add_argument("--gain", default="",
+                    help="optional gain_report.json from gain_check.py (in-run baseline A/B)")
     ap.add_argument("--out-dir", required=True)
     args = ap.parse_args()
 
@@ -222,8 +232,8 @@ def main():
     write_json(spec, out_dir / "deck_spec.json")
 
     qa = read_json(args.qa) if args.qa and Path(args.qa).exists() else {}
-    status = _status(spec, qa)
     pdf = qa.get("pdf") or (str(Path(args.pptx).with_suffix(".pdf")) if args.pptx else None)
+    narrative = (verify or {}).get("narrative_coverage")
 
     render_log = {
         "rendered": bool(qa.get("rendered")),
@@ -233,6 +243,8 @@ def main():
         "contact_sheet": qa.get("contact_sheet"),
         "issues": qa.get("issues", []),
         "issue_count": qa.get("issue_count", 0),
+        "fail_count": qa.get("fail_count", 0),
+        "review_count": qa.get("review_count", 0),
         "versions": qa.get("versions", {}),
         "template": spec.get("meta", {}).get("template"),
         "change_log": spec.get("meta", {}).get("change_log", []),
@@ -248,6 +260,29 @@ def main():
         "verify_report": _sha256(args.verify) if args.verify and Path(args.verify).exists() else None,
     }
 
+    checklist = build_checklist(paper=paper, qa=qa, verify=verify, pptx=args.pptx,
+                                pdf=pdf, narrative=narrative)
+    gain = read_json(args.gain) if args.gain and Path(args.gain).exists() else None
+    # probe the contract first: an unmapped field must be able to block "complete"
+    _, unmapped = _fill_contract(case, case_id, "partial", artifacts_probe(
+        spec, paper, args.pptx, pdf, qa, verify, evidence_map, content_map, build))
+    decision = classify(case=case, spec=spec, paper=paper, qa=qa, verify=verify,
+                        build=build, pptx=args.pptx, pdf=pdf, checklist=checklist,
+                        contract_unmapped=unmapped)
+    status, mapping = map_status(decision["internal"], contract_status_enum(case))
+    warnings, uncertainty = _split_findings(spec, paper, qa, verify, build)
+
+    pacing = _pacing_table(spec)
+    qa_pack = {
+        "qa_report": args.qa or None,
+        "rendered": bool(qa.get("rendered")),
+        "issue_count": qa.get("issue_count", 0),
+        "fail_count": qa.get("fail_count", 0),
+        "checklist": checklist,
+        "previews": qa.get("previews", []),
+        "contact_sheet": qa.get("contact_sheet"),
+        "versions": qa.get("versions", {}),
+    }
     artifacts = {
         "editable_source": _not_null(args.pptx, "pptx",
                                      "deck.pptx not generated (no --pptx / build failed)"),
@@ -258,6 +293,13 @@ def main():
         "content_map": content_map,
         "render_and_version_log": render_log,
         "compliance_checks": {
+            "checklist": checklist,
+            "checks_passed": sum(1 for c in checklist if c["status"] == "pass"),
+            "checks_failed": sum(1 for c in checklist if c["status"] == "fail"),
+            "checks_unverified": sum(1 for c in checklist if c["status"] == "unverified"),
+            "verify_gates": (verify or {}).get("gates", []),
+            "narrative_coverage": narrative,
+            "gain_evidence": gain,
             "rendered": bool(qa.get("rendered")),
             "issue_count": qa.get("issue_count", 0),
             "issue_types": qa.get("issue_types", sorted({i.get("type") for i in qa.get("issues", [])})),
@@ -268,14 +310,31 @@ def main():
             "hashes": hashes,
         },
         "exceptions": _collect_uncertainty(spec, paper, qa, verify, build),
+        "warnings": warnings,
+        "uncertainty": uncertainty,
+        "pacing_table": pacing,
+        "qa_pack": qa_pack,
+        "sources": {"paper": paper.get("source", {}),
+                    "paper_sha256": _sha256((paper.get("source") or {}).get("path")),
+                    "template": spec.get("meta", {}).get("template")},
     }
 
     result, unmapped = _fill_contract(case, case_id, status, artifacts)
     result.update({
         "status": status,
+        "status_detail": {
+            "internal": decision["internal"],
+            "contract_enum": mapping.get("enum"),
+            "mapping_method": mapping.get("method"),
+            "mapping_note": mapping.get("note"),
+            "reasons": decision["reasons"],
+        },
+        "pacing_table": pacing,
+        "qa_pack": qa_pack,
         "sources": {"paper": paper.get("source", {}),
                     "template": spec.get("meta", {}).get("template")},
-        "uncertainty": artifacts["exceptions"],
+        "uncertainty": uncertainty,
+        "warnings": warnings,
         "change_log": spec.get("meta", {}).get("change_log", []),
         "output_contract_unmapped": unmapped,
         "artifacts": {
@@ -292,16 +351,59 @@ def main():
 
     write_json(result, out_dir / "result.json")
     print(f"case_id={case_id} slides={len(spec.get('slides', []))} status={status} "
+          f"(internal={decision['internal']}, {mapping.get('method')}) "
           f"rendered={bool(qa.get('rendered'))} unmapped={len(unmapped)} "
-          f"locator_rate={evidence_map['summary']['locator_rate']}")
+          f"locator_rate={evidence_map['summary']['locator_rate']} "
+          f"checks={sum(1 for c in checklist if c['status'] == 'pass')}/"
+          f"{len(checklist)} pass")
     print(f"wrote result.json / evidence_map.json / content_map.json / render_and_version_log.json")
 
 
+def _pacing_table(spec):
+    """Per-slide speaking plan: page, role, claim, seconds, cumulative time."""
+    rows, t = [], 0
+    for s in spec.get("slides", []):
+        sec = int(s.get("duration_sec") or 0)
+        t += sec
+        rows.append({"slide": s.get("n"), "role": s.get("role"),
+                     "narrative_role": s.get("narrative_role"),
+                     "title": (s.get("title") or "")[:90],
+                     "claim": (s.get("claim") or "")[:90],
+                     "duration_sec": sec, "cumulative_sec": t})
+    return {"total_sec": t, "total_min": round(t / 60, 2), "rows": rows}
+
+
+def artifacts_probe(spec, paper, pptx, pdf, qa, verify, evidence_map, content_map, build):
+    """Minimal artifact map used only to probe which contract fields map."""
+    return {
+        "editable_source": _not_null(pptx, "pptx", "not generated"),
+        "export_artifact": _not_null(pdf, "pdf", "not generated"),
+        "slide_outline": spec,
+        "page_evidence_map": evidence_map,
+        "content_map": content_map,
+        "render_and_version_log": {},
+        "compliance_checks": {},
+        "pacing_table": _pacing_table(spec),
+        "qa_pack": {},
+        "sources": {"paper": paper.get("source", {})},
+        "warnings": [],
+        "uncertainty": [],
+        "exceptions": [],
+    }
+
+
 def _contract_names(case):
+    """Contract field names, resolved for plain maps, JSON-Schema objects and
+    field lists (delegated to status_policy so both agree)."""
+    names = contract_field_names(case)
+    return names or _legacy_contract_names(case)
+
+
+def _legacy_contract_names(case):
     contract = case.get("output_contract") or case.get("outputContract") or {}
     names = []
     if isinstance(contract, dict):
-        names = list(contract.keys())
+        names = [k for k in contract if not str(k).startswith("$")]
     elif isinstance(contract, list):
         for k in contract:
             if isinstance(k, str):
@@ -311,6 +413,7 @@ def _contract_names(case):
                 if name:
                     names.append(name)
     return names
+
 
 
 def _fill_contract(case, case_id, status, artifacts):
@@ -342,9 +445,19 @@ def _contract_value(name, artifacts, case_id, status):
         return artifacts["page_evidence_map"], True
     if "content_map" in n or "content_mapping" in n:
         return artifacts["content_map"], True
+    if "pacing" in n or "timing" in n or "duration" in n or "time_budget" in n:
+        return artifacts["pacing_table"], True
+    if "qa_pack" in n or "qapack" in n or "quality_pack" in n or n == "quality_report":
+        return artifacts["qa_pack"], True
     if "compliance" in n or "check" in n or n == "qa" or "qa_report" in n:
         return artifacts["compliance_checks"], True
-    if "exception" in n or "error" in n or "issue" in n or "uncertain" in n or "warning" in n:
+    if n in ("sources", "source_files", "source_refs", "references"):
+        return artifacts["sources"], True
+    if "warning" in n:
+        return artifacts["warnings"], True
+    if "uncertain" in n or n in ("limitations", "limits", "known_limits"):
+        return artifacts["uncertainty"], True
+    if "exception" in n or "error" in n or "issue" in n:
         return artifacts["exceptions"], True
     if "editable" in n or "source" in n or "pptx" in n or "deck" in n or "presentation" in n or "slides" in n:
         return artifacts["editable_source"], True
@@ -360,13 +473,40 @@ def _contract_value(name, artifacts, case_id, status):
 
 
 def _status(spec, qa):
-    # "complete" only when it rendered and passed QA; a missing/empty qa is
-    # "partial" (never a false "complete").
-    if qa.get("rendered") is not True:
-        return "partial"
-    if qa.get("issue_count", 0):
-        return "partial"
-    return "complete"
+    """Backwards-compatible shim: the real decision lives in status_policy."""
+    decision = classify(spec=spec, qa=qa)
+    return decision["internal"]
+
+
+_ADVISORY_QA = {"font_substitutions", "unchecked", "text_to_review", "no_body_layout",
+                "layout_fraction_low", "theme_font_mismatch"}
+
+
+def _split_findings(spec, paper, qa, verify, build):
+    """Advisory findings -> warnings; real limits and unverifiable items -> uncertainty.
+
+    The split matters for the status: a warning is something a reviewer may want
+    to know but must never turn a finished run into a partial one.
+    """
+    warnings, uncertainty = [], []
+    for s in spec.get("slides", []):
+        if s.get("uncertainty"):
+            uncertainty.append({"slide": s.get("n") or None, "title": s.get("title", ""),
+                                "detail": s["uncertainty"]})
+    for w in paper.get("warnings", []):
+        uncertainty.append({"detail": f"paper: {w}"})
+    for it in qa.get("issues", []):
+        row = {"detail": f"qa: [{it.get('type')}] {it.get('detail', '')}",
+               "severity": it.get("severity")}
+        (warnings if it.get("type") in _ADVISORY_QA else uncertainty).append(row)
+    for it in (verify or {}).get("issues", []):
+        row = {"slide": it.get("slide"), "type": it.get("type"),
+               "detail": f"verify: [{it.get('type')}] {it.get('detail', '')}",
+               "severity": it.get("severity")}
+        (warnings if it.get("severity") == "review" else uncertainty).append(row)
+    for w in build.get("warnings", []):
+        warnings.append({"detail": f"build: {w}"})
+    return warnings, uncertainty
 
 
 def _collect_uncertainty(spec, paper, qa, verify, build):

@@ -158,11 +158,44 @@ def read_case(case_path):
     return out
 
 
+def _guess_artifact(key: str):
+    """Substring heuristic for contract keys the exact table does not know."""
+    k = str(key).lower()
+    rules = [
+        (("gain", "baseline"), "gain_report"),
+        (("note", "script", "speaker", "narration"), "notes"),
+        (("qa", "question", "answer"), "qa"),
+        (("evidence", "source", "citation", "locator"), "evidence"),
+        (("time", "pace", "budget", "timing"), "timing_json"),
+        (("tradeoff", "selection", "omission"), "tradeoffs"),
+        (("plan", "outline"), "plan"),
+        (("deliverable", "report"), "deliverable"),
+        (("pdf", "preview", "render", "png", "image"), "pdf"),
+        (("deck", "pptx", "slide", "presentation", "editable"), "pptx"),
+    ]
+    for words, artifact in rules:
+        if any(w in k for w in words):
+            return artifact
+    return None
+
+
+# Contract keys that are result fields rather than files; they are filled
+# from the result itself after the status is known.
+SPECIAL_RESULT_KEYS = {
+    "case_id", "status", "sources", "uncertainty", "changelog", "change_log",
+    "changes", "modification_record", "edit_history",
+}
+
+
 def mirror_contract(result: dict, contract: dict, files: dict) -> dict:
     """Copy every original output_contract key onto result.json, mapping known
     artifact keys to the produced file and leaving unknown keys as None."""
     mirror = {}
     for k, v in (contract or {}).items():
-        artifact_key = CONTRACT_FILE_HINTS.get(str(k).lower())
-        mirror[k] = files.get(artifact_key) if artifact_key else None
+        key = str(k)
+        if key.lower() in SPECIAL_RESULT_KEYS:
+            mirror[key] = None  # filled from the result below
+            continue
+        artifact_key = CONTRACT_FILE_HINTS.get(key.lower()) or _guess_artifact(key)
+        mirror[key] = files.get(artifact_key) if artifact_key else None
     return mirror

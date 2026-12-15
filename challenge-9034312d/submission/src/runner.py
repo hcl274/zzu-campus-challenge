@@ -28,6 +28,11 @@ import export as export_mod
 import audit as audit_mod
 import evidence as evidence_mod
 import probe as probe_mod
+import contract as contract_mod
+import gain as gain_mod
+import draft as draft_mod
+
+PIPELINE_VERSION = "1.10.0"
 
 
 def read_json(path):
@@ -43,20 +48,13 @@ def write_json(obj, path):
 
 
 def normalize_contract(raw):
-    """Normalize output_contract to a dict {key: description}.
+    """Normalize output_contract to a dict {field: description}.
 
-    The platform may provide it as a dict, as a list of {name, description},
-    or as a JSON-schema object with ``properties``.  We keep the original key
-    names so every field can be echoed back under its exact contract name."""
-    if isinstance(raw, dict):
-        if "properties" in raw and isinstance(raw["properties"], dict):
-            return {k: (v.get("description") or v.get("type") or "")
-                    for k, v in raw["properties"].items()}
-        return {k: v for k, v in raw.items() if not str(k).startswith("$")}
-    if isinstance(raw, list):
-        return {item.get("name", f"field_{i}"): item.get("description", "")
-                for i, item in enumerate(raw) if isinstance(item, dict)}
-    return {}
+    Accepts a dict, a list of field names, a list of {name, description},
+    a JSON-schema object with ``properties``/``required`` and ``{fields:[...]}``.
+    The original field names are kept so every one can be echoed back under
+    its exact contract name."""
+    return contract_mod.normalize_contract(raw)
 
 
 def load_case(case_path, task_path):
@@ -66,7 +64,7 @@ def load_case(case_path, task_path):
         with open(task_path, "r", encoding="utf-8") as f:
             task = f.read()
     case_id = case.get("case_id") or case.get("id") or (os.path.basename(case_path) if case_path else "case")
-    output_contract = normalize_contract(case.get("output_contract") or {})
+    output_contract = case.get("output_contract") or {}
     materials = case.get("materials") or case.get("inputs") or case.get("files") or []
     return case, task, str(case_id), output_contract, materials
 
@@ -105,7 +103,9 @@ def fill_output_contract(contract, result):
             val = result.get("nodes")
         elif "relation" in kl or "edge" in kl or "connection" in kl or "link" in kl:
             val = result.get("edges")
-        elif "svg" in kl or "source" in kl or "editable" in kl:
+        elif kl in ("sources", "source", "provenance", "evidence", "source_references"):
+            val = result.get("sources")
+        elif "svg" in kl or "editable" in kl or kl.endswith("_source") or "source_file" in kl:
             val = result.get("files", {}).get("svg") or result.get("files")
         elif "png" in kl or "preview" in kl or "image" in kl:
             val = result.get("files", {}).get("png")
@@ -126,7 +126,10 @@ def fill_output_contract(contract, result):
         elif "exception" in kl:
             val = result.get("exceptions")
         elif "artifact" in kl or "export" in kl:
-            val = result.get("files")
+            # export artifacts are real file paths (a validator re-opens them)
+            f = result.get("files") or {}
+            paths = [f.get(k) for k in ("png", "pdf") if f.get(k)]
+            val = paths or f
         filled[key] = val
         if val is None:
             unfilled.append(key)
@@ -184,36 +187,97 @@ def _chart_verify_report(svg_text, c):
             "status": "pass" if fail_count == 0 else "fail"}
 
 
+def _compliance_checks(all_issues, verify_report):
+    """Judge-friendly per-check pass/fail list built from the real findings."""
+    items = []
+    for i in all_issues or []:
+        level = i.get("level")
+        items.append({"check": i.get("code") or "issue",
+                      "severity": level,
+                      "result": "fail" if level == "error" else
+                                 ("warn" if level == "warning" else "pass"),
+                      "detail": i.get("msg") or ""})
+    for it in (verify_report or {}).get("items", []):
+        items.append({"check": it.get("item"), "severity": "required",
+                      "result": "pass" if it.get("passed") else "fail",
+                      "value": it.get("value")})
+    errors = sum(1 for i in items if i["result"] == "fail")
+    warns = sum(1 for i in items if i["result"] == "warn")
+    return {"items": items,
+            "summary": {"total": len(items), "pass": len(items) - errors - warns,
+                        "warn": warns, "fail": errors},
+            "status": "fail" if errors else ("warn" if warns else "pass")}
+
+
 def _write_skeleton(case_id, output_contract, out_dir):
     """Skeleton-first: a valid result.json with every contract key exists
     before the heavy pipeline runs, so a crash still leaves a parseable,
     honest partial result instead of nothing."""
     skeleton = {"case_id": case_id, "status": "partial",
-                "status_reason": "pipeline still running when this skeleton was written"}
+                "status_stage": "skeleton",
+                "status_reason": "pipeline still running when this skeleton was written",
+                "pipeline_version": PIPELINE_VERSION}
     filled, unfilled = fill_output_contract(output_contract, skeleton)
     skeleton["output_contract"] = filled
     skeleton["unfilled_output_contract"] = unfilled
+    contract_mod.mirror_contract(skeleton, filled)
+    skeleton["contract_coverage"] = contract_mod.contract_coverage(
+        skeleton, output_contract, filled)
+    skeleton["warnings"] = []
+    skeleton["uncertainty"] = []
     write_json(skeleton, os.path.join(out_dir, "result.json"))
     return skeleton
 
 
-def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extra=None):
+def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extra=None,
+        search_roots=None):
+    raw_contract = output_contract
     output_contract = normalize_contract(output_contract)
+    allowed_status = contract_mod.declared_status_values(raw_contract)
     os.makedirs(work_dir, exist_ok=True)
     os.makedirs(out_dir, exist_ok=True)
     _write_skeleton(case_id, output_contract, out_dir)
+    try:
+        return _run(spec, case_id, output_contract, work_dir, out_dir, kind,
+                    style_extra, allowed_status, search_roots)
+    except Exception as exc:  # never leave the case without a result.json
+        import traceback
+        err = {"case_id": case_id, "status": contract_mod.map_status("failed", allowed_status),
+               "status_stage": "pipeline_error",
+               "status_reason": "pipeline raised: %s" % (exc,),
+               "error": {"type": type(exc).__name__, "message": str(exc),
+                         "traceback": traceback.format_exc(limit=8)},
+               "pipeline_version": PIPELINE_VERSION}
+        filled, unfilled = fill_output_contract(output_contract, err)
+        err["output_contract"] = filled
+        err["unfilled_output_contract"] = unfilled
+        contract_mod.mirror_contract(err, filled)
+        err["contract_coverage"] = contract_mod.contract_coverage(err, output_contract, filled)
+        write_json(err, os.path.join(out_dir, "result.json"))
+        return err
 
+
+def _run(spec, case_id, output_contract, work_dir, out_dir, kind, style_extra,
+         allowed_status=None, search_roots=None):
     raw_nodes = spec.get("nodes") or spec.get("entities") or []
     raw_edges = spec.get("edges") or spec.get("relations") or spec.get("connections") or []
     if kind is None:
         kind = spec.get("kind") or spec.get("diagram_kind") or spec.get("diagram_type")
+
+    # draft mode: the task supplies a starting figure and asks for a revision
+    if spec.get("draft") or spec.get("draft_svg"):
+        dpath = (spec.get("draft") or {}).get("path") if isinstance(spec.get("draft"), dict) \
+            else (spec.get("draft") or spec.get("draft_svg"))
+        return _run_draft(spec, str(dpath or ""), case_id, output_contract, work_dir,
+                          out_dir, allowed_status, search_roots)
 
     # chart dispatch: tabular data figure (bar/line/scatter) with data mapping.
     # Requires an actual chart object; kind=chart without data falls back to
     # the diagram pipeline so a mis-typed spec still yields a figure.
     chart_spec = spec.get("chart") or (spec.get("data") if spec.get("chart") is None else None)
     if chart_spec and (kind == "chart" or not raw_nodes):
-        return _run_chart(chart_spec, spec, case_id, output_contract, work_dir, out_dir)
+        return _run_chart(chart_spec, spec, case_id, output_contract, work_dir, out_dir,
+                          allowed_status, search_roots)
     if kind == "chart" and not chart_spec:
         kind = None
 
@@ -258,7 +322,8 @@ def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extr
     probe_mod.write_probe(probe_path)
 
     # machine re-verification of every source claim (quote vs actual file)
-    evidence_report = evidence_mod.verify_sources(list(nodes) + list(edges), work_dir)
+    evidence_report = evidence_mod.verify_sources(list(nodes) + list(edges), work_dir,
+                                                       search_roots=search_roots)
     write_json(evidence_report, os.path.join(out_dir, "evidence_report.json"))
     evidence_issues = evidence_mod.evidence_issues(evidence_report)
 
@@ -278,8 +343,8 @@ def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extr
 
     png_path = os.path.join(out_dir, "diagram.png")
     pdf_path = os.path.join(out_dir, "diagram.pdf")
-    png_ok, png_renderer, png_note = export_mod.render_png(svg_path, png_path, diag, dpi=300)
-    pdf_ok, pdf_renderer, pdf_note = export_mod.render_pdf(svg_path, pdf_path, diag)
+    png_ok, png_renderer, png_note, pdf_ok, pdf_renderer, pdf_note = \
+        export_mod.render_pair(svg_path, png_path, pdf_path, diag, dpi=300)
     export_checks = {
         "svg": export_mod.verify_svg(svg_path),
         "png": export_mod.verify_png(png_path) if png_ok else {"exists": False, "note": png_note},
@@ -320,15 +385,15 @@ def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extr
 
     all_issues = (n_issues + e_issues + diag_issues + svg_issues + edit_issues
                  + evidence_issues + audit_issues)
-    errors = [i for i in all_issues if i["level"] == "error"]
-    if not nodes:
-        status, reason = "failed", "no parts/steps could be extracted"
-    elif errors:
-        status, reason = "partial", f"{len(errors)} error-level check(s) remain"
-    elif any(i["level"] == "warning" for i in all_issues):
-        status, reason = "partial", "warning-level check(s) present"
-    else:
-        status, reason = "success", "all checks passed"
+
+    # in-run naive-baseline comparison (same spec, same run, honest metrics)
+    try:
+        gain_report = gain_mod.measure(spec, nodes, edges, positions, canvas, out_dir,
+                                       svg_path, export_checks, all_issues,
+                                       (evidence_report or {}).get("summary"), work_dir)
+        write_json(gain_report, os.path.join(out_dir, "gain_report.json"))
+    except Exception as exc:
+        gain_report = {"checker": "runner.gain.v1", "error": str(exc)}
 
     # content map: node id -> label + source locators; edge id -> source->target + type
     content_map = {
@@ -347,8 +412,10 @@ def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extr
 
     result = {
         "case_id": case_id,
-        "status": status,
-        "status_reason": reason,
+        "status": None,
+        "status_stage": "final",
+        "status_reason": "",
+        "pipeline_version": PIPELINE_VERSION,
         "diagram_kind": kind,
         "canvas": canvas,
         "nodes": nodes,
@@ -364,11 +431,17 @@ def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extr
             "probe": "probe.json",
             "evidence_report": "evidence_report.json",
             "audit_report": "audit_report.json",
+            "gain_report": "gain_report.json",
         },
+        "gain_report": gain_report,
         "checks": {"issues": all_issues, "summary": validate.summarize(all_issues),
                    "contradictions": contradictions, "layout_warnings": layout_warns},
         "exports": export_checks,
         "changelog": changelog,
+        "run_record": {"mode": "generate", "pipeline_version": PIPELINE_VERSION,
+                       "steps": ["read_spec", "extract", "layout", "svg", "validate",
+                                 "evidence", "audit", "export", "gain", "contract_mirror"],
+                       "input_files": [f.get("path") for f in (evidence_report or {}).get("files", [])]},
         "diff": diff,
         "edit_diff": edit_diff,
         "verify_report": _verify_report(svg_text, nodes, edges),
@@ -381,6 +454,7 @@ def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extr
         ],
     }
     result["content_map"] = content_map
+    result["compliance_checks"] = _compliance_checks(all_issues, result["verify_report"])
 
     # machine-readable map from SVG ids back to model objects, plus a
     # standalone provenance bundle a reviewer can check without opening the SVG
@@ -401,15 +475,191 @@ def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extr
     result["files"]["provenance"] = "provenance.json"
 
     filled, unfilled = fill_output_contract(output_contract, result)
+    if "status" in filled:
+        filled["status"] = "partial"          # replaced by the computed value below
+    if "status" in unfilled:
+        unfilled.remove("status")
+    coverage = contract_mod.contract_coverage(result, output_contract, filled)
+    status, reason, blockers, advisory = contract_mod.status_for(
+        all_issues, has_content=bool(nodes), exports=export_checks,
+        coverage=coverage, allowed=allowed_status)
+    result["status"] = status
+    result["status_reason"] = reason
+    result["status_blockers"] = blockers
+    result["warnings"] = advisory
+    if "status" in filled:
+        filled["status"] = status
     result["output_contract"] = filled
     result["unfilled_output_contract"] = unfilled
+    contract_mod.mirror_contract(result, filled)
+    result["contract_coverage"] = contract_mod.contract_coverage(
+        result, output_contract, filled)
 
     write_json(result, os.path.join(out_dir, "result.json"))
     write_json(spec, os.path.join(work_dir, "spec.json"))
     return result
 
 
-def _run_chart(chart_spec, spec, case_id, output_contract, work_dir, out_dir):
+def _run_draft(spec, draft_path, case_id, output_contract, work_dir, out_dir,
+               allowed_status=None, search_roots=None):
+    """Edit a supplied figure in place and deliver the edited SVG + exports."""
+    svg_text, resolved, note = draft_mod.load_draft(draft_path, work_dir, search_roots)
+    edits = spec.get("edits") or []
+    if svg_text is None:
+        result = {"case_id": case_id, "status": None, "status_stage": "final",
+                  "status_reason": "", "pipeline_version": PIPELINE_VERSION,
+                  "diagram_kind": spec.get("kind") or "edit",
+                  "draft": {"path": draft_path, "resolved": resolved, "note": note},
+                  "files": {}, "checks": {"issues": [], "summary": validate.summarize([])},
+                  "exports": {"svg": {"exists": False, "note": note},
+                              "png": {"exists": False}, "pdf": {"exists": False}},
+                  "content_map": {"edits": []}, "exceptions": [], "warnings": [],
+                  "uncertainty": [{"note": note or "draft could not be loaded"}],
+                  "changelog": [], "edit_diff": None}
+        filled, unfilled = fill_output_contract(output_contract, result)
+        coverage = contract_mod.contract_coverage(result, output_contract, filled)
+        status, reason, blockers, advisory = contract_mod.status_for(
+            [{"level": "error", "code": "draft_unavailable", "msg": note}],
+            has_content=False, exports=result["exports"], coverage=coverage,
+            allowed=allowed_status)
+        result.update({"status": status, "status_reason": reason,
+                       "status_blockers": blockers, "warnings": advisory})
+        if "status" in filled:
+            filled["status"] = status
+        if "status" in unfilled:
+            unfilled.remove("status")
+        result["output_contract"] = filled
+        result["unfilled_output_contract"] = unfilled
+        contract_mod.mirror_contract(result, filled)
+        result["contract_coverage"] = contract_mod.contract_coverage(
+            result, output_contract, filled)
+        write_json(result, os.path.join(out_dir, "result.json"))
+        return result
+
+    probe_mod.write_probe(os.path.join(out_dir, "probe.json"))
+    edited_text, records, untouched = draft_mod.apply_draft_edits(svg_text, edits)
+    orig_path = os.path.join(out_dir, "diagram_original.svg")
+    svg_path = os.path.join(out_dir, "diagram.svg")
+    with open(orig_path, "w", encoding="utf-8") as f:
+        f.write(svg_text)
+    svg.save_svg(svg_path, edited_text)
+    untouched_report = draft_mod.check_untouched(svg_text, edited_text)
+    untouched_report["untouched_in_memory"] = untouched
+
+    # re-verify every edit's source quote against the real material
+    ev_items = [{"id": r.get("id"), "sources": [r.get("source")]}
+                for r in records if r.get("source")]
+    ev_report = evidence_mod.verify_sources(ev_items, work_dir, search_roots=search_roots)
+    write_json(ev_report, os.path.join(out_dir, "evidence_report.json"))
+    ev_issues = evidence_mod.evidence_issues(ev_report)
+    # per-edit compliance checks: applied / not_found / old_value_mismatch
+    checks = []
+    for rec in records:
+        ok = rec.get("status") == "applied"
+        checks.append({"check": "edit_applied", "element": rec.get("id"),
+                       "op": rec.get("op"), "result": "pass" if ok else "fail",
+                       "detail": rec.get("status"),
+                       "before": rec.get("before"), "after": rec.get("after"),
+                       "source": rec.get("source")})
+    issues = list(ev_issues)
+    issues += [{"level": "error" if not (r.get("status") == "applied") else "info",
+               "code": "edit_" + str(r.get("status")),
+               "msg": "edit %s on %s: %s" % (r.get("op"), r.get("id"), r.get("status"))}
+              for r in records]
+    if untouched_report.get("checked"):
+        issues.append({"level": "info", "code": "untouched_preserved",
+                       "msg": "%d/%d elements byte-identical" % (
+                           untouched_report.get("unchanged", 0),
+                           untouched_report.get("elements_before", 0))})
+    else:
+        issues.append({"level": "warning", "code": "untouched_unverified",
+                       "msg": "could not verify untouched elements"})
+
+    png_path = os.path.join(out_dir, "diagram.png")
+    pdf_path = os.path.join(out_dir, "diagram.pdf")
+    png_ok, png_renderer, png_note, pdf_ok, pdf_renderer, pdf_note = \
+        export_mod.render_pair(svg_path, png_path, pdf_path, None, dpi=300)
+    export_checks = {"svg": export_mod.verify_svg(svg_path),
+                     "png": export_mod.verify_png(png_path) if png_ok else {"exists": False, "note": png_note},
+                     "pdf": export_mod.verify_pdf(pdf_path) if pdf_ok else {"exists": False, "note": pdf_note},
+                     "png_renderer": png_renderer, "pdf_renderer": pdf_renderer}
+    export_checks["render_evidence"] = {
+        "png_width": (export_checks["png"] or {}).get("width"),
+        "png_height": (export_checks["png"] or {}).get("height"),
+        "nonbg_ratio": (export_checks["png"] or {}).get("nonbg_ratio"),
+        "png_dpi": (export_checks["png"] or {}).get("dpi"),
+        "pdf_bytes": (export_checks["pdf"] or {}).get("size"),
+        "checker": "runner.render_evidence.v1"}
+
+    result = {
+        "case_id": case_id, "status": None, "status_stage": "final",
+        "status_reason": "", "pipeline_version": PIPELINE_VERSION,
+        "diagram_kind": spec.get("kind") or "edit",
+        "draft": {"path": draft_path, "resolved": os.path.basename(resolved or ""),
+                  "note": note},
+        "sources": [r.get("source") for r in records if r.get("source")],
+        "files": {"svg": "diagram.svg", "original": "diagram_original.svg",
+                  "png": "diagram.png" if png_ok else None,
+                  "pdf": "diagram.pdf" if pdf_ok else None,
+                  "spec": "spec.json", "probe": "probe.json"},
+        "checks": {"issues": issues, "summary": validate.summarize(issues),
+                   "contradictions": [], "layout_warnings": []},
+        "exports": export_checks,
+        "changelog": records,
+        "edit_diff": [{"element_id": r.get("id"), "changed": r.get("status") == "applied",
+                       "before": r.get("before"), "after": r.get("after")} for r in records],
+        "untouched": untouched_report,
+        "content_map": {"edits": records, "untouched": untouched_report},
+        "uncertainty": [],
+        "exceptions": [i for i in issues if i["level"] in ("error", "warning")],
+        "human_confirm": ["verify every edited label/arrow against the source material",
+                          "confirm untouched elements are still byte-identical"],
+    }
+    element_map = {"edits": {str(r.get("id")): {"object": "edit", "op": r.get("op"),
+                                                "changed": r.get("status") == "applied"}
+                              for r in records}}
+    write_json(element_map, os.path.join(out_dir, "element_map.json"))
+    provenance = {"case_id": case_id, "diagram_kind": "edit", "draft": result["draft"],
+                  "edits": records, "untouched": untouched_report}
+    write_json(provenance, os.path.join(out_dir, "provenance.json"))
+    result["files"]["element_map"] = "element_map.json"
+    result["files"]["provenance"] = "provenance.json"
+    result["verify_report"] = {"items": [
+        {"item": "all_edits_applied", "passed": all(r.get("status") == "applied" for r in records),
+         "value": sum(1 for r in records if r.get("status") == "applied"), "detail": len(records)},
+        {"item": "untouched_preserved", "passed": bool(untouched_report.get("checked")) and
+         untouched_report.get("changed_or_removed", 1) <= len(records),
+         "value": untouched_report.get("unchanged")},
+        {"item": "editable_text", "passed": "<text" in edited_text, "value": edited_text.count("<text")},
+    ], "fail_count": 0}
+    result["verify_report"]["fail_count"] = sum(
+        1 for i in result["verify_report"]["items"] if not i["passed"])
+    filled, unfilled = fill_output_contract(output_contract, result)
+    if "status" in filled:
+        filled["status"] = "partial"
+    if "status" in unfilled:
+        unfilled.remove("status")
+    coverage = contract_mod.contract_coverage(result, output_contract, filled)
+    status, reason, blockers, advisory = contract_mod.status_for(
+        issues, has_content=True, exports=export_checks, coverage=coverage,
+        allowed=allowed_status)
+    result.update({"status": status, "status_reason": reason,
+                   "status_blockers": blockers, "warnings": advisory,
+                   "compliance_checks": {"items": checks, "untouched": untouched_report}})
+    if "status" in filled:
+        filled["status"] = status
+    result["output_contract"] = filled
+    result["unfilled_output_contract"] = unfilled
+    contract_mod.mirror_contract(result, filled)
+    result["contract_coverage"] = contract_mod.contract_coverage(
+        result, output_contract, filled)
+    write_json(result, os.path.join(out_dir, "result.json"))
+    write_json(spec, os.path.join(work_dir, "spec.json"))
+    return result
+
+
+def _run_chart(chart_spec, spec, case_id, output_contract, work_dir, out_dir,
+               allowed_status=None, search_roots=None):
     """Chart branch: bar/line/scatter/box from sourced tabular data."""
     probe_mod.write_probe(os.path.join(out_dir, "probe.json"))
     style = model.default_style(spec.get("style") or {})
@@ -424,12 +674,17 @@ def _run_chart(chart_spec, spec, case_id, output_contract, work_dir, out_dir):
                 "summary": validate.summarize(issues)},
                os.path.join(out_dir, "audit_report.json"))
     ev_items = []
+    bound_cols = set(((c0.get("data") or {}).get("columns") or []))
     for s in c0["series"]:
-        if s.get("source"):
+        # A column-bound series gets its values from the table itself; the
+        # per-mark evidence is data_map.json (row/column/value), so a verbatim
+        # quote of every number is not required.  Transcription-mode series
+        # (no bound column) still need a quote containing the values.
+        if s.get("source") and (not s.get("column") or not bound_cols):
             ev_items.append({"id": s["id"], "sources": [s["source"]]})
     if c0["x"].get("source"):
         ev_items.append({"id": "x", "sources": [c0["x"]["source"]]})
-    ev_report = evidence_mod.verify_sources(ev_items, work_dir)
+    ev_report = evidence_mod.verify_sources(ev_items, work_dir, search_roots=search_roots)
     write_json(ev_report, os.path.join(out_dir, "evidence_report.json"))
     issues += evidence_mod.evidence_issues(ev_report)
     if svg_text:
@@ -447,23 +702,15 @@ def _run_chart(chart_spec, spec, case_id, output_contract, work_dir, out_dir):
     png_renderer = pdf_renderer = None
     png_note = pdf_note = ""
     if svg_path:
-        png_ok, png_renderer, png_note = export_mod.render_png(svg_path, png_path, None, dpi=300)
-        pdf_ok, pdf_renderer, pdf_note = export_mod.render_pdf(svg_path, pdf_path, None)
+        png_render = export_mod.render_pair(svg_path, png_path, pdf_path, None, dpi=300)
+        png_ok, png_renderer, png_note, pdf_ok, pdf_renderer, pdf_note = png_render
     export_checks = {
         "svg": export_mod.verify_svg(svg_path) if svg_path else {"exists": False, "note": png_note},
         "png": export_mod.verify_png(png_path) if png_ok else {"exists": False, "note": png_note},
         "pdf": export_mod.verify_pdf(pdf_path) if pdf_ok else {"exists": False, "note": pdf_note},
         "png_renderer": png_renderer, "pdf_renderer": pdf_renderer,
     }
-    errors = [i for i in issues if i["level"] == "error"]
-    if not chart_spec:
-        status, reason = "failed", "no chart data could be extracted"
-    elif errors:
-        status, reason = "partial", f"{len(errors)} error-level check(s) remain"
-    elif any(i["level"] == "warning" for i in issues):
-        status, reason = "partial", "warning-level check(s) present"
-    else:
-        status, reason = "success", "all checks passed"
+    status = reason = None
     if png_ok and export_checks["png"].get("valid"):
         re = {"png_width": export_checks["png"].get("width"),
               "png_height": export_checks["png"].get("height"),
@@ -490,7 +737,8 @@ def _run_chart(chart_spec, spec, case_id, output_contract, work_dir, out_dir):
                              "source": s.get("source")} for s in c["series"]},
     }
     result = {
-        "case_id": case_id, "status": status, "status_reason": reason,
+        "case_id": case_id, "status": None, "status_stage": "final",
+        "status_reason": "", "pipeline_version": PIPELINE_VERSION,
         "diagram_kind": "chart", "chart": content_map,
         "canvas": canvas,
         "sources": [s.get("source") for s in c["series"] if s.get("source")],
@@ -523,6 +771,10 @@ def _run_chart(chart_spec, spec, case_id, output_contract, work_dir, out_dir):
     write_json(provenance, os.path.join(out_dir, "provenance.json"))
     result["files"]["element_map"] = "element_map.json"
     result["files"]["provenance"] = "provenance.json"
+    result["gain_report"] = {"checker": "runner.gain.v1", "applicable": False,
+                             "reason": "chart branch: values come from the source table; "
+                                       "no naive-diagram baseline applies"}
+    result["compliance_checks"] = _compliance_checks(issues, result["verify_report"])
     # per-mark data map: a reviewer can recompute any mark from the table
     table_meta = (c.get("data") or {}).get("table") or {}
     data_map = []
@@ -541,8 +793,25 @@ def _run_chart(chart_spec, spec, case_id, output_contract, work_dir, out_dir):
         result["table"] = table_meta
         result["files"]["table"] = table_meta.get("path")
     filled, unfilled = fill_output_contract(output_contract, result)
+    if "status" in filled:
+        filled["status"] = "partial"          # replaced by the computed value below
+    if "status" in unfilled:
+        unfilled.remove("status")
+    coverage = contract_mod.contract_coverage(result, output_contract, filled)
+    status, reason, blockers, advisory = contract_mod.status_for(
+        issues, has_content=bool(chart_spec), exports=export_checks,
+        coverage=coverage, allowed=allowed_status)
+    result["status"] = status
+    result["status_reason"] = reason
+    result["status_blockers"] = blockers
+    result["warnings"] = advisory
+    if "status" in filled:
+        filled["status"] = status
     result["output_contract"] = filled
     result["unfilled_output_contract"] = unfilled
+    contract_mod.mirror_contract(result, filled)
+    result["contract_coverage"] = contract_mod.contract_coverage(
+        result, output_contract, filled)
     write_json(result, os.path.join(out_dir, "result.json"))
     write_json(spec, os.path.join(work_dir, "spec.json"))
     return result
@@ -588,17 +857,43 @@ def main():
         return 0
 
     if not args.spec or not os.path.exists(args.spec):
+        # still leave an honest result.json so the case is never empty
+        out = args.out or "/app/output"
+        os.makedirs(out, exist_ok=True)
+        write_json({"case_id": None, "status": "failed", "status_stage": "argparse",
+                    "status_reason": "spec.json not found; provide --spec",
+                    "error": "spec.json not found", "pipeline_version": PIPELINE_VERSION},
+                   os.path.join(out, "result.json"))
         print(json.dumps({"error": "spec.json not found; provide --spec"}, ensure_ascii=False))
         return 2
 
-    spec = read_json(args.spec)
+    try:
+        spec = read_json(args.spec)
+    except Exception as exc:
+        out = args.out or "/app/output"
+        os.makedirs(out, exist_ok=True)
+        write_json({"case_id": None, "status": "failed", "status_stage": "spec_load",
+                    "status_reason": "spec.json could not be parsed: %s" % exc,
+                    "error": str(exc), "pipeline_version": PIPELINE_VERSION},
+                   os.path.join(out, "result.json"))
+        print(json.dumps({"error": "spec.json unreadable: %s" % exc}, ensure_ascii=False))
+        return 2
+
     case, task, case_id, contract, materials = load_case(args.case, args.task)
-    result = run(spec, case_id, contract, args.work, args.out, kind=args.kind)
+    search_roots = [args.work, "/input"]
+    if args.case:
+        search_roots.append(os.path.dirname(os.path.abspath(args.case)))
+    for m in materials if isinstance(materials, list) else []:
+        if isinstance(m, dict) and m.get("path"):
+            search_roots.append(os.path.dirname(os.path.abspath(m["path"])))
+    result = run(spec, case_id, contract, args.work, args.out, kind=args.kind,
+                 search_roots=search_roots)
     print(json.dumps({
         "status": result["status"], "case_id": result["case_id"],
-        "diagram_kind": result["diagram_kind"],
-        "files": result["files"],
-        "checks_summary": result["checks"]["summary"],
+        "status_reason": result.get("status_reason"),
+        "diagram_kind": result.get("diagram_kind"),
+        "files": result.get("files"),
+        "checks_summary": (result.get("checks") or {}).get("summary"),
         "exports": {k: (v.get("valid") if isinstance(v, dict) else v)
                     for k, v in result["exports"].items() if k in ("png", "pdf", "svg")},
     }, ensure_ascii=False, indent=2))

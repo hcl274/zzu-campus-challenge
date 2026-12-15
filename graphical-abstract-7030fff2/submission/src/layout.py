@@ -234,11 +234,21 @@ def layout_abstract(norm, style, canvas):
         return [x * scale for x in needs]
 
     if layout == "flow":
-        colw = (W - 2 * pad - 3 * gap) / 4
-        needs = [_estimate_panel_height(p, style, colw) for p in panels]
+        # Unequal columns: the core result is the dominant element (rubric:
+        # 版式与视觉层级), the other three stay subordinate.  Weights are fixed
+        # so the same spec still renders byte-identically.
+        weights = {"question": 0.92, "method": 1.0, "result": 1.24, "conclusion": 0.94}
+        base = W - 2 * pad - 3 * gap
+        wsum = sum(weights.get(p["role"], 1.0) for p in panels)
+        widths = [base * weights.get(p["role"], 1.0) / wsum for p in panels]
+        xs, x = [], pad
+        for w in widths:
+            xs.append(x)
+            x += w + gap
+        needs = [_estimate_panel_height(p, style, w) for p, w in zip(panels, widths)]
         ph = min(content_H, max(needs) + 2 * pad)
         y0 = content_top + (content_H - ph) / 2
-        rects = [(pad + c * (colw + gap), y0, colw, ph) for c in range(4)]
+        rects = [(xs[i], y0, widths[i], ph) for i in range(4)]
     elif layout == "staged":
         w = W - 2 * pad
         needs = [_estimate_panel_height(p, style, w) for p in panels]

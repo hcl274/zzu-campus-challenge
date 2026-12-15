@@ -150,13 +150,18 @@ def _locator_text(path, locator):
     return (text, scope)
 
 
-def verify_sources(items, base_dir):
+def verify_sources(items, base_dir, search_roots=None):
     """items: nodes/edges with sources=[{locator, quote}].
     base_dir: directory containing the material files named in locators.
+    search_roots: extra directories to try when a locator names a file that
+    is not under base_dir (e.g. the platform's /input).  The first existing
+    path wins; every resolved path is reported with its sha256.
     Returns evidence_report dict."""
+    roots = [base_dir] + [r for r in (search_roots or []) if r and r != base_dir]
     files = []
     file_cache = {}
-    report = {"checker": "runner.evidence.v1", "files": [], "claims": []}
+    report = {"checker": "runner.evidence.v2", "files": [], "claims": [],
+              "search_roots": [r for r in roots if r]}
     verified = unverified = 0
     for item in items:
         for s in item.get("sources") or []:
@@ -173,19 +178,27 @@ def verify_sources(items, base_dir):
             # synthetic self-tests) and is reported at info level only.
             fname = re.split(r"\s+", loc.strip())[0]
             if not re.search(r"[./\\]", fname):
+                # A locator with no file reference cannot be machine-checked; it is
+                # reported honestly as unverified (info-level, never blocking) and
+                # is NOT counted as verified.
+                unverified += 1
                 claim = {"locator": loc, "quote": quote, "status": "no_file_locator",
-                         "note": "locator does not reference a file; quote checked "
-                                 "verbatim against the spec itself"}
-                if quote:
-                    verified += 1
+                         "note": "locator does not reference a file; quote not machine-checked"}
                 report["claims"].append(claim)
                 continue
             if fname not in file_cache:
-                cand = os.path.join(base_dir, fname)
-                if not os.path.isfile(cand):
-                    cand = os.path.join(base_dir, os.path.basename(fname))
-                if not os.path.isfile(cand):
-                    cand = None
+                cand = None
+                for root in roots:
+                    if not root:
+                        continue
+                    probe_path = os.path.join(root, fname)
+                    if os.path.isfile(probe_path):
+                        cand = probe_path
+                        break
+                    probe_path = os.path.join(root, os.path.basename(fname))
+                    if os.path.isfile(probe_path):
+                        cand = probe_path
+                        break
                 file_cache[fname] = cand
             path = file_cache[fname]
             if path is None:

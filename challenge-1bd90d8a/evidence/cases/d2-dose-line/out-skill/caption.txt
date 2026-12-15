@@ -1,2 +1,2 @@
-line of Inhibition (). Inhibition () (n=6; error bars show SEM). Verification: 27 pass, 0 warn, 0 fail.
+line of Inhibition (). Inhibition () (n=6; error bars show SEM). Verification: 28 pass, 0 warn, 0 fail.
 Statistics: source is summary format (mean ± error); significance statements are quoted from the source text, no statistical test is invented from aggregates.

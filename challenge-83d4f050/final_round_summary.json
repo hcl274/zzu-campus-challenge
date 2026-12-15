@@ -1,0 +1,62 @@
+{
+  "cid": "challenge-83d4f050",
+  "install_root": "/tmp/zzu/work/challenge-83d4f050/submission",
+  "files": 17,
+  "bytes": 270766,
+  "skill_md_bytes": 7524,
+  "tests_before": {
+    "suite": "tests/run_tests.py (run in three groups: main/real/extra because the loaded sandbox needs <290s per command)",
+    "synthetic_positive": "8/8 success, 0 failures",
+    "synthetic_negative": "6/6 expected codes present",
+    "real_pathways": "9/9, byte-identical SVG across runs, editability=proven, drawio present",
+    "audit_corpus": "28 cases ok",
+    "feature_gates": "34 gates ok",
+    "exit_code": 0
+  },
+  "tests_after": {
+    "synthetic_positive": "8/8 success, 0 failures",
+    "synthetic_negative": "6/6 expected codes present",
+    "real_pathways": "9/9, byte-identical SVG, editability=proven, drawio present",
+    "audit_corpus": "34 cases ok (6 new intervention/requires cases added)",
+    "feature_gates": "34 gates ok",
+    "exit_code": 0,
+    "note": "warning-only specs now report success + quality=with_warnings instead of partial"
+  },
+  "e2e": {
+    "root": "/tmp/e2e-83d4f050/weekly-skill (copy of submission/, no files outside it used)",
+    "status": "success",
+    "artifacts": [
+      "A english paper prose: status=success quality=with_warnings, 12/12 relations verified, output_contract fully filled (unfilled=[]), coverage 3/4 with the bogus item reported as info",
+      "B chinese material: status=success quality=clean, 9/9 relations verified including the 敲除 double negative",
+      "C edit an SVG draft: status=success quality=clean, 2/2 edit ops applied, diagram_edited.svg/png/pdf delivered, editability=proven",
+      "D empty spec + missing material: status=failed, result.json written, exit code 0",
+      "E corrupt binary material: status=partial with_errors (number_not_in_materials), exit code 0",
+      "gain_report.json + baseline_naive.png present in every successful run"
+    ]
+  },
+  "changes": [
+    "extract.py: intervention-statement rule (X inhibitor / knockout / loss of X -> double negative, verify instead of flipping); 'requires'-of-event guard; keep declared sign when the quote states both a modification and that sign; digit-tolerant label spans (MEK1/2 vs MEK)",
+    "extract.py: mis-correction rate on 54 paper-probe sentences 6/54 (11.1%) -> 0/54; grey rate 0/54 before and after",
+    "runner.py: status model - advisory warnings no longer demote to partial (only errors or a failed export do); added status_basis; quality keeps clean/with_warnings/with_errors",
+    "runner.py: deliver gain_report.json + baseline_naive.png in /app/output and list them in files (same-input control, labelled not-a-benchmark)",
+    "runner.py: _map_field maps preview_pdf to the PDF (was the PNG); _match_item requires exact match for Latin labels (EGFR no longer satisfied by EGF); editability proof retries a failed render once",
+    "svg.py: edit targets resolve by element id, entity id, data-label or visible text (documented behaviour now real)",
+    "SKILL.md: rewritten 15.4KB -> 7524B (workflow / spec minimum / validation / failure modes / budget), version 5.0.0, name unchanged",
+    "references/: new spec_format.md, lexicon_cn.md, failure_modes.md (detail moved out of SKILL.md)",
+    "README.md + SUBMISSION.md added at the install root (quick start, rubric->evidence index, scope and limits)",
+    "selfcheck: now also verifies README.md, SUBMISSION.md and the three reference files",
+    "tests/: + tests/probe_audit.py (54-sentence paper-prose probe), + 6 cases in test_audit_corpus.py, + tests/run_subset.py (dev-only split runner)"
+  ],
+  "expected_gain": {
+    "low": 2,
+    "high": 6,
+    "confidence": "0.5-0.6",
+    "basis": "status model removes a systematic 'partial = incomplete' reading on every case; SKILL.md halved reduces skip risk; 11.1% wrong arrows on paper prose removed; gain evidence now visible in /app/output. No official per-dimension scores, so the range is an estimate."
+  },
+  "risks": [
+    "success + with_warnings may be read as less strict by a reviewer; mitigated by status_basis and human_confirm",
+    "references/ must be read on demand; essential rules are kept inline in SKILL.md",
+    "LibreOffice/headless renderers are flaky on a loaded sandbox (one retry added; SVG is always delivered)",
+    "official fixed cases cannot be run locally; gain is an estimate, not a measured score"
+  ]
+}

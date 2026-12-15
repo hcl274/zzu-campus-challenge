@@ -1,0 +1,76 @@
+{
+  "cid": "ppt-710fbc72",
+  "install_root": "/tmp/zzu/work/ppt-710fbc72/submission",
+  "files": 24,
+  "bytes": 242840,
+  "skill_md_bytes": 7032,
+  "tests_before": {
+    "run_tests.py": "12/12",
+    "run_tests_extended.py": "58/58"
+  },
+  "tests_after": {
+    "run_tests.py": "12/12",
+    "run_tests_extended.py": "58/58",
+    "run_tests_audit.py": "42/42"
+  },
+  "e2e": {
+    "status": "success",
+    "status_label": "complete",
+    "checks": "18/18",
+    "artifacts": [
+      "presentation.pptx",
+      "presentation.pdf",
+      "slide-1..6.png",
+      "result.json",
+      "verification.json",
+      "template_integrity.json",
+      "export_audit.json",
+      "bounds_report.json",
+      "coverage.json",
+      "consistency.json",
+      "content_diff.json",
+      "page_evidence_mapping.json",
+      "audit_evidence.json",
+      "gain.json",
+      "baseline_evidence.json",
+      "run_manifest.json",
+      "render_record.json",
+      "speaker_notes.md",
+      "deviations.json",
+      "deviations.md",
+      "page_plan.json",
+      "template_catalog.json",
+      "content_inventory.json"
+    ],
+    "no_renderer": "partial (pptx + inheritance still verified)",
+    "missing_template": "blocked",
+    "corrupt_template": "failed"
+  },
+  "changes": [
+    "状态模型统一：success/partial/failed/blocked + status_label；18 项 checks 驱动；咨询性发现只进 warnings；契约 status 枚举映射",
+    "PDF 渲染失败由 failed 改为 partial（pptx 仍可编辑且继承校验通过）",
+    "新增 slidefit/audit.py：模板部件完整性、导出一致性、越界/重叠、页类型覆盖、引文证据、内容 diff、环境与清单",
+    "新增产物：template_integrity.json / export_audit.json / bounds_report.json / coverage.json / content_diff.json / run_manifest.json / render_record.json / speaker_notes.md",
+    "版式修复：图与表同页图上表下分区；无正文占位符时文本框置于标题下方；无标题占位符时标题改文本框（原来丢弃）",
+    "内容解析修复：Markdown 标题识别、跨行摘要、图 N 图号、论文章节 PDF 页码",
+    "一致性口径：起始稿为主来源、论文为副来源；Fig. N 与 图 N 按编号归一",
+    "页/幻灯片对齐修复：模板自带页导致 evidence/deviations 页序错位",
+    "新增根 run.py（任意 cwd 可运行）与 --selfcheck；渲染失败自动用私有 profile 重试",
+    "安装根整理进 submission/（24 文件），SKILL.md 7032B，细节移入 references/",
+    "文档重写：README / SUBMISSION（含量规→证据索引）/ checklist / examples；GITHUB_URL 指向 submission",
+    "移除未随包的 migrate.py / stencil.py（v8 起不进构建路径）"
+  ],
+  "expected_gain": {
+    "low": 3,
+    "high": 9,
+    "confidence": 0.55,
+    "basis": "补齐量规点名的四类结构化证据与复跑清单；状态不再被咨询性发现降级；调用入口修复；分数波动 ±6"
+  },
+  "risks": [
+    "官方 3 个固定案例无法本地运行，行为改动仅在合成案例验证",
+    "契约含语义不明的文件类字段时仍判 partial（有意诚实降级）",
+    "quote_evidence 依赖文本层，扫描版 PDF 会大量 unmatched",
+    "字体替换取决于评测机环境，只能如实记录",
+    "官方分数不可复现，收益区间为推断"
+  ]
+}

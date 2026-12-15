@@ -1,0 +1,49 @@
+{
+  "title": "示例：从论文生成学术汇报（示意，非正式案例）",
+  "deck_meta": {"title": "论文标题", "audience": "答辩", "language": "zh", "slide_cap": 10, "template": null},
+  "slides": [
+    {
+      "layout": "Title Slide",
+      "role": "title",
+      "claim": "门控检索把 ScienceQA 的 F1 从 74.5 提升到 81.9",
+      "subtitle": "作者 · 期刊 · 年份（按原文）",
+      "bullets": ["答辩汇报 · 8 页", "门控检索 · 证据忠实问答"],
+      "notes": "开场 30 秒：问题——检索噪声污染；贡献——两级门控 F1 74.5→81.9（+7.4），延迟降 12%。",
+      "evidence": [{"claim": "主贡献", "quote": "Our model achieves an F1 of 81.9 on ScienceQA.",
+                    "source": {"file": "paper.pdf", "locator": "Abstract"}}]
+    },
+    {
+      "layout": "Title and Content",
+      "role": "method",
+      "claim": "两阶段门控：先召回 128 段，再精选 24 段",
+      "bullets": ["阶段一：稠密检索召回 128 段 [§3.2]", "阶段二：门控打分保留 top 24 段 [§3.2]"],
+      "notes": "承上：问题页的噪声来源，方法页给出过滤机制。强调：128→24 的压缩比是关键。预判：门控分数从哪来？→ 复用阅读器表示做轻量打分。",
+      "evidence": [{"claim": "128→24", "quote": "We first retrieve 128 passages and keep 24.",
+                    "source": {"file": "paper.pdf", "locator": "§3.2"}}],
+      "figure": {"mode": "cite-original", "ref": "Fig. 2", "source": "paper.pdf",
+                 "caption": "模型总览（原文图，无数据不重绘）", "locator": "Fig. 2"}
+    },
+    {
+      "layout": "Title and Content",
+      "role": "results",
+      "claim": "Ours 在 ScienceQA 上 F1 达 81.9，超过 Atlas 3.6 分",
+      "bullets": ["DPR 74.5 / FiD 76.8 / Atlas 78.3 / Ours 81.9 [Table 1]", "延迟 340 ms，比 Atlas 低 12% [Table 1]"],
+      "notes": "承上：方法页的门控设计，换来本页的精度收益。强调：81.9/340/12% 三个数均为原文逐字。预判：提升是否只在 ScienceQA 成立？→ 消融页。",
+      "evidence": [{"claim": "F1=81.9", "quote": "Our model achieves an F1 of 81.9 on ScienceQA.",
+                    "source": {"file": "paper.pdf", "locator": "Table 1"}}],
+      "chart": {"kind": "column", "categories": ["DPR", "FiD", "Atlas", "Ours"],
+                "series": [{"name": "F1", "values": [74.5, 76.8, 78.3, 81.9]}],
+                "source_note": "ScienceQA test, Table 1"}
+    },
+    {
+      "layout": "Title and Content",
+      "role": "ablation",
+      "claim": "去除门控后 F1 回落到 76.2，下降 5.7 分",
+      "bullets": ["无门控 76.2（−5.7）[Table 3]"],
+      "notes": "承上：结果页的 81.9 需要归因，消融页证明门控是必要组件。强调：−5.7 为原文数字。预判：换数据集还成立吗？→ 限制页（低资源 +2.1）。",
+      "evidence": [{"claim": "消融", "quote": "Removing the gate drops F1 to 76.2.",
+                    "source": {"file": "paper.pdf", "locator": "Table 3"}}]
+    }
+  ],
+  "evidence": []
+}

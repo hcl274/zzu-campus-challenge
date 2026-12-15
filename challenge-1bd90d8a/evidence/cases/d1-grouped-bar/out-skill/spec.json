@@ -1,0 +1,112 @@
+{
+  "chart_type": "bar",
+  "title": null,
+  "x": {
+    "column": "Group",
+    "label": "Group",
+    "categories": [
+      "WT",
+      "KO",
+      "OE",
+      "KD",
+      "R"
+    ],
+    "kind": "categorical",
+    "values": null
+  },
+  "y": {
+    "label": "Expression",
+    "unit": "a.u.",
+    "scale": "linear"
+  },
+  "series": [
+    {
+      "name": "Expression",
+      "column": "Expression (a.u.)",
+      "label": "Expression (a.u.)",
+      "unit": "a.u.",
+      "values": [
+        12.4,
+        7.8,
+        18.1,
+        6.5,
+        11.9
+      ],
+      "x_values": [
+        "WT",
+        "KO",
+        "OE",
+        "KD",
+        "R"
+      ],
+      "error_column": "SD",
+      "error_type": "SD",
+      "errors": [
+        1.1,
+        0.9,
+        1.4,
+        0.8,
+        1.0
+      ],
+      "errors_lo": null,
+      "ci_bounds": null,
+      "source_file": "data.csv",
+      "source_column": "Expression (a.u.)",
+      "source_rows": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "error_source_column": "SD"
+    }
+  ],
+  "significance": [
+    {
+      "group1": "KO",
+      "group2": "WT",
+      "p": 0.01,
+      "p_text": "p<0.01",
+      "marker": "**",
+      "source": "notes",
+      "quote": "KO significantly lower than WT ("
+    },
+    {
+      "group1": "OE",
+      "group2": "WT",
+      "p": 0.01,
+      "p_text": "p<0.01",
+      "marker": "**",
+      "source": "notes",
+      "quote": "KO significantly lower than WT (p < 0.01). OE significantly higher than WT ("
+    }
+  ],
+  "n": {
+    "column": "n",
+    "values": [
+      6.0,
+      6.0,
+      6.0,
+      6.0,
+      6.0
+    ]
+  },
+  "style": "nature",
+  "export": {
+    "formats": [
+      "svg",
+      "png",
+      "pdf"
+    ],
+    "dpi": 300,
+    "size_in": [
+      3.6,
+      2.8
+    ]
+  },
+  "layout": "long",
+  "group": null,
+  "notes_used": true,
+  "source_table": "data.csv"
+}

@@ -20,18 +20,18 @@
     },
     "auto_consistency_checks": {
       "baseline": 0,
-      "skill": 27
+      "skill": 28
     },
-    "manual_fixes_to_parity": {
-      "baseline_towards_skill": 0,
+    "manual_edits_to_parity": {
+      "baseline_towards_skill": 71,
       "skill": 1
     },
     "runtime_seconds": {
-      "baseline": 1.22,
-      "skill": 3.0
+      "baseline": 3.5,
+      "skill": 3.71
     }
   },
   "same_input_same_export_set": true,
-  "skill_artifacts_dir": "evidence/cases/d1-grouped-bar/out-skill",
-  "baseline_artifacts_dir": "evidence/cases/d1-grouped-bar/baseline"
+  "skill_artifacts_dir": "../evidence/cases/d1-grouped-bar/out-skill",
+  "baseline_artifacts_dir": "../evidence/cases/d1-grouped-bar/baseline"
 }

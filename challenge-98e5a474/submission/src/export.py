@@ -26,13 +26,41 @@ def _run(args, timeout=120):
         return -1, "", str(e)
 
 
+def _svg_css_width(svg_path):
+    """SVG width in CSS px (96 px per inch), for honest DPI-aware rendering."""
+    import xml.etree.ElementTree as ET
+    try:
+        root = ET.parse(svg_path).getroot()
+        value = str(root.get("width") or "680").strip().lower()
+        import re
+        m = re.fullmatch(r"([\d.]+)\s*(px|mm|cm|in|pt)?", value)
+        if not m:
+            return 680.0
+        n = float(m.group(1))
+        unit = m.group(2) or "px"
+        return n * {"px": 1, "mm": 96/25.4, "cm": 96/2.54,
+                    "in": 96.0, "pt": 96/72.0}[unit]
+    except Exception:
+        return 680.0
+
+
+def _set_png_dpi(png_path, dpi):
+    """Set pHYs only after pixels were rendered at the requested DPI."""
+    try:
+        from PIL import Image
+        with Image.open(png_path) as im:
+            im.save(png_path, dpi=(dpi, dpi))
+    except Exception:
+        pass
+
+
 def _try_cairosvg(svg_path, png_path, scale, dpi):
     try:
         import cairosvg
     except Exception:
         return None
     try:
-        w = int(scale * 96 * 2)  # approximate; cairosvg scales by output_width
+        w = max(1, int(round(_svg_css_width(svg_path) * dpi / 96.0)))
         cairosvg.svg2png(url=svg_path, write_to=png_path, output_width=w)
         return "cairosvg"
     except Exception:
@@ -87,11 +115,15 @@ def _pdf_to_png(pdf_path, png_path, dpi):
     return None
 
 
-def render_png(svg_path, png_path, diagram=None, scale=2.0, dpi=150):
+def render_png(svg_path, png_path, diagram=None, scale=None, dpi=150):
     """Render SVG to PNG; return (ok, renderer, note)."""
+    if scale is None:
+        scale = dpi / 96.0
     for fn in (_try_cairosvg, _try_rsvg, _try_inkscape):
         r = fn(svg_path, png_path, scale, dpi)
         if r:
+            if r in ("cairosvg", "rsvg-convert"):
+                _set_png_dpi(png_path, dpi)
             return True, r, ""
     # LibreOffice -> PDF -> PNG
     tmp_pdf = png_path + ".tmp.pdf"

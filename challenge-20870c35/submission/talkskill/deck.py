@@ -16,8 +16,7 @@ from __future__ import annotations
 
 import os
 
-CJK_FONT = "Noto Sans CJK SC"
-LATIN_FONT = "Calibri"
+from .fonts import CJK_FONT, LATIN_FONT
 
 NAVY = "1F3864"
 ACCENT = "2E74B5"
@@ -458,6 +457,7 @@ def build_pptx(plan, timing, out_path, template_path=None) -> dict:
             renderer(slide, cx, cy, s_meta, meta_line)
         else:
             renderer(slide, cx, cy, s_meta, overflow)
+        _drop_empty_placeholders(slide)
         _fill_notes(slide, s, timing_rows[s["id"]])
 
     prs.save(out_path)
@@ -494,7 +494,22 @@ def deterministic_build(plan, timing, out_path, template_path=None) -> dict:
     return first
 
 
-def verify_deck(pptx_path: str, plan: dict) -> dict:
+def _drop_empty_placeholders(slide):
+    """Remove layout placeholders this build did not fill.
+
+    The renderers write real text boxes; an untouched placeholder would show
+    "Click to add title" in edit mode and count as residue. Removing it keeps
+    the slide clean while the layout (master/theme) stays inherited.
+    """
+    for ph in list(slide.placeholders):
+        try:
+            if not ph.text_frame.text.strip():
+                ph._element.getparent().remove(ph._element)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def verify_deck(pptx_path: str, plan: dict, flag_empty_placeholders=True) -> dict:
     """Reopen the built deck and verify it is a real, complete product."""
     info = {"slide_count_ok": False, "no_placeholder_residue": True,
             "notes_complete": True, "key_numbers_visible": True, "issues": []}
@@ -518,7 +533,9 @@ def verify_deck(pptx_path: str, plan: dict) -> dict:
         for shape in slide.shapes:
             if shape.has_text_frame:
                 txt = shape.text_frame.text.strip().lower()
-                if any(p in txt for p in PLACEHOLDER):
+                if any(p in txt for p in PLACEHOLDER) or (
+                    flag_empty_placeholders and shape.is_placeholder and not txt
+                ):
                     info["no_placeholder_residue"] = False
                     info["issues"].append(f"slide {i + 1} has unresolved placeholder text")
         if not slide.has_notes_slide or not slide.notes_slide.notes_text_frame.text.strip():

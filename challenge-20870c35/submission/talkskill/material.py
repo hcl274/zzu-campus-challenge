@@ -52,6 +52,10 @@ def _read_pdf(path: str) -> str:
 def load_material_texts(input_dir: str, materials) -> dict:
     """Return {filename: {'text': ..., 'kind': 'text'|'pdf'|'missing', 'error': ...}}."""
     out = {}
+    if not input_dir or not os.path.isdir(input_dir):
+        # A missing input directory is recorded, never raised: the pipeline
+        # still writes an honest result.json.
+        return out
     if not materials:
         # Fall back to every readable file in /input except case.json/task.md.
         materials = [

@@ -34,9 +34,22 @@ import validate
 import export as export_mod
 import facts as facts_mod
 import tables as tables_mod
+import audit
+import baseline as baseline_mod
 
 
 REF_RE = re.compile(r"^F\d+$")
+
+
+def _sha256_file(path):
+    try:
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(65536), b""):
+                h.update(chunk)
+        return h.hexdigest()[:16]
+    except OSError:
+        return None
 
 
 def read_json(path):
@@ -68,9 +81,44 @@ def load_case(case_path, task_path):
     return case, task, str(case_id), output_contract, materials
 
 
+def _pdf_pages(path):
+    """Per-page text of a PDF, with whatever the sandbox has.
+
+    Returns (pages, extractor, note).  Never raises: a PDF that cannot be read is
+    reported as unreadable, so the agent's own reading stays the only evidence and
+    that fact is recorded instead of being papered over."""
+    try:
+        r = subprocess.run(["pdftotext", "-layout", "-enc", "UTF-8", path, "-"],
+                           capture_output=True, timeout=120)
+        if r.returncode == 0:
+            txt = r.stdout.decode("utf-8", "replace")
+            if txt.strip():
+                return [p for p in txt.split("\f")], "pdftotext -layout", None
+    except Exception as e:  # noqa: BLE001 - any failure falls through to pypdf
+        note = f"pdftotext failed: {e}"
+    else:
+        note = "pdftotext produced no text"
+    try:
+        try:
+            from pypdf import PdfReader
+        except ImportError:
+            from PyPDF2 import PdfReader  # type: ignore
+        reader = PdfReader(path)
+        pages = [(pg.extract_text() or "") for pg in reader.pages]
+        if any(p.strip() for p in pages):
+            return pages, "pypdf", None
+        return [], None, "pypdf produced no text (scanned image?)"
+    except Exception as e:  # noqa: BLE001
+        return [], None, f"{note}; pypdf failed: {e}"
+
+
 def read_materials(materials, input_dir):
-    """Read text materials into a normalized blob for re-anchoring."""
-    blob, meta = [], []
+    """Read materials into a normalized text blob for re-anchoring.
+
+    PDFs are parsed for real (pdftotext, then pypdf) and split into pages so a
+    source quote can be reported with the page it was found on.  Returns
+    (blob, meta, page_index) where page_index maps path -> [page text, ...]."""
+    blob, meta, page_index = [], [], {}
     if isinstance(materials, dict):
         materials = [materials]
     if isinstance(materials, str):
@@ -90,7 +138,16 @@ def read_materials(materials, input_dir):
             meta.append({"path": path, "readable": False, "reason": "missing"})
             continue
         if str(full).lower().endswith(".pdf"):
-            meta.append({"path": path, "readable": False, "reason": "binary pdf (agent parses)"})
+            pages, extractor, note = _pdf_pages(full)
+            if pages:
+                blob.append("\n".join(pages))
+                page_index[path] = pages
+                meta.append({"path": path, "readable": True, "kind": "pdf",
+                             "chars": sum(len(p) for p in pages),
+                             "pages": len(pages), "extractor": extractor})
+            else:
+                meta.append({"path": path, "readable": False, "kind": "pdf",
+                             "reason": note or "pdf text extraction unavailable"})
             continue
         try:
             with open(full, "r", encoding="utf-8", errors="replace") as f:
@@ -99,7 +156,30 @@ def read_materials(materials, input_dir):
             meta.append({"path": path, "readable": True, "chars": len(text)})
         except OSError as e:
             meta.append({"path": path, "readable": False, "reason": str(e)})
-    return "\n".join(blob), meta
+    return "\n".join(blob), meta, page_index
+
+
+def _loose(s):
+    """Hyphenation-tolerant form: pdftotext keeps line-break hyphens that the
+    agent's quote (read from the rendered page) does not carry."""
+    return _norm(s).replace("-", "")
+
+
+def annotate_pages(rows, page_index, field="quote"):
+    """Record the page each verified quote/number was found on (when known)."""
+    if not page_index:
+        return rows
+    prepared = [(path, [_loose(p) for p in pages]) for path, pages in page_index.items()]
+    for row in rows:
+        key = _loose(row.get(field) or "")
+        if not key:
+            continue
+        for _path, pages in prepared:
+            hit = next((i for i, p in enumerate(pages, 1) if key in p), None)
+            if hit:
+                row["page"] = hit
+                break
+    return rows
 
 
 def _norm(s):
@@ -193,40 +273,54 @@ def expand_fact_refs(norm, facts):
 # --------------------------------------------------------------------------
 # strict re-anchoring
 # --------------------------------------------------------------------------
-def number_check(numbers, material_text, fact_texts):
+def number_check(numbers, material_text, fact_texts, page_index=None):
     norm_mat = _norm(material_text)
+    loose_mat = _loose(material_text)
     fact_mats = [_norm(t) for t in fact_texts]
     rows = []
     for n in numbers:
         key = _norm(n["value"])
-        anchor = "none"
+        anchor, match = "none", ""
         found = bool(key)
         if key:
             if key in norm_mat:
-                anchor = "text"
+                anchor, match = "text", "exact"
+            elif key.replace("-", "") in loose_mat:
+                anchor, match = "text", "hyphenation-tolerant"
             elif any(key in fm for fm in fact_mats):
-                anchor = "fact"
+                anchor, match = "fact", "exact"
             else:
                 found = False
         rows.append({"value": n["value"], "where": n["where"], "anchor": anchor,
-                     "anchored": found if key else None,
+                     "anchored": found if key else None, "match": match,
                      "note": {"text": "verbatim found in text material",
                               "fact": "found verbatim in its evidence-ledger fact",
                               "table": "read from a source data table cell",
-                              "none": "NOT found (may be in binary PDF/table)"}[anchor]})
+                              "none": "NOT found (may be in a binary source/table the runner cannot read)"}[anchor]})
+    annotate_pages(rows, page_index, field="value")
     anchored = sum(1 for r in rows if r["anchored"] is True)
     return rows, {"numbers": len(rows), "anchored": anchored,
                   "unanchored": sum(1 for r in rows if r["anchored"] is False),
                   "material_chars": len(material_text)}
 
 
-def source_check(norm, material_text):
+def source_check(norm, material_text, page_index=None, checkable=True):
+    """Verify every quote against the material text.
+
+    ``checkable=False`` (no text-extractable material at all) marks rows as
+    ``anchored: None`` = "not machine-checkable" instead of silently passing or
+    silently failing them; the runner reports that gap explicitly."""
     norm_mat = _norm(material_text)
+    loose_mat = _loose(material_text)
     rows = []
     def check(item, kind, ident):
         for s in item.get("sources", []):
             q = s.get("quote", "")
-            anchored = bool(q) and _norm(q) in norm_mat
+            nq = _norm(q)
+            if not checkable:
+                anchored = None
+            else:
+                anchored = bool(q) and (nq in norm_mat or nq.replace("-", "") in loose_mat)
             rows.append({"kind": kind, "id": ident, "locator": s.get("locator", ""),
                          "fact_id": s.get("fact_id", ""),
                          "quote": q[:200], "anchored": anchored if q else None})
@@ -246,6 +340,9 @@ def source_check(norm, material_text):
         check(r, "relation", r["id"])
     for i, n in enumerate(norm["numbers"]):
         check(n, "number", f"number{i}")
+    if norm.get("scale_bar"):
+        check(norm["scale_bar"], "scale_bar", "scale_bar")
+    annotate_pages(rows, page_index)
     anchored = sum(1 for r in rows if r["anchored"] is True)
     total = sum(1 for r in rows if r["anchored"] is not None)
     return rows, {"anchored": anchored, "total_quoted": total}
@@ -338,26 +435,50 @@ def verify_rendered_charts(svg_text, norm):
     return issues, rows
 
 
+_CONTRACT_META_KEYS = {"description", "notes", "note", "format", "title", "$schema",
+                      "schema", "type", "version", "instructions"}
+
+
+def contract_keys(contract):
+    """Field names result.json must carry, whatever shape the contract uses.
+
+    Seen in the wild: a plain map of field->requirement, a list of names, and
+    wrapper objects such as {"required_fields": [...]} / {"fields": {...}} /
+    {"properties": {...}}.  Unknown shapes fall back to the top-level keys so a
+    field is never silently dropped."""
+    if isinstance(contract, dict):
+        for wrapper in ("required_fields", "result_fields", "required", "fields", "properties"):
+            v = contract.get(wrapper)
+            if isinstance(v, list) and v:
+                return [str(x.get("name") if isinstance(x, dict) else x) for x in v]
+            if isinstance(v, dict) and v:
+                return [str(k) for k in v.keys()]
+        keys = [str(k) for k in contract.keys() if str(k).lower() not in _CONTRACT_META_KEYS]
+        return keys or [str(k) for k in contract.keys()]
+    if isinstance(contract, list):
+        return [str(x.get("name") if isinstance(x, dict) else x) for x in contract]
+    if isinstance(contract, str) and contract.strip():
+        return [contract]
+    return []
+
+
 def fill_output_contract(contract, result):
     """Populate every original output_contract key; echo literals if we cannot map."""
     filled, unfilled = {}, []
-    files = result.get("files", {})
+    files = result.get("files", {}) or {}
     files_list = [v for v in files.values() if v]
-    if isinstance(contract, dict):
-        items = list(contract.items())
-    elif isinstance(contract, list):
-        items = [(str(i), v) for i, v in enumerate(contract)]
-    elif isinstance(contract, str):
-        items = [(contract, contract)]
-    else:
-        items = []
-    for key, original in items:
+    for key in contract_keys(contract):
+        original = contract.get(key) if isinstance(contract, dict) else None
         kl = str(key).lower()
         val = result.get(key, result.get(kl))
-        if val is None and "file" in kl:
-            val = files_list
-        elif val is None and "svg" in kl:
+        if val is None and ("editable" in kl or "svg" in kl):
             val = files.get("svg")
+        elif val is None and ("pptx" in kl or "office" in kl or "slide" in kl):
+            val = files.get("pptx") or files.get("office_preview")
+        elif val is None and "preview" in kl:
+            val = files.get("office_preview") or files.get("png")
+        elif val is None and "file" in kl or val is None and "artifact" in kl:
+            val = files_list
         elif val is None and "png" in kl:
             val = files.get("png")
         elif val is None and "pdf" in kl:
@@ -483,7 +604,7 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
     canvas = model.default_canvas(norm.get("canvas"))
 
     spec_dir = os.path.dirname(os.path.abspath(norm.get("_spec_path", ""))) or work_dir
-    material_text, material_meta = read_materials(norm.get("materials"), input_dir)
+    material_text, material_meta, page_index = read_materials(norm.get("materials"), input_dir)
 
     # evidence ledger: load + expand refs (unresolved ids are hard errors)
     facts, facts_label = None, None
@@ -549,8 +670,10 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
                               "hint": "re-extract the quote from the material or drop the fact"})
 
     # provenance + re-anchoring (done before SVG so unanchored numbers are visible)
-    src_rows, src_summary = source_check(norm, anchor_blob)
-    num_rows, num_summary = number_check(numbers, anchor_blob, verbatim_fact_texts)
+    src_rows, src_summary = source_check(norm, anchor_blob, page_index,
+                                         checkable=bool(anchor_blob))
+    num_rows, num_summary = number_check(numbers, anchor_blob, verbatim_fact_texts,
+                                         page_index)
 
     # table-driven charts: read real data files before layout/rendering
     table_issues, table_summary = load_table_charts(norm, input_dir)
@@ -571,9 +694,19 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
 
     has_content = bool(norm["question"]["text"] or norm["results"]["findings"] or
                        norm["entities"] or norm["results"]["charts"])
-    if has_content and not anchor_blob:
-        struct_issues.append({"level": "warning", "code": "material_not_text_extractable",
-                              "msg": "no text material readable; sources are agent-verified only (binary/hidden)"})
+    declared = norm.get("materials") or []
+    missing_mats = [m for m in material_meta
+                    if not m.get("readable") and m.get("reason") == "missing"]
+    if declared and len(missing_mats) == len(declared):
+        struct_issues.append({"level": "warning", "code": "material_missing",
+                              "msg": "every declared material file is missing: "
+                                     + ", ".join(str(m.get("path")) for m in missing_mats[:5]),
+                              "hint": "check the paths in case.json; deliver the skeleton and say so"})
+    elif has_content and not anchor_blob:
+        struct_issues.append({"level": "warning", "code": "sources_not_verifiable",
+                              "msg": "no text-extractable material: source quotes are agent-verified "
+                                     "only and could not be machine-checked",
+                              "hint": "if the source is a scanned PDF, record the limitation in uncertainty"})
     # anchor blob present => unanchored quotes/numbers are real problems (downgrade to partial)
     if anchor_blob:
         for r in src_rows:
@@ -690,11 +823,8 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
                         edit_info["preview_png"] = "edited_preview.png" if ok_p else None
                     elif ext in (".pptx", ".ppt"):
                         try:
-                            subprocess.run(["soffice", "--headless", "--convert-to", "pdf",
-                                            "--outdir", out_dir, out_edit],
-                                           capture_output=True, timeout=240)
-                            pdf_cand = os.path.splitext(out_edit)[0] + ".pdf"
-                            if os.path.isfile(pdf_cand) and os.path.getsize(pdf_cand) > 0:
+                            pdf_cand = export_mod.soffice_pdf(out_edit, out_dir)
+                            if pdf_cand:
                                 edit_info["preview_pdf"] = os.path.basename(pdf_cand)
                             else:
                                 edit_info["preview_note"] = "office->pdf preview unavailable"
@@ -752,21 +882,20 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
         if ch.get("table_error"):
             uncertainty.append({"chart": ch["id"], "note": f"table not usable: {ch['table_error']}"})
 
-    all_issues = struct_issues + table_issues + scene_issues + svg_issues + validate.check_palette()
+    # ---- coverage + layout metrics on the real rendered file -----------------
+    coverage_report, coverage_issues = audit.coverage(norm, src_rows, svg_text, scene)
+    metrics = audit.layout_metrics(svg_text, canvas)
+    all_issues = (struct_issues + table_issues + scene_issues + svg_issues
+                  + validate.check_palette() + coverage_issues
+                  + audit.layout_issues(metrics))
     errors = [i for i in all_issues if i["level"] == "error"]
     warnings = [i for i in all_issues if i["level"] == "warning"]
-    if not has_content:
-        status = "failed"
-    elif errors or warnings:
-        status = "partial"
-    else:
-        status = "success"
 
     # ---- editable Office deliverable (contract-driven; stdlib OOXML builder) ----
     pptx_out, pptx_info = None, None
-    contract_keys = [str(k).lower() for k in output_contract.keys()] if isinstance(output_contract, dict) else []
+    contract_key_list = [str(k).lower() for k in output_contract.keys()] if isinstance(output_contract, dict) else []
     want_office = any(("pptx" in k or "ppt" in k or "office" in k or "slide" in k or "diagram" in k)
-                      for k in contract_keys) or "pptx" in norm.get("deliverables", [])
+                      for k in contract_key_list) or "pptx" in norm.get("deliverables", [])
     if want_office:
         try:
             import pptx as pptx_mod
@@ -778,10 +907,8 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
             tmpd = os.path.join(work_dir, "pptx_preview")
             os.makedirs(tmpd, exist_ok=True)
             try:
-                subprocess.run(["soffice", "--headless", "--convert-to", "pdf", "--outdir", tmpd,
-                                os.path.join(out_dir, pptx_out)], capture_output=True, timeout=240)
-                pdfc = os.path.join(tmpd, "graphical_abstract.pdf")
-                if os.path.isfile(pdfc) and os.path.getsize(pdfc) > 0:
+                pdfc = export_mod.soffice_pdf(os.path.join(out_dir, pptx_out), tmpd)
+                if pdfc:
                     import shutil as _sh
                     _sh.copyfile(pdfc, os.path.join(out_dir, "office_preview.pdf"))
                     pptx_info["preview_pdf"] = "office_preview.pdf"
@@ -838,15 +965,123 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
         "edited_source": edit_info["output"] if edit_info else None,
         "edit_report": "edit_report.json" if edit_info else None,
         "pptx": pptx_out,
-        "office_preview": pptx_info["preview_pdf"] if pptx_info else None,
+        "office_preview": (pptx_info or {}).get("preview_pdf"),
         "provenance": "provenance.json",
         "preflight": "preflight.json",
         "source_check": "source_check.json",
     }
 
+    # ---- status: one predicate, same list that feeds ``limits`` --------------
+    svg_valid = bool(export_checks.get("svg", {}).get("valid"))
+    export_valid = bool(export_checks.get("png", {}).get("valid")) or \
+        bool(export_checks.get("pdf", {}).get("valid"))
+    deliverables_ok = svg_valid and export_valid
+    if not deliverables_ok:
+        all_issues.append({"level": "warning", "code": "export_failed",
+                           "msg": "editable SVG or its PNG/PDF export is missing or invalid",
+                           "hint": "keep the SVG and report the blocked export honestly"})
+    provisional = {"case_id": case_id, "status": "partial", "files": files,
+                   "entities": norm["entities"], "relations": norm["relations"],
+                   "changelog": changelog, "uncertainty": uncertainty,
+                   "exports": export_checks, "coverage": coverage_report, "limits": []}
+    _filled_probe, unfilled = fill_output_contract(output_contract, provisional)
+    if unfilled:
+        all_issues.append({"level": "warning", "code": "unfilled_output_contract",
+                           "msg": "output_contract field(s) without a value: "
+                                  + ", ".join(map(str, unfilled)),
+                           "hint": "map each contract key to a real artifact or value"})
+    status, status_reasons, status_counts = audit.derive_status(
+        has_content, all_issues, unfilled, deliverables_ok)
+
+    # ---- in-run baseline comparison (self-measured, never a platform score) ---
+    gain_report, gain_files = None, {}
+    try:
+        base_svg = baseline_mod.render_baseline_svg(norm, canvas)
+        os.makedirs(os.path.join(out_dir, "baseline"), exist_ok=True)
+        base_svg_path = os.path.join(out_dir, "baseline", "baseline.svg")
+        with open(base_svg_path, "w", encoding="utf-8") as f:
+            f.write(base_svg)
+        base_metrics = audit.measure_svg(base_svg)
+        try:
+            base_metrics["text_collisions"] = sum(
+                1 for i in validate.check_collisions(base_svg, norm, style)
+                if i["code"] in ("text_collision", "text_over_entity", "canvas_overflow"))
+        except Exception:
+            base_metrics["text_collisions"] = None
+        base_metrics["words_on_canvas"] = audit.layout_metrics(base_svg, canvas)["words_on_canvas"]
+        skill_metrics = audit.measure_svg(svg_text)
+        skill_metrics["text_collisions"] = sum(
+            1 for i in svg_issues if i["code"] in ("text_collision", "text_over_entity",
+                                                   "canvas_overflow"))
+        skill_metrics["words_on_canvas"] = metrics["words_on_canvas"]
+        skill_metrics["numbers_verified"] = num_summary.get("anchored", 0)
+        skill_metrics["sources_verified"] = src_summary.get("anchored", 0)
+        skill_metrics["checks_executed"] = len({i["code"] for i in all_issues} | {
+            "four_element_coverage", "source_anchoring", "number_anchoring",
+            "deterministic_re_render", "chart_value_readback", "export_verification",
+            "geometry_audit", "layout_metrics"})
+        gain_files = {"baseline_svg": "baseline/baseline.svg"}
+        # side-by-side vector preview: the real skill render next to the baseline
+        try:
+            cmp_svg = baseline_mod.compare_svg(svg_text, base_svg, canvas)
+            cmp_path = os.path.join(out_dir, "baseline", "gain_compare.svg")
+            with open(cmp_path, "w", encoding="utf-8") as f:
+                f.write(cmp_svg)
+            gain_files["side_by_side_svg"] = "baseline/gain_compare.svg"
+            if png_ok and os.environ.get("GA_GAIN_COMPARE_PNG", "1") != "0":
+                ok_c, _eng, _note = export_mod.render_png(
+                    cmp_path, os.path.join(out_dir, "baseline", "gain_compare.png"), None,
+                    dpi=max(96, int(canvas["dpi"]) // 2))
+                if ok_c:
+                    gain_files["side_by_side_png"] = "baseline/gain_compare.png"
+        except Exception as e:  # noqa: BLE001
+            gain_files["side_by_side_note"] = f"comparison preview unavailable: {e}"
+        gain_report = baseline_mod.build_gain_report(
+            norm, canvas, svg_text, skill_metrics, base_svg, base_metrics,
+            case_id, {"skill_svg": "graphical_abstract.svg", **gain_files})
+        write_json(gain_report, os.path.join(out_dir, "gain_report.json"))
+        files["gain_report"] = "gain_report.json"
+        for k in ("baseline_svg", "side_by_side_svg", "side_by_side_png"):
+            if k in gain_files:
+                files[k] = gain_files[k]
+    except Exception as e:  # noqa: BLE001 - the gain report must never break delivery
+        uncertainty.append({"gain_report": f"not produced: {e}"})
+
+    # ---- visual inspection record (honest: pending until a human/agent looks) --
+    inspection_path = next((p for p in (os.path.join(out_dir, "visual_inspection.json"),
+                                        os.path.join(work_dir, "visual_inspection.json"))
+                            if os.path.isfile(p)), os.path.join(out_dir, "visual_inspection.json"))
+    inspection = {"status": "pending", "artifacts": [
+        {"file": f, "sha256": _sha256_file(os.path.join(out_dir, f))}
+        for f in (files.get("png"), files.get("pdf")) if f and
+        os.path.isfile(os.path.join(out_dir, f))],
+        "note": "open the PNG/PDF and record what you saw; the runner cannot inspect itself"}
+    if os.path.isfile(inspection_path):
+        try:
+            inspection = read_json(inspection_path)
+        except Exception:
+            pass
+    write_json(inspection, os.path.join(out_dir, "visual_inspection.json"))
+    if inspection.get("status") != "performed":
+        uncertainty.append({"visual_inspection": "pending: open graphical_abstract.png and "
+                                                 "record the observation in visual_inspection.json"})
+
+    # ---- unfinished-marker scan (fail-closed) ---------------------------------
+    placeholders = audit.placeholder_scan({k: v for k, v in (
+        ("title", norm.get("title")), ("question", norm["question"]),
+        ("method", norm["method"]), ("results", norm["results"]),
+        ("conclusion", norm["conclusion"])) if v})
+    if placeholders:
+        all_issues.append({"level": "warning", "code": "placeholder_text",
+                           "msg": f"{len(placeholders)} unfinished marker(s): "
+                                  + ", ".join(p["path"] for p in placeholders[:5])})
+
     result = {
         "case_id": case_id,
         "status": status,
+        "status_policy": audit.STATUS_POLICY,
+        "status_reasons": status_reasons,
+        "status_counts": status_counts,
         "title": norm["title"],
         "layout": scene["layout"],
         "canvas": canvas,
@@ -861,7 +1096,12 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
         "numbers": numbers,
         "files": files,
         "checks": {"issues": all_issues, "summary": validate.summarize(all_issues),
-                   "scene": scene_issues, "svg": svg_issues, "structure": struct_issues},
+                   "scene": scene_issues, "svg": svg_issues, "structure": struct_issues,
+                   "coverage": coverage_issues, "layout": audit.layout_issues(metrics)},
+        "coverage": coverage_report,
+        "layout_metrics": metrics,
+        "gain_evidence_report": gain_report,
+        "visual_inspection": inspection,
         "exports": export_checks,
         "source_check": {"summary": src_summary},
         "number_check": {"summary": num_summary},
@@ -878,7 +1118,10 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
         "gain_evidence": gain_evidence,
         "auto_changes": auto_changes,
         "uncertainty": uncertainty,
-        "limits": [i for i in all_issues if i["level"] in ("error", "warning")],
+        "limits": [i for i in all_issues if i["level"] == "error"
+                   or (i["level"] == "warning" and i.get("code") in audit.BLOCKING_WARN_CODES)],
+        "warnings": [i for i in all_issues if i["level"] == "warning"
+                     and i.get("code") not in audit.BLOCKING_WARN_CODES],
         "human_confirm": [
             "verify every panel wording, entity and relation against the source material",
             "verify numeric values, units, legend and baseline against the source",
@@ -888,6 +1131,7 @@ def run(norm, case_id, output_contract, work_dir, out_dir, input_dir="/input",
     filled, unfilled = fill_output_contract(output_contract, result)
     result["output_contract"] = filled
     result["unfilled_output_contract"] = unfilled
+    result["output_contract_raw"] = output_contract
 
     # 16-point rubric self-audit (mechanical pass/fail + evidence pointers)
     result["rubric16"] = validate.rubric16(result, norm, scene, export_checks)
@@ -969,17 +1213,31 @@ def main():
         print(json.dumps(checks, ensure_ascii=False, indent=2))
         return 0 if all(c.get("exists", c.get("importable", True)) for c in checks) else 1
 
+    case, task, case_id, contract, materials = load_case(args.case, args.task)
+
+    # a missing/corrupt spec must still leave an honest result.json behind
     if not args.spec or not os.path.exists(args.spec):
-        print(json.dumps({"error": "spec.json not found; provide --spec"}, ensure_ascii=False))
+        result = emergency_result(case_id, contract, args.out,
+                                  "spec.json not found; the agent never wrote /app/work/spec.json")
+        print(json.dumps({"error": "spec.json not found; provide --spec",
+                          "status": result["status"]}, ensure_ascii=False))
+        return 2
+    try:
+        spec = read_json(args.spec)
+    except Exception as e:  # noqa: BLE001 - invalid JSON must not crash the run
+        result = emergency_result(case_id, contract, args.out, f"spec.json unreadable: {e}")
+        print(json.dumps({"error": f"spec.json unreadable: {e}",
+                          "status": result["status"]}, ensure_ascii=False))
         return 2
 
-    spec = read_json(args.spec)
     spec_path = os.path.abspath(args.spec)
     norm, issues = extract.normalize_spec(spec)
     norm["_normalize_issues"] = issues
     norm["_spec_path"] = spec_path
-    case, task, case_id, contract, materials = load_case(args.case, args.task)
-    norm.setdefault("materials", materials)
+    # the spec's own list wins; otherwise fall back to case.json (the spec
+    # normalizer always creates an empty list, so setdefault would never fire)
+    if not norm.get("materials"):
+        norm["materials"] = list(materials)
     try:
         result = run(norm, case_id, contract, args.work, args.out, args.input)
     except Exception as e:

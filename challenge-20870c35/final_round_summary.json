@@ -1,0 +1,73 @@
+{
+  "cid": "challenge-20870c35",
+  "install_root": "/tmp/zzu/work/challenge-20870c35/submission",
+  "files": 41,
+  "bytes": 295546,
+  "skill_md_bytes": 8716,
+  "tests_before": {
+    "run_tests": "all local tests passed",
+    "test_v2": "all v2 tests passed",
+    "test_gain_check": "all gain_check tests passed",
+    "test_adapt": "all adapt tests passed",
+    "test_autopilot": "1 flaky failure ('no-plan pdf exists', LibreOffice profile lock) on first run; passed on rerun",
+    "test_skill_consistency": "all passed"
+  },
+  "tests_after": {
+    "run_tests": "25 PASS / 0 FAIL",
+    "test_v2": "11 PASS / 0 FAIL",
+    "test_gain_check": "17 PASS / 0 FAIL",
+    "test_adapt": "10 PASS / 0 FAIL",
+    "test_autopilot": "26 PASS / 0 FAIL",
+    "test_skill_consistency": "67 PASS / 0 FAIL",
+    "test_status_closure": "22 PASS / 0 FAIL (new suite)",
+    "total": "178 PASS / 0 FAIL",
+    "py_compile": "all .py compiled"
+  },
+  "e2e": {
+    "status": "success",
+    "artifacts": [
+      "talk.pptx (9 slides, 9 notes)",
+      "talk.pdf (1018 chars, CJK present)",
+      "talk_p-1..9.png",
+      "result.json (contract 7/7, closure 9 pass/1 warn/0 fail, gain 5/5 vs baseline 0/5)",
+      "gain_report.json",
+      "notes.md",
+      "qa.md",
+      "evidence.json",
+      "timing.json",
+      "timing.csv",
+      "tradeoffs.md",
+      "deliverable.md",
+      "plan.json"
+    ],
+    "fault_injection": {
+      "autopilot": "partial + autopilot_seed_not_rewritten",
+      "qa_empty": "partial + qa_missing",
+      "contract_unfilled": "partial + contract_field_missing",
+      "forced_crash": "failed + result.json with traceback (TALK_DEADLINE=abc)"
+    }
+  },
+  "changes": [
+    "status model: failed=error/no deck; partial=gap (missing section, no QA, notes/placeholder/render verification failure, partial plan, autopilot seed, unfilled contract); success otherwise; advisory warnings listed separately; output_contract status enum mapping",
+    "closure.py: 10-item rubric-loop record (goal/audience/narrative/page claim/notes/QA/conclusion strength/evidence binding/render/timing) in result.json and deliverable.md",
+    "new checks: arc_order, qa_missing, qa_category_missing, audience_concern_uncovered, conclusion_above_evidence, notes_missing_key_number, goal_vague, audience_profile_mismatch, audience_no_focus_questions, material_missing, render_unavailable",
+    "in-run A/B gain report: gain_report.json + result.gain_report with baseline vs skill issue counts and 5 planted defects; labelled self-test control",
+    "SKILL.md 15291 -> 8716 bytes: Workflow/Validation/Failure modes/Budget + compact plan skeleton; details moved to references/plan-format.md, check-codes.md, method.md",
+    "exception hardening: last-resort failed result.json with traceback; CJK/Latin font fallback chain (fonts.py); LibreOffice private-profile retry; stale artifact cleanup; missing-material warning",
+    "contract mirroring: substring heuristics for unknown artifact keys; special result-field keys (status/sources/uncertainty/changelog) filled instead of null",
+    "docs: README rewritten, SUBMISSION.md added (rubric->evidence index, boundaries), examples regenerated with closure/gain report",
+    "deck: drop empty layout placeholders after building (clean editable deck); verify_deck flags empty placeholders outside starting-deck mode"
+  ],
+  "expected_gain": {
+    "low": 2,
+    "high": 6,
+    "confidence": "medium (0.6): based on local synthetic cases and rule-level comparison; official fixed cases cannot be run locally"
+  },
+  "risks": [
+    "gap classification may still downgrade an acceptable delivery to partial if a real gap is debatable (mitigated: only 11 codes are gaps)",
+    "PDF text-layer problems trigger pdf_claims_missing -> partial even when PNG looks fine",
+    "DeepSeek may not read references/plan-format.md before writing plan.json; SKILL keeps a compact skeleton as fallback",
+    "in-run gain report is a self-test control, not the platform baseline; no official score is claimed",
+    "LLM-judge preference for the closure table is unknown"
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "cid": "challenge-1bd90d8a",
+  "install_root": "/tmp/zzu/work/challenge-1bd90d8a/submission",
+  "files": 33,
+  "bytes": 317920,
+  "skill_md_bytes": 7678,
+  "tests_before": "20/20 passed",
+  "tests_after": "25/25 passed",
+  "e2e": {
+    "status": "complete",
+    "artifacts": [
+      "result.json",
+      "figure.svg",
+      "figure.png",
+      "figure.pdf",
+      "figure.pptx",
+      "mapping.csv",
+      "mapping.json",
+      "cell_index.json",
+      "checks.json",
+      "spec.json",
+      "chart_data.csv",
+      "run_command.txt",
+      "gain_report.json",
+      "baseline/baseline.png",
+      "caption.txt",
+      "report.md",
+      "reproduce.json",
+      "edit mode: edited.svg/edited.pdf/edited.png/edit_record.json"
+    ],
+    "checks": "28 pass / 0 fail",
+    "deliverables_openable": "4/4 (svg parsed with <text>, png decoded, pdf header+trailer, pptx valid OOXML)",
+    "gain_evidence": "measured (bindings 0->15, mapping 0->3, checks 0->28)",
+    "restyle": "data_unchanged=true",
+    "concurrency": "3 parallel edit runs complete"
+  },
+  "changes": [
+    "reorganized runtime into submission/ (33 UTF-8 text files, 317520 bytes, no binaries)",
+    "SKILL.md rewritten 13037->7678 bytes with Workflow/Validation/Failure modes/Budget; details moved to references/method.md",
+    "status gate: hard checks + non-empty output_contract + deliverables that really open; case_status aligned; status_reason added",
+    "bidirectional mapping: cell_index.json (cell->marks) + bidirectional_mapping_resolvable check (hard)",
+    "in-run same-input gain evidence: figskill/naive.py + figskill/gain.py -> gain_report.json + baseline/ previews",
+    "early result skeleton (--init) and failure fallback result.json (figskill/skeleton.py)",
+    "reproducibility artifacts: spec.json, chart_data.csv, run_command.txt",
+    "edit mode: quoted-source-text salvage, palette-named replacement -> set_palette, private LibreOffice profile, preview gate",
+    "run.py entry shim callable from any working directory",
+    "tests: 5 new cases, import path moved to submission/"
+  ],
+  "expected_gain": {
+    "low": 0.5,
+    "high": 3.0,
+    "confidence": "medium-low (~55%)"
+  },
+  "risks": [
+    "unknown output_contract fields now degrade status to incomplete (honest, but may cost completion points)",
+    "edit mode reports partial when no SVG renderer exists in the official image",
+    "gain numbers are same-machine self-tests, not official benchmark scores",
+    "LLM-judge variance is about +/-6 points, larger than the expected gain"
+  ]
+}

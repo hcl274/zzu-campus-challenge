@@ -20,18 +20,18 @@
     },
     "auto_consistency_checks": {
       "baseline": 0,
-      "skill": 27
+      "skill": 28
     },
-    "manual_fixes_to_parity": {
-      "baseline_towards_skill": 0,
+    "manual_edits_to_parity": {
+      "baseline_towards_skill": 47,
       "skill": 1
     },
     "runtime_seconds": {
-      "baseline": 1.24,
-      "skill": 3.31
+      "baseline": 1.4,
+      "skill": 5.23
     }
   },
   "same_input_same_export_set": true,
-  "skill_artifacts_dir": "evidence/cases/d2-dose-line/out-skill",
-  "baseline_artifacts_dir": "evidence/cases/d2-dose-line/baseline"
+  "skill_artifacts_dir": "../evidence/cases/d2-dose-line/out-skill",
+  "baseline_artifacts_dir": "../evidence/cases/d2-dose-line/baseline"
 }

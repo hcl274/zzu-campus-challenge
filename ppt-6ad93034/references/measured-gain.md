@@ -115,3 +115,19 @@ python3 scripts/selftest.py  [--fixtures fixtures] [--json selftest-report.json]
 如实三态）可达标，且相对「按段落整段搬运」的确定性代理在页数约束上有区分度。v1 75.0 / v2 65.6667 /
 v3 67.3333 是平台实测、如实记录；v4 没有任何官方分数，收益为设计推断，**平台实测前不宣称分数**，
 官方分数以平台评测为准。本文件**不**是页面质量、效率或官方得分的证据。
+
+## v5：同运行内基线对照（2026-12-15 新增）
+
+除开发期的 `gain_check.py` 外，v5 提供运行时对照命令：
+
+```bash
+python3 /skills/weekly-skill/scripts/deck.py gain --case C --task T --template TPL \
+  --materials M --work W --outputs O
+```
+
+- 基线：同模板、同渲染器下把材料语料**按段落整段搬运**成一页一段（不取舍/无证据/无备注/无图表绑定）。
+- 指标与实测（synthetic fixture，8 页 vs 20 段）：主张式标题页 8 vs 1、证据页 8 vs 0、备注页 8 vs 0、
+  备注字数 730 vs 0、页数 8 vs 20（约束 6–10）、估算溢出页 0 vs 19、超容量页 0 vs 0。
+- 并排预览：`gain/compare-NN.png`（左本 Skill / 右基线），无 Pillow 时只列路径。
+- 口径不变：基线是**确定性代理**，不是平台 base-agent；上表只证明结构差异，不证明页面审美、
+  科学质量或返工轮次的改善，更不是官方分数。

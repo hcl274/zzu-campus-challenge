@@ -1,7 +1,7 @@
 {
   "all_pass": true,
   "counts": {
-    "pass": 27,
+    "pass": 28,
     "fail": 0,
     "warn": 0,
     "unverified": 0
@@ -308,6 +308,18 @@
       "evidence": null,
       "class": "labels",
       "severity": "soft"
+    },
+    {
+      "check": "bidirectional_mapping_resolvable",
+      "result": "pass",
+      "note": "5 plotted marks resolve to 5 source cells; reverse index written to cell_index.json",
+      "evidence": {
+        "plotted_marks": 5,
+        "source_cells": 5,
+        "marks_without_cell": []
+      },
+      "class": "encoding",
+      "severity": "hard"
     }
   ]
 }

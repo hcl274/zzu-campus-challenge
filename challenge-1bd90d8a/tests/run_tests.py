@@ -17,7 +17,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# the runtime package lives in submission/ (the installed skill root)
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "submission"))  # runtime package first
 
 from figskill.run import run_pipeline  # noqa: E402
 
@@ -487,6 +489,123 @@ def test_stats_raw_replicates():
     return s
 
 
+def test_contract_gap_degrades_status():
+    """A contract field with no value must block `complete` and be named."""
+    contract = _contract()
+    contract["reviewer_notes"] = ""      # the pipeline cannot fill this field
+    case = {
+        "case_id": "SYN-contract-021", "synthetic_data": True,
+        "task_instruction": "Bar chart with SD error bars.",
+        "materials": [{"filename": "d.csv",
+                       "text": "Group,Value,SD\nA,10,1.0\nB,6,0.8\nC,14,1.2\n"}],
+        "chart_type": "bar", "output_contract": contract,
+    }
+    s = _run("contract_gap", case)
+    assert s["checks_fail"] == 0, s["checks"]
+    result = json.loads((OUT / "contract_gap" / "out" / "result.json").read_text())
+    assert result["status"] == "incomplete", result["status"]
+    assert any("reviewer_notes" in r for r in result["status_reason"]), result["status_reason"]
+    assert result["case_status"] == "incomplete"
+    return s
+
+
+def test_bidirectional_mapping_index():
+    """mapping.csv (mark -> cell) and cell_index.json (cell -> marks) agree."""
+    case = {
+        "case_id": "SYN-bimap-022", "synthetic_data": True,
+        "task_instruction": "Grouped bar chart with SD error bars.",
+        "materials": [{"filename": "d.csv",
+                       "text": "Group,A,B\nWT,10,7\nKO,6,11\nOE,14,9\n"}],
+        "chart_type": "bar", "output_contract": _contract(),
+    }
+    s = _run("bimap", case)
+    assert s["checks_fail"] == 0, s["checks"]
+    assert s["checks"]["bidirectional_mapping_resolvable"] == "pass"
+    out = OUT / "bimap" / "out"
+    idx = json.loads((out / "cell_index.json").read_text(encoding="utf-8"))
+    assert idx["counts"]["cells_indexed"] > 0
+    assert idx["counts"]["marks_without_cell"] == 0
+    result = json.loads((out / "result.json").read_text(encoding="utf-8"))
+    assert result["bidirectional_mapping"]["marks_without_cell"] == []
+    assert (out / "spec.json").exists() and (out / "chart_data.csv").exists()
+    return s
+
+
+def test_gain_report_measured():
+    """The in-run baseline comparison is measured from real files on both sides."""
+    case = {
+        "case_id": "SYN-gain-023", "synthetic_data": True,
+        "task_instruction": "Bar chart with SD error bars.",
+        "materials": [{"filename": "d.csv",
+                       "text": "Group,Value,SD\nA,10,1.0\nB,6,0.8\nC,14,1.2\n"}],
+        "chart_type": "bar", "output_contract": _contract(),
+    }
+    s = _run("gain", case)
+    out = OUT / "gain" / "out"
+    g = json.loads((out / "gain_report.json").read_text(encoding="utf-8"))
+    assert g["status"] == "measured" and g["self_test"] is True
+    m = g["metrics"]
+    assert m["editable_text_after_one_shot"] == {"baseline": False, "skill": True}
+    assert m["source_bindings"]["skill"] > 0 and m["source_bindings"]["baseline"] == 0
+    assert m["element_to_cell_mapping_rows"]["skill"] > 0
+    assert m["automated_consistency_checks"]["skill"] > 0
+    assert m["manual_edits_to_parity"]["baseline_towards_skill"] > 0
+    assert (out / "baseline" / "baseline.png").exists()
+    result = json.loads((out / "result.json").read_text(encoding="utf-8"))
+    assert result["gain_evidence"]["status"] == "measured"
+    return s
+
+
+def test_deliverable_gate_rejects_broken_files(tmp=None):
+    """A truncated export is reported instead of being called complete."""
+    import tempfile
+    from figskill.result import _artifact_gate
+    with tempfile.TemporaryDirectory() as td:
+        d = Path(td)
+        (d / "figure.svg").write_text("<svg xmlns=\"http://www.w3.org/2000/svg\"><text>x</text></svg>",
+                                      encoding="utf-8")
+        (d / "figure.pdf").write_bytes(b"%PDF-1.4 truncated")
+        from PIL import Image
+        Image.new("RGB", (40, 30), "white").save(d / "figure.png")
+        gate = _artifact_gate(d, {"svg": str(d / "figure.svg"),
+                                  "pdf": str(d / "figure.pdf"),
+                                  "png": str(d / "figure.png")})
+        assert gate["problems"], gate
+        assert any("figure.pdf" in p for p in gate["problems"])
+        assert gate["files"]["svg"]["openable"] and gate["files"]["png"]["openable"]
+        assert not gate["files"]["pdf"]["openable"]
+    return True
+
+
+def test_early_skeleton_and_failure_result():
+    """--init writes an honest placeholder; a broken run still leaves result.json."""
+    from figskill import run as runmod
+    base = OUT / "skeleton"
+    base.mkdir(parents=True, exist_ok=True)
+    case = {
+        "case_id": "SYN-skel-024", "synthetic_data": True,
+        "task_instruction": "Bar chart.",
+        "materials": [{"filename": "d.csv", "text": "Group,Value\nA,1\nB,2\n"}],
+        "chart_type": "bar", "output_contract": _contract(),
+    }
+    (base / "case.json").write_text(json.dumps(case, ensure_ascii=False), encoding="utf-8")
+    out = base / "out"
+    rc = runmod.main(["--input", str(base), "--out", str(out), "--init"])
+    assert rc == 0
+    skel = json.loads((out / "result.json").read_text(encoding="utf-8"))
+    assert skel["status"] == "incomplete" and skel["stage"] == "skeleton"
+    assert skel["case_id"] == "SYN-skel-024"
+    assert set(skel) >= set(case["output_contract"])
+
+    # a run that cannot even read the case must still leave a result.json
+    out2 = base / "out-fail"
+    rc = runmod.main(["--input", str(base / "missing.json"), "--out", str(out2)])
+    assert rc == 1
+    failed = json.loads((out2 / "result.json").read_text(encoding="utf-8"))
+    assert failed["status"] == "failed"
+    return True
+
+
 def main() -> int:
     shutil.rmtree(OUT, ignore_errors=True)
     tests = [
@@ -498,6 +617,9 @@ def main() -> int:
         test_edit_mode_roundtrip, test_pdf_table_material,
         test_stats_raw_replicates, test_in_cell_error_strings,
         test_pptx_export_and_cjk, test_y_range_constraint_clips_honestly,
+        test_contract_gap_degrades_status, test_bidirectional_mapping_index,
+        test_gain_report_measured, test_deliverable_gate_rejects_broken_files,
+        test_early_skeleton_and_failure_result,
     ]
     results = []
     for t in tests:
