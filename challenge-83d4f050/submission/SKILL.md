@@ -36,12 +36,12 @@ materials from case.json (PDFs are the real source); work `/app/work`; output
 2. 读全部材料文件；PDF 用平台 PDF 工具读实际页，抽取文本存 `/app/work/materials_extracted.txt`；每条事实记 locator+quote。
 3. 中文动词按**附录 A** 归一为关系类型；英文按 **§2** 语法表。
 4. 写 `/app/work/spec.json`：每个实体/每条边必带 `sources:[{locator,quote}]`，quote 为材料**逐字**引用，禁止伪造/拼凑；方向不明用 `regulates`+`uncertainty`，**绝不猜符号**。
-5. 把 task.md「必须覆盖项」抄入 `spec.required`（实体/边/分支/反馈环/图例项/导出格式，每项 ≤8 条）。
-6. 数值入 `attrs:{name:{value,unit,source}}`；颜色/线宽/大小映射写 `spec.data_encoding`。
+5. （可选）把 task.md「必须覆盖项」抄入 `spec.required`：只写**能精确匹配**的项——kind 用 entity/relation/compartment/branch/feedback/legend/format（代码也认 节点/边/关系/图例项/反馈环/分支/格式 等别名），match 写实体 label、关系 id 或英文 type、区室 label、格式名；拿不准就整条省略或写裸字符串，绝不写「TNF-α 信号」这类自由短语。
+6. 数值入 `attrs:{name:{value,unit,source}}`——**只写材料文本中逐字出现的数值**（门禁会核对）；由图表/图注推算的数值标 `derived:true`；材料没有数值就不要 attrs。确有颜色/线宽/大小编码时才写 `spec.data_encoding`（各值必须与实体 style 完全一致），否则省略。
 7. 运行 `python3 /skills/weekly-skill/src/runner.py --spec /app/work/spec.json`（其余按运行时契约；PDF 文本加 `--extra-material /app/work/materials_extracted.txt`；编辑加 `--edit-input <给定文件>`）。
-8. 读 result.json，只修 `checks.issues` 中 `level=error` 的项（补 quote、给方向、改 compartment），改后重跑，**最多重跑 2 次**。
+8. 读 result.json，修到 `checks.summary.errors==0`；warning 逐条修复或在 human_confirm 说明保留理由；改后重跑，**直到 clean**（预算内不限轮次，正常 1-3 轮；≥4 轮说明 spec 有系统性错误，回头重读材料）。
 9. 核对交付：`files.svg/png/pdf/drawio` 存在、`exports.*.valid==true`、`direction_audit` 各边 status 为 verified/corrected（corrected=已自动修复记录）、看懂 `quality`。
-10. 部分完成也交付：`status=partial` 是诚实结果；限制与异常写 human_confirm，绝不伪造。
+10. 交付目标永远是 `status=success`（0 error 0 warning）；只有**预算耗尽**或材料确实残缺时才以 partial 交付并写明原因——partial 表示未完成，不要主动选择它。
 
 ## §2 核心规范（查询用，表格压缩）
 
@@ -119,13 +119,13 @@ PTM 徽标见 §2.2 徽标列，画在目标节点。图例由图自动生成，
 - 预算 64 请求/900 s/16384 tokens/响应。阶段配额：读材料+PDF ≤15；写 spec ≤20；运行+几何检查 ≤8；修复 ≤2 轮；预留 3–5 次目检/重导出。**任一步超预算→按当前产物 partial 交付并写明**。
 - 早期落盘：runner 启动即写 partial result.json，构建成功自动覆盖；spec.json 随跑随存 `/app/work`。
 - 每次运行在 `/app/work/run_history.jsonl` 记一行（时间、status、error/warning 数、耗时、导出数）。
-- 修复最多 2 轮；修不完→partial+human_confirm。
+- 修复不设轮次上限（预算内），修到 0 error 0 warning；预算耗尽才 partial+human_confirm。
 
 ## §4 任务形态专节
 
 **A 新建**：空 spec 建图。`layout_type`：`compartments`（空间）/`flow`（调控）/`hierarchy`（嵌套）/`concept`（无向），不写自动。区室 `style.shape`：`"membrane"` 双层带 / `"nucleus"` 双膜 / 默认 box。
 
-**B 编辑给定图稿**：`spec.edits` + `--edit-input <给定文件>`，原位修改，未改对象 provably untouched（diff）。ops：`set_label` 改标签 / `move` 平移 / `recolor` 改色 / `set_edge` 改边 / `remove` 删元素。找不到目标→记 `not_found`，不静默；每步记入 changelog/diff。栅格图（PNG/JPG）→重建可编辑版并写入 human_confirm。
+**B 编辑给定图稿**：给定文件是 **SVG** 才用 `spec.edits` + `--edit-input <给定文件>`（原位修改，未改对象 provably untouched；ops：`set_label`/`move`/`recolor`/`set_edge`/`remove`；找不到目标→记 `not_found` 不静默）。给定文件是 **PNG/JPG/PDF/drawio** 时**不要传 --edit-input**：按其内容重建可编辑 SVG 并在 human_confirm 注明「原图为栅格/二进制，已重建」。
 
 **C 中文材料**：动词按附录 A 归一；方向审计支持中文句式。
 
@@ -139,7 +139,7 @@ PTM 徽标见 §2.2 徽标列，画在目标节点。图例由图自动生成，
 
 | 检查码 | 异常 | 处置 |
 |---|---|---|
-| `no_quote` / `direction_unverified` | 无 quote / quote 定不了方向 | 无 quote→灰虚线+?并补 quote；定不了方向→保留声明方向（info `direction_not_established`） |
+| `no_quote` / `direction_unverified` | 无 quote / quote 定不了方向 | 无 quote→灰虚线+?并补 quote；定不了方向→保留声明方向（info `direction_not_established`）；`direction_corrected` 已自动修复，仅 info |
 | `same_label_diff_category` | 同名异类 | info；拆实体或用 aliases/identifiers |
 | `opposite_sign` | 同对实体反向边 | 查材料；属实保留并 uncertainty，否则修 |
 | `receptor_off_membrane` | 跨膜实体不在膜区室 | error；改 compartment |

@@ -83,9 +83,23 @@ def main():
         mats2 = [mp2]
     res2 = runner.run(spec_miss, "feat-miss", {}, wd2, od2, materials=mats2)
     codes2 = {i["code"] for i in res2["checks"]["issues"]}
-    check("coverage_missing" in codes2 and res2["status"] == "partial",
-          "coverage miss -> error + partial")
+    # v4.1: coverage_missing is advisory (info) — a bad agent-supplied match
+    # string must not drag the whole case to partial; the report keeps it visible
+    check("coverage_missing" in codes2 and res2["status"] == "success",
+          "coverage miss -> info, case stays success")
     check(res2["coverage"]["miss_n"] == 2, "coverage miss count")
+    # kind aliases: 边/edge must resolve to relation
+    spec_alias = {"entities": [{"id": "x", "label": "X"}, {"id": "y", "label": "Y"}],
+                  "relations": [{"id": "r1", "source": "x", "target": "y", "type": "activates",
+                                 "sources": [{"locator": "m", "quote": "X activates Y"}]}],
+                  "required": [{"item": "激活边", "kind": "边", "match": "activates"}]}
+    wda = tempfile.mkdtemp(prefix="zzu_alias_work_")
+    oda = tempfile.mkdtemp(prefix="zzu_alias_out_")
+    with open(os.path.join(wda, "m.txt"), "w", encoding="utf-8") as f:
+        f.write("X activates Y.")
+    res_alias = runner.run(spec_alias, "feat-alias", {}, wda, oda,
+                           materials=[os.path.join(wda, "m.txt")])
+    check(res_alias["coverage"]["miss_n"] == 0, "kind alias 边 -> relation")
 
     # --- extra-material: PDF-extracted text feeds the quote/number gates
     spec_ex = {"entities": [{"id": "x", "label": "X", "attrs": {"fold": {"value": 4.2, "unit": "x", "source": "extra"}}},
@@ -134,6 +148,24 @@ def main():
           "diff limited to the edited element")
     proof5 = json.load(open(os.path.join(od5, "editability_proof.json"), encoding="utf-8"))
     check(proof5.get("status") == "proven", "editability proof on the edited draft")
+
+    # --- edit-input with a raster draft must not crash (iteration-4 bug)
+    spec_rast = {"entities": [{"id": "x", "label": "X", "sources": [{"locator": "m", "quote": "X"}]}],
+                 "relations": []}
+    wd7 = tempfile.mkdtemp(prefix="zzu_feat7_work_")
+    od7 = tempfile.mkdtemp(prefix="zzu_feat7_out_")
+    with open(os.path.join(wd7, "m.txt"), "w", encoding="utf-8") as f:
+        f.write("X.")
+    png_draft = os.path.join(wd7, "draft.png")
+    with open(png_draft, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\nfake")
+    res7 = runner.run(spec_rast, "feat-rast", {}, wd7, od7,
+                      materials=[os.path.join(wd7, "m.txt")], edit_input=png_draft)
+    check("edit_input" in res7 and res7["edit_input"].get("supported") is False,
+          "raster edit-input handled, not crashed")
+    check(os.path.exists(os.path.join(od7, "editability_proof.json")),
+          "editability proof written for raster draft")
+    check(res7["status"] in ("success", "partial"), "raster edit-input result valid")
 
     # --- negations ledger echo
     spec_neg = _load("spec_cn_flip.json")

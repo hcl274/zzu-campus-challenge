@@ -1,15 +1,53 @@
 {
   "entities": [
-    {"id": "x", "label": "X", "category": "protein"},
-    {"id": "y", "label": "Y", "category": "protein"}
+    {
+      "id": "x",
+      "label": "X",
+      "category": "protein",
+      "sources": [
+        {
+          "locator": "m",
+          "quote": "X activates Y"
+        }
+      ]
+    },
+    {
+      "id": "y",
+      "label": "Y",
+      "category": "protein",
+      "sources": [
+        {
+          "locator": "m",
+          "quote": "X activates Y"
+        }
+      ]
+    }
   ],
   "relations": [
-    {"id": "r1", "source": "x", "target": "y", "type": "activates",
-     "sources": [{"locator": "m", "quote": "X activates Y"}]}
+    {
+      "id": "r1",
+      "source": "x",
+      "target": "y",
+      "type": "activates",
+      "sources": [
+        {
+          "locator": "m",
+          "quote": "X activates Y"
+        }
+      ]
+    }
   ],
   "required": [
-    {"item": "Z 分支", "kind": "entity", "match": "Z"},
-    {"item": "抑制关系", "kind": "relation", "match": "inhibits"}
+    {
+      "item": "Z 分支",
+      "kind": "entity",
+      "match": "Z"
+    },
+    {
+      "item": "抑制关系",
+      "kind": "relation",
+      "match": "inhibits"
+    }
   ],
   "_material_text": "X activates Y."
 }

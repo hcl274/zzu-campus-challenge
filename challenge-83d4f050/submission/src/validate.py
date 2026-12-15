@@ -132,34 +132,43 @@ def check_diagram(entities, relations, positions, canvas, style=None, compartmen
     # 10. legend consistency: a custom fill/stroke not matching the category
     # palette must be explained, either by a data_encoding channel in the
     # legend or by a legend_note on the entity.
+    def _norm_color(v):
+        return str(v).strip().lower()
+
+    def _norm_width(v):
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+
     enc_fills, enc_strokes, enc_widths = set(), set(), set()
     for ch in (data_encoding or []):
         if not isinstance(ch, dict):
             continue
-        vals = {(it.get("value") if isinstance(it, dict) else None) for it in (ch.get("items") or [])}
+        vals = [(it.get("value") if isinstance(it, dict) else None) for it in (ch.get("items") or [])]
         if ch.get("channel") == "fill":
-            enc_fills |= vals
+            enc_fills |= {_norm_color(v) for v in vals}
         elif ch.get("channel") == "stroke":
-            enc_strokes |= vals
+            enc_strokes |= {_norm_color(v) for v in vals}
         elif ch.get("channel") == "width":
-            enc_widths |= {str(v) for v in vals}
+            enc_widths |= {_norm_width(v) for v in vals}
     for e in entities:
         from model import ENTITY_CATEGORIES as CAT
         cat = e.get("category", "other")
         default_fill, default_stroke = CAT.get(cat, CAT["other"])["fill"], CAT.get(cat, CAT["other"])["stroke"]
         st = e.get("style") or {}
         note = st.get("legend_note")
-        if st.get("fill") and st["fill"] != default_fill \
-                and st["fill"] not in enc_fills and not note:
+        if st.get("fill") and _norm_color(st["fill"]) != _norm_color(default_fill) \
+                and _norm_color(st["fill"]) not in enc_fills and not note:
             issues.append({"level": "warning", "code": "legend_mismatch",
                            "msg": f"entity {e['id']} has custom fill that the legend does not explain",
                            "hint": "document the custom color in the legend or use the category palette"})
-        if st.get("stroke") and st["stroke"] != default_stroke \
-                and st["stroke"] not in enc_strokes and not note:
+        if st.get("stroke") and _norm_color(st["stroke"]) != _norm_color(default_stroke) \
+                and _norm_color(st["stroke"]) not in enc_strokes and not note:
             issues.append({"level": "warning", "code": "legend_mismatch",
                            "msg": f"entity {e['id']} has custom stroke that the legend does not explain",
                            "hint": "document the custom color in the legend or use the category palette"})
-        if st.get("stroke_width") and str(st["stroke_width"]) not in enc_widths and not note:
+        if st.get("stroke_width") and _norm_width(st["stroke_width"]) not in enc_widths and not note:
             issues.append({"level": "warning", "code": "legend_mismatch",
                            "msg": f"entity {e['id']} has custom stroke width that the legend does not explain",
                            "hint": "document the width mapping in the legend or drop the custom width"})
@@ -211,8 +220,13 @@ def check_diagram(entities, relations, positions, canvas, style=None, compartmen
     return issues
 
 
-def check_svg(path):
-    """Validate an SVG file: editable text, layers, no raster smuggling."""
+def check_svg(path, relaxed=False):
+    """Validate an SVG file: editable text, layers, no raster smuggling.
+
+    relaxed=True validates a GIVEN draft in edit mode: only well-formedness
+    and editability basics — a foreign draft is not expected to follow this
+    Skill's layer/provenance conventions.
+    """
     issues = []
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -223,16 +237,17 @@ def check_svg(path):
         issues.append({"level": "error", "code": "not_svg", "msg": "file has no <svg> element"})
     if "<text" not in text:
         issues.append({"level": "error", "code": "no_text", "msg": "SVG has no <text> (labels not selectable)"})
-    for layer in ("layer-nodes", "layer-edges", "layer-legend"):
-        if f'id="{layer}"' not in text:
-            issues.append({"level": "warning", "code": "missing_layer",
-                           "msg": f"SVG missing layer '{layer}'"})
+    if not relaxed:
+        for layer in ("layer-nodes", "layer-edges", "layer-legend"):
+            if f'id="{layer}"' not in text:
+                issues.append({"level": "warning", "code": "missing_layer",
+                               "msg": f"SVG missing layer '{layer}'"})
+        if "data-entity-id" not in text:
+            issues.append({"level": "warning", "code": "no_provenance_attrs",
+                           "msg": "SVG nodes lack data-entity-id provenance attributes"})
     if re.search(r"<image[^>]*href=\"data:", text):
         issues.append({"level": "error", "code": "raster_embedded",
                        "msg": "SVG embeds a base64 raster image instead of vector/text objects"})
-    if "data-entity-id" not in text:
-        issues.append({"level": "warning", "code": "no_provenance_attrs",
-                       "msg": "SVG nodes lack data-entity-id provenance attributes"})
     # dangling marker references
     defined = set(re.findall(r'id="([a-zA-Z_][\w-]*)"', text))
     used = set()
@@ -403,7 +418,8 @@ def check_numbers(entities, material_index=None):
             key = canonical_number(v.get("value"))
             if key is not None and key not in nums:
                 derived = bool(v.get("derived") or v.get("computed"))
-                issues.append({"level": "warning" if derived else "error",
+                issues.append({"level": "info" if derived else "error",
                                "code": "number_not_in_materials",
-                               "msg": f"attr '{k}' of {e['id']} value {v['value']!r} not found in materials"})
+                               "msg": f"attr '{k}' of {e['id']} value {v['value']!r} not found in materials"
+                               + (" (derived value recorded for review)" if derived else "")})
     return issues

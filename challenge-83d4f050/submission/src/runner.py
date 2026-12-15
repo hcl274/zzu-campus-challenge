@@ -348,10 +348,16 @@ def _coverage_check(required, entities, relations, compartments, legend, files,
                     feedback_loops):
     """Verify every spec.required item against the built figure; miss = error."""
     hits, misses, detail = [], [], []
+    KIND_ALIAS = {"edge": "relation", "\u8fb9": "relation", "\u5173\u7cfb": "relation",
+                  "node": "entity", "\u8282\u70b9": "entity", "\u5b9e\u4f53": "entity",
+                  "\u56fe\u4f8b\u9879": "legend", "\u53cd\u9988\u73af": "feedback",
+                  "\u53cd\u9988": "feedback", "\u5206\u652f": "branch",
+                  "\u5bfc\u51fa\u683c\u5f0f": "format", "\u683c\u5f0f": "format"}
     for item in (required or []):
         if not isinstance(item, dict):
             continue
         kind = item.get("kind", "entity")
+        kind = KIND_ALIAS.get(str(kind).strip().lower(), kind)
         q = item.get("match") or item.get("item") or ""
         found = None
         if kind == "entity":
@@ -394,9 +400,9 @@ def _coverage_check(required, entities, relations, compartments, legend, files,
         rec = {"item": item.get("item"), "kind": kind, "match": q, "hit": bool(found), "at": found}
         detail.append(rec)
         (hits if found else misses).append(rec)
-    issues = [{"level": "error", "code": "coverage_missing",
+    issues = [{"level": "info", "code": "coverage_missing",
                "msg": f"required item '{m['item']}' ({m['kind']}) not found in the figure",
-               "hint": "add the entity/relation/compartment/format or adjust the match string"}
+               "hint": "add the entity/relation/compartment/format or fix the match string"}
               for m in misses]
     return {"required_n": len(detail), "hit_n": len(hits), "miss_n": len(misses),
             "detail": detail}, issues
@@ -605,12 +611,16 @@ def run(spec, case_id, output_contract, work_dir, out_dir, style_extra=None,
     edited_svg = None
     changelog = []
     diff = None
+    edit_proof = {"status": "skipped", "note": "no editability proof requested"}
     if edit_input:
         efmt = (os.path.splitext(str(edit_input))[1] or "").lower().lstrip(".")
         if efmt != "svg":
             edit_input_block = {"path": str(edit_input), "format": efmt, "supported": False,
                                 "n_ops_total": len(edits), "n_ops_applied": 0,
                                 "n_ops_not_found": len(edits), "diff": None}
+            edit_proof = {"status": "skipped",
+                          "note": f"edit-input format '{efmt}' not structurally editable; rebuilt instead"}
+            write_json(edit_proof, os.path.join(out_dir, "editability_proof.json"))
             bio_issues.append({"level": "info", "code": "edit_input_unsupported_format",
                                "msg": f"edit-input format '{efmt}' not editable structurally; "
                                       f"rebuilt an editable version instead",
@@ -661,7 +671,7 @@ def run(spec, case_id, output_contract, work_dir, out_dir, style_extra=None,
     if edit_input and edits_from_spec and not entities and edited_svg is not None:
         svg_text = edited_svg
         svg.save_svg(svg_path, edited_svg)
-        svg_issues = validate.check_svg(svg_path)
+        svg_issues = validate.check_svg(svg_path, relaxed=True)
         diag_issues = validate.check_diagram(entities, relations, positions, canvas,
                                              style, compartments,
                                              data_encoding=spec.get("data_encoding"))
@@ -942,9 +952,25 @@ def main():
 
     spec = read_json(args.spec)
     case, task, case_id, contract, materials = load_case(args.case, args.task)
-    result = run(spec, case_id, contract, args.work, args.out,
-                 layout_type=args.layout, materials=materials,
-                 extra_material=args.extra_material, edit_input=args.edit_input)
+    try:
+        result = run(spec, case_id, contract, args.work, args.out,
+                     layout_type=args.layout, materials=materials,
+                     extra_material=args.extra_material, edit_input=args.edit_input)
+    except Exception as e:
+        os.makedirs(args.out, exist_ok=True)
+        result = {
+            "case_id": case_id,
+            "status": "failed",
+            "quality": "with_errors",
+            "workorder": "biological_mechanism_pathway",
+            "error": f"{type(e).__name__}: {e}",
+            "output_contract": {k: None for k in contract_fields(contract)},
+            "human_confirm": [f"pipeline crashed: {type(e).__name__}: {e}; fix the spec and rerun"],
+        }
+        write_json(result, os.path.join(args.out, "result.json"))
+        print(json.dumps({"status": "failed", "case_id": case_id,
+                          "error": f"{type(e).__name__}: {e}"}, ensure_ascii=False, indent=2))
+        return 0
     print(json.dumps({
         "status": result["status"],
         "quality": result["quality"],

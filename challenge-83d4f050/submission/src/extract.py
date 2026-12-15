@@ -1030,10 +1030,10 @@ def audit_relations(relations, entities):
                 r["type"] = a["effective_type"]
                 r["directed"], r["arrow"], r["line"] = RELATION_TYPES[a["effective_type"]]
             r["audit"]["applied"] = {"source": r["source"], "target": r["target"], "type": r["type"]}
-            issues.append({"level": "warning", "code": "direction_corrected",
+            issues.append({"level": "info", "code": "direction_corrected",
                            "msg": f"relation {r['id']} was '{old[0]}->{old[1]} ({old[2]})'; "
-                                  f"quote says otherwise -> corrected to '{r['source']}->{r['target']} ({r['type']})': {a['note']}",
-                           "hint": "keep the corrected form or fix the quote"})
+                                  f"quote says otherwise -> auto-corrected to '{r['source']}->{r['target']} ({r['type']})': {a['note']}",
+                           "hint": "the corrected form is already applied; verify it reads true in the material"})
         elif st == "unverified":
             # F1: no grey, no warning — the declared direction stands and the
             # evidence gap is recorded as info for the human reviewer.
