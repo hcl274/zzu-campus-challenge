@@ -86,15 +86,29 @@ verbatim (numbers absent from the quote are flagged `numeric_not_in_quote`);
 leave `y.min`/`y.max` as `null` for auto-range unless the source states the
 axis range; never invent numbers.
 
-When the material gives an actual table, bind the series to it by column name
-instead of retyping numbers — the engine then writes `data_map.json` mapping
-every bar/point to its table row and column:
+When the material gives an actual table **file** (csv/tsv/xlsx), copy it to
+`/app/work/materials/` and bind series to it by column name — **never retype
+the numbers into the spec**. The engine opens the file itself, reads the
+columns, computes aggregates, and writes `data_map.json` mapping every
+bar/point to its real 1-based file row, column and value (a reviewer can
+recompute any mark from the original table):
 
 ```json
-{"chart": {..., "data": {"categories": ["A", "B", "C"],
-  "columns": {"yield": [61.2, 74.8, 83.5], "yield_err": [1.1, 2.0, 1.5]}},
+{"chart": {..., "table": {"path": "materials/exp.csv"},
+  "x": {"label": "催化剂", "source": {"locator": "materials/exp.csv", "quote": "催化剂"}},
+  "y": {"label": "产率 %", "source": {"locator": "materials/exp.csv", "quote": "产率"}},
   "series": [{"id": "s1", "label": "产率", "column": "yield",
-              "error_column": "yield_err", "source": {…}}]}}
+              "error_column": "sd", "source": {"locator": "materials/exp.csv",
+              "quote": "<verbatim numbers from the file>"}}]}}
+
+For raw replicate rows, let the engine compute the statistic (mean±sd,
+mean±sem, sum, n) — the spec never contains computed numbers:
+
+```json
+{"chart": {..., "table": {"path": "materials/exp.csv"},
+  "aggregate": {"group": "group", "value": "value", "stat": "mean_sd"},
+  "series": [{"id": "s1", "label": "均值±SD", "column": "__agg_value",
+              "error_column": "__agg_error", "source": {…}}]}}
 ```
 
 ## 3. Pipeline, step by step
@@ -106,6 +120,14 @@ every bar/point to its table row and column:
 2. Read every material file. For PDFs use the platform PDF text/render/OCR
    tools; read the actual pages, not the filename. Record each finding's
    **locator** (file + page/section/line) and a short verbatim quote.
+   The engine **re-opens the file and machine-checks every quote**: a locator
+   must reference a file you copied into the work directory (e.g.
+   `materials/fig3.pdf p2`), and the quote must be a verbatim substring there.
+   A claim that fails the check is reported in `evidence_report.json` —
+   fix the locator/quote, never edit the source material to match.
+3. Before extracting, write down the 1–3 facts that would most visibly break
+   the figure if wrong (e.g. "both vessels return to A, not B"; "step 4 starts
+   only after both 2 and 3 finish"). Check the finished spec against them.
 3. Identify what the diagram must show: which parts/steps, which connections,
    and whether this is a *new diagram* or an *edit* of an existing draft SVG
    (if a draft is provided, edit it — do not redraw).
@@ -153,6 +175,13 @@ Rules:
 - `qty` — the number of identical units the source states (default 1). A
   `qty > 1` is drawn as one symbol with a `×N` suffix and flagged in checks —
   never draw extra units the source does not place explicitly.
+- **Same-kind units must be distinguishable.** When the source has several
+  units of one category (two pumps, three tanks), give each a distinguishing
+  `sub`/`tag` (e.g. `P-1`, `P-2`, `循环侧`) or place them in different
+  `compartment`s; the audit flags same-kind units with no distinguishing mark.
+- Waste/recycle streams end at a dedicated outlet: mark the terminal node
+  `"role": "waste"` (or `product`) and give it a label like `废液`; do not let
+  a recycle edge share a port with the main stream.
 - `ports` — only ports the material states. `side` ∈ `left/right/top/bottom`;
   `kind` ∈ `material/energy/signal/mechanical/unspecified`; `direction` ∈
   `in/out/io/unknown` (an edge must not leave an `in` port or enter an `out`
@@ -208,10 +237,16 @@ head per edge with `head` ∈ `arrow/tee/open/circle/circfill/none`.
 Direction rules (the most common failure — check every arrow):
 - "A 进入 B" / "A flows into B" / "A activates B" ⇒ `source=A, target=B`.
 - "B receives from A" / "B is activated by A" ⇒ still `source=A, target=B`.
-- If the source does not state a direction, use `unspecified` and record
-  `uncertainty` — do not guess the arrow.
+- If the source does not state a direction, use type `unspecified` and put a
+  one-line `note` (e.g. `"note": "方向未说明"`). The engine draws it grey,
+  short-dashed, open-headed with a `?` badge — visible on the figure itself,
+  not just in JSON. Never silently draw a directed arrow for a direction the
+  material does not state.
 - A branch must have ≥2 outgoing; a merge must have ≥2 incoming. Missing
   partners are flagged by the checks, never silently invented.
+- A merge whose logic matters gets `"note": "AND"` or `"note": "OR"`; a
+  feedback/loop edge gets a `label` stating its exit condition (e.g.
+  `未达标准`), or a `note` when the source does not give one.
 
 ### Step D — Write the spec and generate
 
@@ -227,6 +262,9 @@ Write `/app/work/spec.json`:
 }
 ```
 
+Copy every referenced material file into `/app/work/materials/` first
+(locators then read `materials/<file>` — the evidence checker needs them).
+
 Then run:
 
 ```bash
@@ -235,16 +273,31 @@ python3 /skills/weekly-skill/src/runner.py \
   --spec /app/work/spec.json --work /app/work --out /app/output
 ```
 
+The run writes five extra evidence files beside `result.json`:
+`probe.json` (toolchain + input-file hashes), `evidence_report.json`
+(quote-by-quote re-verification), `audit_report.json` (task-level content
+audit), plus `element_map.json` / `provenance.json`.
+
 This writes `/app/output/diagram.svg`, `diagram.png`, `diagram.pdf` and
 `result.json`. Read `result.json`; if `status` is `partial` or `failed`, fix
 the issues in `checks.issues` and re-run (idempotent).
 
 ### Step E — Verify (always)
 
-Open `diagram.svg` (or read it) and check every part name, quantity, port,
-connection direction, flow type, stage, number and unit against the source.
-Then confirm `result.json`: `files.svg/png/pdf` exist, `exports.*.valid==true`,
-and `checks.summary.errors == 0`. Fix or justify anything flagged.
+1. Read `audit_report.json` and `evidence_report.json`; fix every
+   `warning`-level issue in the spec and re-run before finalizing
+   (info-level notes need no action, or a one-word justification).
+2. Open `diagram.svg` (or read it) and check every part name, quantity, port,
+   connection direction, flow type, stage, number and unit against the
+   source — and against the facts you wrote down in Step A.
+3. Confirm `result.json`: `files.svg/png/pdf` exist,
+   `exports.*.valid==true`, `checks.summary.errors == 0`.
+4. Delivery checklist before finishing: (a) every node/edge has a source
+   locator that passed the evidence check; (b) step numbers match the source
+   order; (c) every material stream ends at a sink/product/waste or continues;
+   (d) no direction was guessed — `unspecified`+note where the source is
+   silent; (e) PNG/PDF previews match the SVG (dashed lines and arrowheads
+   visible in both).
 
 ## 4. Editable SVG rules (enforced by the toolkit)
 

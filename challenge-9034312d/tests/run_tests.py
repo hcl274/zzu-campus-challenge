@@ -26,7 +26,7 @@ PASS, FAIL = [], []
 
 def check(name, cond, detail=""):
     (PASS if cond else FAIL).append(name)
-    print(("PASS" if cond else "FAIL"), name, ("- " + detail if detail else ""))
+    print(("PASS" if cond else "FAIL"), name, ("- " + str(detail) if detail else ""))
 
 
 def _case(case_id, kind, nodes, edges, contract_fields=("editable_source", "exports",
@@ -499,13 +499,134 @@ def test_selfcheck():
     check("selfcheck_frontmatter", any(c.get("file") == "SKILL.md" and c.get("frontmatter") for c in cks))
 
 
+
+def test_evidence_audit_probe():
+    """Machine source re-verification, task audit and environment probe."""
+    work_materials = tempfile.mkdtemp(prefix="art_mat_")
+    # a real material file the locator references
+    with open(os.path.join(work_materials, "paper.pdf"), "w", encoding="utf-8") as f:
+        f.write("The pump feeds the reactor at 50 mL/min. Catalyst Ni/Al2O3.")
+    spec = {"kind": "apparatus",
+            "nodes": [
+                {"id": "p", "label": "泵", "category": "pump",
+                 "sources": [{"locator": "paper.pdf p1", "quote": "pump feeds the reactor"}]},
+                {"id": "r", "label": "反应器", "category": "reactor",
+                 "sources": [{"locator": "paper.pdf p1", "quote": "Ni/Al2O3"}]},
+                {"id": "t", "label": "储罐", "category": "tank", "role": "product",
+                 "sources": [{"locator": "paper.pdf p1", "quote": "50 mL/min"}]}],
+            "edges": [{"id": "e1", "source": "p", "target": "r", "type": "material",
+                       "sources": [{"locator": "paper.pdf p1", "quote": "feeds"}]},
+                      {"id": "e2", "source": "r", "target": "t", "type": "material",
+                       "sources": [{"locator": "paper.pdf p1", "quote": "NOT IN FILE X"}]}]}
+    import shutil
+    case = {"case_id": "SYN-evid-001", "example": True, "synthetic_data": True,
+            "materials": [], "output_contract": {"editable_source": "", "exports": "", "status": ""}}
+    tmp = tempfile.mkdtemp(prefix="art_ev_")
+    work, out = os.path.join(tmp, "work"), os.path.join(tmp, "out")
+    os.makedirs(work, exist_ok=True)
+    shutil.copy(os.path.join(work_materials, "paper.pdf"), work)
+    res = runner.run(spec, case["case_id"], case["output_contract"], work, out,
+                     kind="apparatus")
+    er = json.load(open(os.path.join(out, "evidence_report.json"), encoding="utf-8"))
+    check("evidence_verified", er["summary"]["verified"] >= 4, str(er["summary"]))
+    check("evidence_flagged_bad", er["summary"]["unverified"] >= 1)
+    check("evidence_sha256", all(f.get("sha256") for f in er["files"]))
+    ar = json.load(open(os.path.join(out, "audit_report.json"), encoding="utf-8"))
+    codes = {i.get("code") for i in ar["issues"]}
+    check("audit_material_endpoint", "material_endpoint" in codes)
+    pr = json.load(open(os.path.join(out, "probe.json"), encoding="utf-8"))
+    check("probe_written", "python" in pr and "cjk_fonts" in pr)
+    check("status_partial_on_bad_source", res["status"] == "partial", res["status"])
+
+
+def test_chart_table_binding():
+    """Chart reads a real CSV itself; numbers are never retyped by the agent."""
+    tmp = tempfile.mkdtemp(prefix="art_tbl_")
+    work, out = os.path.join(tmp, "work"), os.path.join(tmp, "out")
+    os.makedirs(work, exist_ok=True)
+    csv_path = os.path.join(work, "data.csv")
+    with open(csv_path, "w", encoding="utf-8") as f:
+        f.write("catalyst,yield,sd\nA,61.2,1.1\nB,74.8,2.0\nC,83.5,1.5\n")
+    spec = {"kind": "chart", "chart": {
+        "type": "bar", "title": "产率",
+        "table": {"path": "data.csv"},
+        "x": {"label": "催化剂", "source": {"locator": "data.csv", "quote": "catalyst"}},
+        "y": {"label": "%", "source": {"locator": "data.csv", "quote": "yield"}},
+        "series": [{"id": "s1", "label": "产率", "column": "yield",
+                    "error_column": "sd", "source": {"locator": "data.csv", "quote": "61.2 74.8 83.5"}}]}}
+    case = {"case_id": "SYN-tbl-001", "example": True, "synthetic_data": True,
+            "materials": [], "output_contract": {"editable_source": "", "exports": "", "status": ""}}
+    res = runner.run(spec, case["case_id"], case["output_contract"], work, out,
+                     kind="chart")
+    dm = json.load(open(os.path.join(out, "data_map.json"), encoding="utf-8"))
+    check("data_map_real_rows", [m["row"] for m in dm] == [2, 3, 4], str(dm))
+    check("data_map_file", all(m.get("file") == "data.csv" for m in dm))
+    check("table_meta", res.get("table", {}).get("n_data_rows") == 3)
+    svg = open(os.path.join(out, "diagram.svg"), encoding="utf-8").read()
+    check("table_values_drawn", "61.2" in svg and "83.5" in svg)
+
+
+def test_chart_aggregate():
+    """Aggregate mean±sd computed by the engine from raw rows."""
+    tmp = tempfile.mkdtemp(prefix="art_agg_")
+    work, out = os.path.join(tmp, "work"), os.path.join(tmp, "out")
+    os.makedirs(work, exist_ok=True)
+    with open(os.path.join(work, "d.csv"), "w", encoding="utf-8") as f:
+        f.write("group,v\nctrl,1.0\nctrl,3.0\ntreat,5.0\ntreat,7.0\n")
+    spec = {"kind": "chart", "chart": {
+        "type": "bar", "table": {"path": "d.csv"},
+        "aggregate": {"group": "group", "value": "v", "stat": "mean_sd"},
+        "x": {"label": "group", "source": {"locator": "d.csv", "quote": "group"}},
+        "y": {"label": "v", "source": {"locator": "d.csv", "quote": "v"}},
+        "series": [{"id": "s1", "label": "v", "column": "__agg_value",
+                    "error_column": "__agg_error",
+                    "source": {"locator": "d.csv", "quote": "1.0 3.0 5.0 7.0"}}]}}
+    case = {"case_id": "SYN-agg-001", "example": True, "synthetic_data": True,
+            "materials": [], "output_contract": {"editable_source": "", "exports": "", "status": ""}}
+    res = runner.run(spec, case["case_id"], case["output_contract"], work, out, kind="chart")
+    cm = res["content_map"]
+    s1 = cm["series"]["s1"]
+    check("agg_mean", abs(s1["values"][0] - 2.0) < 1e-6 and abs(s1["values"][1] - 6.0) < 1e-6, s1["values"])
+    check("agg_cats", cm["x"]["categories"] == ["ctrl", "treat"], str(cm["x"]["categories"]))
+
+
+def test_uncertain_edge_and_dashes():
+    """Honest uncertain encoding + explicit dash sub-paths."""
+    spec = {"kind": "route",
+            "nodes": [
+                {"id": "a", "label": "步骤一", "category": "process",
+                 "sources": [{"locator": "m", "quote": "x"}]},
+                {"id": "b", "label": "步骤二", "category": "process",
+                 "sources": [{"locator": "m", "quote": "x"}]},
+                {"id": "c", "label": "步骤三", "category": "process",
+                 "sources": [{"locator": "m", "quote": "x"}]}],
+            "edges": [{"id": "e1", "source": "a", "target": "b", "type": "precedes",
+                       "sources": [{"locator": "m", "quote": "x"}]},
+                      {"id": "e2", "source": "b", "target": "c", "type": "unspecified",
+                       "note": "relation unclear in the source",
+                       "sources": [{"locator": "m", "quote": "x"}]},
+                      {"id": "e3", "source": "c", "target": "a", "type": "feedback",
+                       "sources": [{"locator": "m", "quote": "x"}]}]}
+    case = {"case_id": "SYN-unc-001", "example": True, "synthetic_data": True,
+            "materials": [], "output_contract": {"editable_source": "", "exports": "", "status": ""}}
+    res, out = _run(spec, case)
+    svg = open(os.path.join(out, "diagram.svg"), encoding="utf-8").read()
+    import re as _re
+    check("uncertain_badge", '<text' in svg and '?</text>' in svg)
+    import re as _re
+    edge_d = _re.search(r'id="edge-e3".*?<path d="([^"]+)"', svg, _re.S)
+    check("dash_exploded", bool(edge_d) and edge_d.group(1).count("M ") >= 2,
+          "explicit sub-paths should replace dasharray on dashed edges")
+    check("uncertain_note_kept", 'data-note="relation unclear in the source"' in svg)
+
 def main():
     tests = [test_apparatus_basic, test_route_branch_merge, test_parallel_tasks,
              test_edit_move_keeps_connections, test_port_conflict, test_missing_source,
              test_long_label, test_export_failure, test_biological_mechanism,
              test_contract_list_form, test_edit_full_ops, test_chart_pipeline,
              test_skeleton_and_evidence, test_compartment_flow, test_glyphs_semantics,
-             test_real_materials, test_selfcheck]
+             test_real_materials, test_evidence_audit_probe, test_chart_table_binding,
+             test_chart_aggregate, test_uncertain_edge_and_dashes, test_selfcheck]
     for t in tests:
         try:
             t()

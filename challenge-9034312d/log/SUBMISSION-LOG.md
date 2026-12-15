@@ -86,3 +86,10 @@ submission/
 - bundle sha256 247cfffd… | 517826 bytes | trace 18 events | 72/72 tests
 - 内容：默认观感回第 6 轮 70 分样式；visual_grammar 显式开关；保留步骤徽标、chart data_map、重叠/图例修复
 - 状态：submitted，等待评分
+
+## 2026-12-15 — iter10 提交（新能力补齐轮）
+- Attempt: **163603** | challenge-9034312d | deepseek-v4-pro / DSH
+- bundle sha256 f216a2b4… | 801 KB | 87/87 tests | trace 18 events
+- 内容：evidence 机器回查 / task audit / probe / chart 读表+聚合 / uncertain 诚实编码 /
+  虚线显式子路径 / validation 基线对照+17 条缺陷日志 / references / SKILL 行为规则
+- 状态：submitted，等待评分
