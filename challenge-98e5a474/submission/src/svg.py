@@ -559,6 +559,9 @@ def apply_edits(svg_text, ops, expected_sha256=None):
         if kind in ("group", "add_node"):
             # structural ops are applied byte-level at the end (below)
             continue
+        if not elid and kind == "set_edge" and op.get("from") and op.get("to"):
+            elid = f"edge-{op.get('from')}-{op.get('to')}"
+            rec["id"] = elid
         if not elid and not (op.get("tag") and op.get("index")):
             rec["status"] = "missing_field"; changelog.append(rec); continue
         # fresh positions for the CURRENT text (earlier ops may have shifted bytes)

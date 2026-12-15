@@ -323,6 +323,28 @@ def legend_usage_equality(chart_spec, svg_text):
             issues.append(_issue(
                 "warning", "legend_mismatch",
                 "legend entry '%s' appears %d times (expected exactly 1)" % (l, cnt)))
+    # legend swatch fill must equal the mark fill of its series (advisory)
+    swatches = {}
+    for el in root.iter():
+        cls = (el.get("class") or "").split()
+        if _lname(el.tag) == "rect" and "legend-swatch" in cls:
+            swatches.setdefault(el.get("data-series-name"), []).append(el.get("fill"))
+    mark_fills = {}
+    for el in root.iter():
+        ds = el.get("data-series")
+        if ds is None:
+            continue
+        f = el.get("fill") or el.get("stroke")
+        if f:
+            mark_fills.setdefault(ds, set()).add(f)
+    for name, fills in swatches.items():
+        mf = mark_fills.get(name)
+        if mf and not (set(fills) & mf):
+            issues.append(_issue(
+                "advisory", "legend_color_mismatch",
+                "legend swatch color for '%s' (%s) does not match its drawn "
+                "marks (%s)" % (name, ",".join(str(x) for x in fills),
+                                ",".join(sorted(mf)))))
     return {"ok": not issues, "issues": issues,
             "used": sorted(used_set), "legend": sorted(legend_set)}
 

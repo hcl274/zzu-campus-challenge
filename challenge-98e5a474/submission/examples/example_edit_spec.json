@@ -4,8 +4,14 @@
   "kind": "edit",
   "source_svg": "synthetic-material/source.svg",
   "materials": [
-    {"type": "text", "path": "synthetic-material/source.svg"},
-    {"type": "text", "path": "synthetic-material/material.txt"}
+    {
+      "type": "text",
+      "path": "synthetic-material/source.svg"
+    },
+    {
+      "type": "text",
+      "path": "synthetic-material/material.txt"
+    }
   ],
   "edits": [
     {
@@ -37,16 +43,22 @@
       "from": "node-b",
       "to": "node-c",
       "type": "inhibits",
-      "reason": "material states inhibition; T-bar must sit at node-c"
+      "reason": "material states inhibition; T-bar must sit at node-c",
+      "id": "edge-b-c",
+      "note_index": "id derived from from/to"
     },
     {
       "op": "replace_text",
       "tag": "text",
-      "index": 3,
+      "index": 4,
       "find": "eIF2a",
       "replace": "eIF2a-P",
-      "expected_counts": [1, 2],
-      "reason": "update the phosphorylated form label"
+      "expected_counts": [
+        1,
+        2
+      ],
+      "reason": "update the phosphorylated form label",
+      "index_base": "1-based (4th <text> element in document order)"
     },
     {
       "op": "remove",
