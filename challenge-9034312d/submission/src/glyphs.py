@@ -24,7 +24,8 @@ SEMANTIC = {
     "material":   {"color": "#1f6f8b", "dash": "solid", "head": "arrow"},
     "energy":     {"color": "#c0392b", "dash": "dashed", "head": "arrow"},
     "mechanical": {"color": "#6c3483", "dash": "dashdot", "head": "arrow"},
-    "unspecified":{"color": "#555555", "dash": "solid", "head": "none"},
+    "unspecified":{"color": "#7f8c8d", "dash": "short", "head": "open"},
+    "unknown":   {"color": "#7f8c8d", "dash": "short", "head": "open"},
     # biological
     "activate":   {"color": "#0072b2", "dash": "solid", "head": "arrow"},
     "inhibit":    {"color": "#d55e00", "dash": "solid", "head": "tee"},

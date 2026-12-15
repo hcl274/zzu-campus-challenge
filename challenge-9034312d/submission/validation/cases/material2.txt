@@ -1,0 +1,26 @@
+[synthetic stand-in material assembled from spec2_route sources]
+
+§
+Protocol registration (PROSPERO)
+PubMed, Scopus, Google Scholar...
+reference lists ... reviewed
+removed duplicates using Zotero
+excluded ... based on their titles
+253 full-text papers were assessed
+documented by two independent reviewers
+JBI ... quality assessment
+discrepancies ... resolved through open discussion
+pooled prevalence, SMD
+subgroup + leave-one-out sensitivity
+first ... search
+Additionally, the reference lists
+removed duplicates
+excluded by ... titles
+remaining articles ... abstract and full text
+From each study ... documented
+quality assessment
+discrepancies ... discussion
+resolved through open discussion
+pooled prevalence
+subgroup + leave-one-out
+

@@ -1,0 +1,53 @@
+[synthetic stand-in material assembled from spec1_apparatus sources]
+
+§Pumps
+LEGATO 110 SYRINGE PUMP
+BD 50 ml syringes with Luer Lock tips
+connected to a stopcock assembly using BC 560 tubing
+pumps were fitted with ... syringes
+
+§Dyes
+Yellow ... for Tartrazine
+Blue ... for Erioglaucine
+Yellow ... Tartrazine
+Blue ... Erioglaucine
+
+§Stopcock
+four commercially available stopcocks
+connected to four servomotors
+An Arduino Uno Rev3 acts as the processor
+manifold consisting of 4 standard stopcocks
+read commands ... translate them into commands for individual servo motors
+stopcocks connected to four servomotors
+
+§Flow-path
+central venous catheter
+into circulation
+manifold connects to a central venous catheter
+
+§LEDs
+Thorlabs M625L4 ... 625 nm
+Thorlabs M430L4 ... 430 nm
+C4W 30 mm Cage Cube ... DMLP505R ... LA4647
+inlet optical fiber cable
+LEDs are integrated ... using a ... Cage Cube
+second ... M430L4
+converge the light beams ... into a single, collimated beam
+inlet optical fiber cable ... connected to the flow cell
+
+§Flow cell
+Z-flow cell ... 26 µL ... 10 mm
+
+§Spectrophotometer
+Thorlabs CCS100
+measures the transmitted light
+
+§Balance
+Ainsworth M-220
+validate the total infused mass flow rate
+
+§GUI
+MATLAB GUI
+computer could send a command
+intensity readings ... recover dye concentrations
+

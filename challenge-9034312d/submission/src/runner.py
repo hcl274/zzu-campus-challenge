@@ -25,6 +25,9 @@ import svg
 import validate
 import chart
 import export as export_mod
+import audit as audit_mod
+import evidence as evidence_mod
+import probe as probe_mod
 
 
 def read_json(path):
@@ -250,9 +253,24 @@ def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extr
                 right = max(positions[i][0] + positions[i][2] for i in members) + 12
                 lanes.append({"id": st, "label": st, "x": left, "w": right - left})
 
+    # environment probe: toolchain + input file hashes (evidence for review)
+    probe_path = os.path.join(out_dir, "probe.json")
+    probe_mod.write_probe(probe_path)
+
+    # machine re-verification of every source claim (quote vs actual file)
+    evidence_report = evidence_mod.verify_sources(list(nodes) + list(edges), work_dir)
+    write_json(evidence_report, os.path.join(out_dir, "evidence_report.json"))
+    evidence_issues = evidence_mod.evidence_issues(evidence_report)
+
     svg_text = svg.generate_svg(nodes, edges, positions, anchors, routes, canvas, style, lanes, kind)
     svg_path = os.path.join(out_dir, "diagram.svg")
     svg.save_svg(svg_path, svg_text)
+
+    # task-level content audit (apparatus connectivity / route numbering / chart)
+    audit_issues = audit_mod.audit(nodes, edges, kind)
+    write_json({"case_id": case_id, "kind": kind, "issues": audit_issues,
+                "summary": validate.summarize(audit_issues)},
+               os.path.join(out_dir, "audit_report.json"))
 
     diag = {"nodes": nodes, "edges": edges, "positions": positions, "routes": routes, "canvas": canvas}
     diag_issues = validate.check_diagram(nodes, edges, positions, canvas, style, kind)
@@ -300,7 +318,8 @@ def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extr
     uncertainty = [{"node": n["id"], "note": n["uncertainty"]} for n in nodes if n.get("uncertainty")]
     uncertainty += [{"edge": e["id"], "note": e["uncertainty"]} for e in edges if e.get("uncertainty")]
 
-    all_issues = n_issues + e_issues + diag_issues + svg_issues + edit_issues
+    all_issues = (n_issues + e_issues + diag_issues + svg_issues + edit_issues
+                 + evidence_issues + audit_issues)
     errors = [i for i in all_issues if i["level"] == "error"]
     if not nodes:
         status, reason = "failed", "no parts/steps could be extracted"
@@ -342,6 +361,9 @@ def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extr
             "pdf": os.path.relpath(pdf_path, out_dir) if pdf_ok else None,
             "svg_edited": os.path.relpath(edited_path, out_dir) if edits else None,
             "spec": "spec.json",
+            "probe": "probe.json",
+            "evidence_report": "evidence_report.json",
+            "audit_report": "audit_report.json",
         },
         "checks": {"issues": all_issues, "summary": validate.summarize(all_issues),
                    "contradictions": contradictions, "layout_warnings": layout_warns},
@@ -388,13 +410,28 @@ def run(spec, case_id, output_contract, work_dir, out_dir, kind=None, style_extr
 
 
 def _run_chart(chart_spec, spec, case_id, output_contract, work_dir, out_dir):
-    """Chart branch: bar/line/scatter from sourced tabular data."""
+    """Chart branch: bar/line/scatter/box from sourced tabular data."""
+    probe_mod.write_probe(os.path.join(out_dir, "probe.json"))
     style = model.default_style(spec.get("style") or {})
-    rendered = chart.render_chart(chart_spec, style)
+    rendered = chart.render_chart(chart_spec, style, base_dir=work_dir)
     svg_text = rendered["svg"]
     canvas = rendered["canvas"]
     issues = list(rendered["issues"])
     elements = rendered["elements"]
+    c0 = chart._norm_chart(chart_spec, work_dir)
+    issues += audit_mod.audit_chart(c0)
+    write_json({"case_id": case_id, "kind": "chart", "issues": issues,
+                "summary": validate.summarize(issues)},
+               os.path.join(out_dir, "audit_report.json"))
+    ev_items = []
+    for s in c0["series"]:
+        if s.get("source"):
+            ev_items.append({"id": s["id"], "sources": [s["source"]]})
+    if c0["x"].get("source"):
+        ev_items.append({"id": "x", "sources": [c0["x"]["source"]]})
+    ev_report = evidence_mod.verify_sources(ev_items, work_dir)
+    write_json(ev_report, os.path.join(out_dir, "evidence_report.json"))
+    issues += evidence_mod.evidence_issues(ev_report)
     if svg_text:
         issues += chart.check_svg_structure(svg_text)
         svg_path = os.path.join(out_dir, "diagram.svg")
@@ -440,7 +477,7 @@ def _run_chart(chart_spec, spec, case_id, output_contract, work_dir, out_dir):
               "note": png_note or pdf_note}
     export_checks["render_evidence"] = re
 
-    c = chart._norm_chart(chart_spec)
+    c = chart._norm_chart(chart_spec, work_dir)
     content_map = {
         "type": c["type"], "title": c["title"],
         "x": {"label": c["x"]["label"], "categories": c["x"]["categories"],
@@ -462,6 +499,9 @@ def _run_chart(chart_spec, spec, case_id, output_contract, work_dir, out_dir):
             "png": os.path.relpath(png_path, out_dir) if png_ok else None,
             "pdf": os.path.relpath(pdf_path, out_dir) if pdf_ok else None,
             "spec": "spec.json",
+            "probe": "probe.json",
+            "evidence_report": "evidence_report.json",
+            "audit_report": "audit_report.json",
         },
         "checks": {"issues": issues, "summary": validate.summarize(issues),
                    "contradictions": [], "layout_warnings": []},
@@ -484,6 +524,7 @@ def _run_chart(chart_spec, spec, case_id, output_contract, work_dir, out_dir):
     result["files"]["element_map"] = "element_map.json"
     result["files"]["provenance"] = "provenance.json"
     # per-mark data map: a reviewer can recompute any mark from the table
+    table_meta = (c.get("data") or {}).get("table") or {}
     data_map = []
     for el in elements:
         s = next((x for x in c["series"] if x["id"] == el.get("entity_id")), {})
@@ -491,10 +532,14 @@ def _run_chart(chart_spec, spec, case_id, output_contract, work_dir, out_dir):
                          "category": el.get("category"), "row": el.get("row"),
                          "column": el.get("column") or (s.get("column") if s else None),
                          "value": el.get("value"),
+                         "file": table_meta.get("path"),
                          "source": s.get("source") if s else None})
     write_json(data_map, os.path.join(out_dir, "data_map.json"))
     result["files"]["data_map"] = "data_map.json"
     result["data_map_count"] = len(data_map)
+    if table_meta:
+        result["table"] = table_meta
+        result["files"]["table"] = table_meta.get("path")
     filled, unfilled = fill_output_contract(output_contract, result)
     result["output_contract"] = filled
     result["unfilled_output_contract"] = unfilled
@@ -512,6 +557,7 @@ def selfcheck():
         checks.append({"file": f, "exists": os.path.exists(p)})
     try:
         import model, extract, layout, svg, validate, export  # noqa
+        import chart, glyphs, audit, evidence, probe  # noqa
         checks.append({"file": "src/*.py", "importable": True})
     except Exception as e:
         checks.append({"file": "src/*.py", "importable": False, "error": str(e)})

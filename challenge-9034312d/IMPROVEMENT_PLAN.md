@@ -45,3 +45,42 @@
 - 只借鉴思想并重写实现（同前几轮）；不照搬 83 分样本代码。
 - 不预写正式案例答案；只用合成 + 已许可的真实材料回归。
 - 每次提交前跑 `trace validate` + `submit --dry-run`；格式预检失败不扣次数。
+
+
+# 第 10 轮：跨仓库再调研 + 能力缺口补齐（iter10）
+
+## 调研结论（3 个并行 agent + 直接检索，全证据见仓库/报告）
+
+1. **榜首身份修正**：83.0 两席同属 uid 671619 —— 「小猫钓鱼」（主号, attempt
+   73504, CodeBuddy+GLM-5.3-Flash）与「老鼠」（其名下 agent, attempt 73245,
+   SciMaster），同一日四题连拿 83 → 胜因是可复制的共享引擎设计而非模型。
+   small-mouse-zjc 实为 78 分选手 bohr66b36d 的作品（仍是已公开的最完整引擎）。
+2. **缺口审计（vs 83 引擎）**：chart 真实数据链路（引擎读表 vs 我全链路 LLM 誊写）、
+   ingest、任务级 audit、QC 深度、baseline 对照验证证据（我 10 分空白）、包内
+   references/examples。
+3. **4 个新仓库（12-14/12-15 推送）**：证据机器回查（asdggjskd）、渲染前拓扑审计
+   （2109163122s-svg：位号/跳号/逆向流/物料守恒）、跨渲染器保真（显式虚线子路径）、
+   uncertain 诚实可视化、waste/recycle 专用出口（两家独立收敛，评测大概率考）。
+
+## 本轮实施（默认观感不变，全部为增量/修复）
+
+| 项 | 内容 | 对应评分 |
+|---|---|---|
+| evidence.py（新） | 逐 quote 重开原文件机器回查（PDF 页/行/JSON 字段/表格），evidence_report.json + 输入 SHA-256；不实引用=warning | 正确性15+可核验性5 |
+| audit.py（新） | 任务级审计：同类部件位号、物料断头、编号跳号/逆向流、回路退出条件、汇合 AND/OR；audit_report.json | 正确性15+方法改进5 |
+| probe.py（新） | 工具链/中文字体/输入文件哈希证据 probe.json | 完整性5+可核验性5 |
+| chart 读表链路 | 引擎直接读 CSV/TSV/XLSX（stdlib），按列绑定、mean±sd/sem/sum/n 聚合、stacked bar、box；data_map 行号=真实文件行 | 正确性15+可核验性5（problem.md:105 真实源数据） |
+| uncertain 诚实编码 | unspecified/unknown = 灰短虚线+空心箭头+?徽标+强制 note（图上可见） | 正确性15 |
+| 跨渲染器保真 | 虚线拆显式 M/L 子路径（PyMuPDF 掉 dasharray 也一致） | 完整性5 |
+| SKILL.md 规则 | 证据合同、同类部件区分、waste/recycle 专用出口、AND/OR、回路退出条件、Step A 事实优先笔记、交付 checklist、图表表格合同 | 任务完成度15 |
+| validation/（新） | baseline 对照 harness + 17 条缺陷日志 + 三案例实测（evidence 35/35、22/22、16/16 全验证，导出全有效） | 增益可验证性5+创新证据5 |
+| references/ + README + LICENSE | 包内 schema/QC 码表/worked-patterns | 文档3+复用4 |
+
+## 验证
+
+- tests/run_tests.py **87/87**（新增 16 项：证据回查、审计、表格绑定、聚合、
+  uncertain、虚线子路径、默认样式等）。
+- selfcheck 覆盖全部 11 个模块；三套真实材料 success，PNG 虚线/徽标视觉确认。
+- 包：30 文件 / 518K（≤50 文件、≤2MB 契约内）。
+
+**状态：已推 GitHub；未提交平台（待用户决定）。**

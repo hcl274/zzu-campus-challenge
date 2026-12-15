@@ -187,7 +187,7 @@ def new_node(node_id, label, category=None, ports=None, qty=None, attrs=None,
 
 def new_edge(edge_id, source, target, etype, flow_type=None, from_port=None,
              to_port=None, sources=None, confidence=None, label=None,
-             uncertainty=None, style=None, head=None, color=None):
+             uncertainty=None, style=None, head=None, color=None, note=None):
     """Normalized edge.  ``from_port``/``to_port`` anchor the ends to ports on
     the source/target nodes (apparatus); ``etype`` is a FLOW_TYPES key for
     apparatus connections or a LINK_TYPES key for route links."""
@@ -209,6 +209,7 @@ def new_edge(edge_id, source, target, etype, flow_type=None, from_port=None,
         "target": target,
         "type": etype,
         "flow_type": flow_type or etype,
+        "note": note or None,
         "from_port": from_port or None,
         "to_port": to_port or None,
         "directed": bool(directed),
