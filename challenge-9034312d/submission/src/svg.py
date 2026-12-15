@@ -10,7 +10,6 @@ Design rules enforced here:
 """
 
 import json
-import math
 import re
 import xml.etree.ElementTree as ET
 
@@ -148,58 +147,6 @@ def _polyline(pts):
     return d
 
 
-
-def _explode_dash(pts, pattern):
-    """Render a dashed polyline as explicit sub-paths.
-
-    Some importers (PyMuPDF among them) drop stroke-dasharray, so dashed
-    edges look solid in the PDF preview.  Explicit M/L sub-paths render
-    identically in every SVG consumer.  Falls back to "" when degenerate."""
-    if not pts or len(pts) < 2:
-        return ""
-    try:
-        on, off = (float(x) for x in str(pattern).split()[:2])
-    except Exception:
-        return ""
-    if on <= 0 or off <= 0:
-        return ""
-    subs = []
-    cur = None
-    remaining_on = on
-    segs = [(pts[i], pts[i + 1]) for i in range(len(pts) - 1)]
-    # walk each segment in small steps so corners stay accurate
-    for (x0, y0), (x1, y1) in segs:
-        dx, dy = x1 - x0, y1 - y0
-        length = math.hypot(dx, dy)
-        if length < 1e-6:
-            continue
-        step = min(on + off, length)
-        t = 0.0
-        while t < length - 1e-6:
-            advance = min(step, length - t)
-            cx, cy = x0 + dx * t / length, y0 + dy * t / length
-            nx, ny = x0 + dx * (t + advance) / length, y0 + dy * (t + advance) / length
-            seg_on = min(remaining_on, advance)
-            if cur is None:
-                cur = [(cx, cy)]
-            if seg_on > 0:
-                cur.append((nx, ny))
-                remaining_on -= seg_on
-            else:
-                subs.append(cur)
-                cur = None
-                remaining_on = on
-            t += advance
-        if cur:
-            subs.append(cur)
-    d_parts = []
-    for sub in subs:
-        if len(sub) < 2:
-            continue
-        d_parts.append("M %.1f %.1f" % (sub[0][0], sub[0][1]))
-        d_parts += ["L %.1f %.1f" % (px, py) for px, py in sub[1:]]
-    return " ".join(d_parts)
-
 def _edge_visual(edge):
     """Return (color, dash, marker) for an edge, honouring per-edge overrides."""
     sem = glyphs.edge_semantics(edge["type"])
@@ -304,23 +251,7 @@ def generate_svg(nodes, edges, positions, anchors, routes, canvas, style=None,
         if not pts or len(pts) < 2:
             continue
         color, dash, marker = _edge_visual(e)
-        d_attr = _polyline(pts)
-        dashattr = ""
-        if dash:
-            exploded = _explode_dash(pts, dash)
-            if exploded:
-                d_attr = exploded
-            else:
-                dashattr = f' stroke-dasharray="{dash}"'
-        uncertain = e.get("type") in ("unspecified", "unknown")
-        if uncertain:
-            mx, my = (pts[0][0] + pts[-1][0]) / 2, (pts[0][1] + pts[-1][1]) / 2
-            unc = (f'<circle cx="{mx:.1f}" cy="{my:.1f}" r="7" fill="white" stroke="{color}" '
-                   f'stroke-width="1"/>'
-                   f'<text x="{mx:.1f}" y="{my + 3.4:.1f}" font-family="{_esc(font)}" font-size="10" '
-                   f'fill="{color}" text-anchor="middle" font-weight="bold">?</text>')
-        else:
-            unc = ""
+        dashattr = f' stroke-dasharray="{dash}"' if dash else ""
         if e.get("label"):
             mx, my = (pts[0][0] + pts[-1][0]) / 2, (pts[0][1] + pts[-1][1]) / 2
             lw_est = max(10, len(str(e["label"])) * 5.5)
@@ -333,10 +264,9 @@ def generate_svg(nodes, edges, positions, anchors, routes, canvas, style=None,
         parts.append(
             f'<g id="edge-{_esc(e["id"])}" data-edge-id="{_esc(e["id"])}" '
             f'data-type="{_esc(e["type"])}" data-flow-type="{_esc(e.get("flow_type", e["type"]))}" '
-            f'data-note="{_esc(str(e.get("note") or ""))}" '
             f'data-sources="{_esc(json.dumps(e.get("sources", []), ensure_ascii=False))}">'
-            f'<path d="{d_attr}" fill="none" stroke="{color}" stroke-width="{ewidth}"'
-            f'{dashattr} marker-end="{marker}"/>{lab}{unc}'
+            f'<path d="{_polyline(pts)}" fill="none" stroke="{color}" stroke-width="{ewidth}"'
+            f'{dashattr} marker-end="{marker}"/>{lab}'
             f'</g>'
         )
     parts.append('</g>')

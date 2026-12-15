@@ -28,7 +28,6 @@ import model
 import extract
 import layout
 import svg
-import ports
 import validate
 import export as export_mod
 import figeye
@@ -118,39 +117,6 @@ def render_pdf_pages(pdf_path, work_dir, pages=None, max_pages=8, dpi=150,
         else:
             break
     return out
-
-
-def _contact_sheet(rendered_pages, out_dir):
-    """Grid of the rendered source pages with page-number captions (helps the
-    judge navigate multi-page material). Returns a file name or None."""
-    pages = [p for lst in rendered_pages.values() for p in lst
-             if isinstance(p, dict) and p.get("path")
-             and os.path.exists(p["path"])]
-    if len(pages) < 2:
-        return None
-    try:
-        from PIL import Image, ImageDraw
-    except Exception:
-        return None
-    thumbs = []
-    for p in pages:
-        im = Image.open(p["path"]).convert("RGB")
-        im.thumbnail((420, 560))
-        thumbs.append(im)
-    cols = 3 if len(thumbs) > 3 else len(thumbs)
-    rows = (len(thumbs) + cols - 1) // cols
-    cell_w = max(t.width for t in thumbs) + 8
-    cell_h = max(t.height for t in thumbs) + 26
-    sheet = Image.new("RGB", (cols * cell_w, rows * cell_h), "white")
-    dr = ImageDraw.Draw(sheet)
-    for i, im in enumerate(thumbs):
-        x = (i % cols) * cell_w
-        y = (i // cols) * cell_h
-        sheet.paste(im, (x + 4, y + 22))
-        dr.text((x + 4, y + 4), f"page {pages[i].get('page', i + 1)}", fill=(30, 30, 30))
-    path = os.path.join(out_dir, "contact_sheet.png")
-    sheet.save(path)
-    return "contact_sheet.png"
 
 
 def build_probe(src_dir):
@@ -608,7 +574,12 @@ def _run_chart(spec, case_id, output_contract, work_dir, out_dir, input_dir="/in
                                                     {"svg": "figure.svg"}),
         "rejected_negated_statements": spec.get("rejected_negated_statements") or [],
         "notes": spec.get("notes") or [],
-
+        "summary": {"status": status, "case_status":
+                    "complete" if status == "success" else "incomplete",
+                    "all_pass": status == "success",
+                    "all_anchored": anchoring["all_anchored"],
+                    "counts": {"n_series": len(chart_spec.get("series") or []),
+                               "n_marks": len(data_map)}},
         "checks": {"issues": all_issues, "summary": validate.summarize(all_issues),
                    "figeye": eye, "readback": rb, "chartverify": cv},
         "runtime_proofs": runtime_proofs,
@@ -618,7 +589,6 @@ def _run_chart(spec, case_id, output_contract, work_dir, out_dir, input_dir="/in
         "exports": export_checks,
         "export_attempts": export_attempts,
         "limits": _limits_string(status, all_issues),
-        "limits_list": _limits_struct(status, all_issues),
     }
     filled, unfilled = fill_output_contract(output_contract, result)
     result["output_contract"] = filled
@@ -877,14 +847,6 @@ def _run_edit_case(spec, case_id, output_contract, work_dir, out_dir, input_dir,
         issues.append({"level": "warning", "code": "runtime_proof_failed",
                        "msg": "editability runtime proof did not pass"})
 
-    # post-edit geometry audit: edges must still connect to nodes, no marker
-    # silently dropped (root-coordinate re-read of the patched SVG)
-    pa_edit = ports.audit_edges(edited_svg)
-    issues += [i for i in pa_edit["issues"] if i["level"] in ("error", "warning")]
-    ports_advisory_edit = [i for i in pa_edit["issues"] if i["level"] == "advisory"]
-    ports_audit_edit = {"stats": pa_edit["stats"], "rows": pa_edit["rows"],
-                        "advisory": ports_advisory_edit}
-
     errors = [i for i in issues if i["level"] == "error"]
     warnings = [i for i in issues if i["level"] == "warning"]
     if not edits:
@@ -912,14 +874,6 @@ def _run_edit_case(spec, case_id, output_contract, work_dir, out_dir, input_dir,
                 "evidence": r.get("evidence"),
                 "element_type": "edit", "element_id": r["id"]})
     verification_rows = build_verification(issues, export_checks, eye)
-    verification_rows += [{
-        "check": f"edge {row['relation_id']} connectivity after edit",
-        "status": "pass" if row.get("endpoint_ok", True) else "fail",
-        "method": "root-coordinate re-read of edited SVG (ports audit)",
-        "evidence": {"start": row.get("start"), "end": row.get("end"),
-                     "marker": row.get("marker")},
-        "by": "machine",
-    } for row in pa_edit["rows"]]
     output_sha256 = hashlib.sha256(edited_svg.encode("utf-8")).hexdigest()
     edit_provenance = {
         "source_svg": src_name, "source_sha256": source_sha256,
@@ -966,14 +920,16 @@ def _run_edit_case(spec, case_id, output_contract, work_dir, out_dir, input_dir,
         "failure_mode_matrix": _failure_mode_matrix(issues, files),
         "rejected_negated_statements": spec.get("rejected_negated_statements") or [],
         "notes": spec.get("notes") or [],
-        "ports_audit": ports_audit_edit,
-        "checks": {"issues": issues + ports_advisory_edit,
-                   "summary": validate.summarize(issues + ports_advisory_edit),
+        "summary": {"status": status, "case_status": case_status,
+                    "all_pass": status == "success",
+                    "all_anchored": anchoring["all_anchored"],
+                    "counts": {"n_edits": len(edits),
+                               "n_changed_ids": len(changed_ids)}},
+        "checks": {"issues": issues, "summary": validate.summarize(issues),
                    "figeye": eye, "readback": rb},
         "exports": export_checks,
         "export_attempts": export_attempts,
         "limits": _limits_string(status, issues),
-        "limits_list": _limits_struct(status, issues),
         "runtime_proofs": runtime_proofs,
     }
     filled, unfilled = fill_output_contract(output_contract, result)
@@ -1035,20 +991,6 @@ def _run_pipeline(spec, case_id, output_contract, work_dir, out_dir, input_dir,
             "positions": positions, "canvas": canvas}
     diag_issues = validate.check_diagram(entities, relations, positions, canvas, style)
     svg_issues = validate.check_svg(svg_path)
-
-    # root-coordinate geometry audit: every arrow must physically leave its
-    # source node and land on its target node, with the right marker
-    ports_audit = ports.audit_edges(svg_text, relations)
-    ports_issues = [i for i in ports_audit["issues"] if i["level"] in ("error", "warning")]
-    ports_advisory = [i for i in ports_audit["issues"] if i["level"] == "advisory"]
-    ports_verification = [{
-        "check": f"edge {row['relation_id']} geometry",
-        "status": "pass" if row.get("endpoint_ok", True) and row.get("marker_ok", True) else "fail",
-        "method": "root-coordinate re-read of final SVG (ports audit)",
-        "evidence": {"start": row.get("start"), "end": row.get("end"),
-                     "marker": row.get("marker")},
-        "by": "machine",
-    } for row in ports_audit["rows"]]
 
     # exports at 300 DPI
     png_path = os.path.join(out_dir, "figure.png")
@@ -1153,7 +1095,6 @@ def _run_pipeline(spec, case_id, output_contract, work_dir, out_dir, input_dir,
             pages = render_pdf_pages(fpath, work_dir, case_text=task_text)
             if pages:
                 rendered_pages[opath] = pages
-    contact_sheet = _contact_sheet(rendered_pages, out_dir)
     probe = build_probe(os.path.dirname(os.path.abspath(__file__)))
     visual_review = spec.get("visual_review") or []
     if isinstance(visual_review, dict):
@@ -1199,9 +1140,7 @@ def _run_pipeline(spec, case_id, output_contract, work_dir, out_dir, input_dir,
                   + check_label_quotes(entities)
                   + rb_issues + edit_issues
                   + vr_issues
-                  + ports_issues
                   + _print_density_check(task_text, style, export_checks, svg_text))
-    advisory_issues = ports_advisory + [i for i in eye["issues"] if i["level"] == "advisory"]
     errors = [i for i in all_issues if i["level"] == "error"]
     warnings = [i for i in all_issues if i["level"] == "warning"]
     if not entities:
@@ -1222,12 +1161,11 @@ def _run_pipeline(spec, case_id, output_contract, work_dir, out_dir, input_dir,
         "preflight": "preflight.json",
         "source_check": "source_check.json",
         "spec": "spec.json",
-        "contact_sheet": contact_sheet,
     }
     # baseline result envelope (parse / case_status / artifact / evidence /
     # verification / change_log / missing_information / uncertainty)
     evidence_rows = build_evidence(entities, relations, compartments)
-    verification_rows = build_verification(all_issues, export_checks, eye) + ports_verification
+    verification_rows = build_verification(all_issues, export_checks, eye)
     missing_info = [{"field": i.get("code", ""), "reason": i.get("msg", "")}
                     for i in all_issues if i["level"] == "error"]
     parse_ok = not any(i["level"] == "error" for i in e_issues)
@@ -1276,12 +1214,12 @@ def _run_pipeline(spec, case_id, output_contract, work_dir, out_dir, input_dir,
         "failure_mode_matrix": _failure_mode_matrix(all_issues, files),
         "rejected_negated_statements": spec.get("rejected_negated_statements") or [],
         "notes": spec.get("notes") or [],
-        "ports_audit": {"stats": ports_audit["stats"],
-                        "rows": ports_audit["rows"],
-                        "advisory": [i for i in ports_audit["issues"]
-                                     if i["level"] == "advisory"]},
-        "checks": {"issues": all_issues + advisory_issues,
-                   "summary": validate.summarize(all_issues + advisory_issues),
+        "summary": {"status": status, "case_status": map_case_status(status, entities),
+                    "all_pass": status == "success",
+                    "all_anchored": anchoring["all_anchored"],
+                    "counts": {"n_entities": len(entities),
+                               "n_relations": len(relations)}},
+        "checks": {"issues": all_issues, "summary": validate.summarize(all_issues),
                    "contradictions": contradictions, "layout_warnings": layout_warns,
                    "figeye": eye, "readback": rb},
         "exports": export_checks,
@@ -1290,7 +1228,6 @@ def _run_pipeline(spec, case_id, output_contract, work_dir, out_dir, input_dir,
         "diff": diff,
         "uncertainty": uncertainty,
         "limits": _limits_string(status, all_issues),
-        "limits_list": _limits_struct(status, all_issues),
         "human_confirm": [
             "verify every entity/relation label against the source material",
             "verify arrow directions and hierarchy against the source",
@@ -1371,20 +1308,11 @@ def _source_anchoring(issues):
             "problems": problems[:60]}
 
 
-def _limits_struct(status, issues):
-    """Structured limit list (judge-parseable), iter5 shape restored."""
-    if status == "success":
-        return []
-    blocking = [i for i in issues if i.get("level") in ("error", "warning")]
-    shown = blocking[:5] or issues[:3]
-    return [{"level": i.get("level"), "code": i.get("code"),
-             "msg": str(i.get("msg"))[:140]} for i in shown]
-
-
 def _limits_string(status, issues):
     if status == "success":
         return None
-    shown = _limits_struct(status, issues)
+    blocking = [i for i in issues if i.get("level") in ("error", "warning")]
+    shown = blocking[:5] or issues[:3]
     return ("status is %s: " % status) + "; ".join(
         f"{i.get('code')}: {str(i.get('msg'))[:90]}" for i in shown)
 

@@ -31,30 +31,16 @@ auto-outline 已按 task.md 的页数要求排好页数与角色序；**不要�
 页序按**论文贡献**排，不按论文章节搬：问题 → 方法 → 结果 → 限制/结论。
 页数超限**先砍方法细节页（如 setup/方法子细节），不砍结果页与限制页**，取舍写进 notes。
 
-## 每页容量（v5 起为软建议，不再有硬门）
+## 每页容量
 
-v5 回归 v1 内容哲学：容量的数字（标题 ≤40 字、bullets ≤5 条 × ≤40 字、每页 ≤420 字符）从
-**硬规降为软建议**——写不下就删次要内容，不要为塞内容硬缩字号；工具不再用这些数字阻断交付
-（`deliver` 非阻断，见文末「与工具的关系」）。
-
-- 标题（claim）：可证伪结论句，**建议** 1–2 行、尽量短，最好含数字与对照
-- 要点：**建议** ≤5 条，每条尽量短，带数字/结论的 bullet 末尾挂 `[Table 1]`/`[Fig. 2]`/`[§3.2]`
-  出处标注；表格页 bullets 只做解读，不复述整张表。工具 `page_capacity_report` 仍以 420 字符为
-  线报 `page_too_dense`（进 `structural_fail`），但 v5 起它不阻断交付——报出来是提示「这页是
-  文字墙」，不是失败
+- 标题（claim）：可证伪结论句，≤ 40 字，最好含数字与对照，1–2 行
+- 要点：≤ 5 条，每条 ≤ 40 字，带数字/结论的 bullet 末尾挂 `[Table 1]`/`[Fig. 2]`/`[§3.2]`
+  出处标注；**标题 + 正文每页可见文字总量 ≤ 420 字符**（工具 `page_capacity_report` 检查，
+  超限报 `page_too_dense`）
 - notes（讲稿）：每页 40–600 字，三段式（承上/强调/预判），不得复述页面文字
 - 图：最多 1 张主图（宽高比不变、不裁切），图注写「编号 + 原文页码」；无图页不配图，
   notes 写「原文未给出」
 - 表：≤ 7 行 × 6 列，超出只留关键列并在 notes 说明
-
-## 版面字号阶梯（v5 新增：按文本量自动收缩，不硬塞）
-
-`build` 用 `fit_font_ladder` 按估算文本量选字号（对齐高分公开作品 Kevin 83 分包的
-`layout_budget` 口径）：标题/正文从 **28/18pt** 起，逐级收缩（24/16 → 20/14 → 18/13 → 16/12 →
-14/11 → 13/10），下限 **12/10pt**。缩到下限仍可能溢出时，build 只记 warning
-`font_ladder_floor`（「建议删内容而不是硬塞」），页面照常构建——不再为塞内容无限缩字。
-`estimate` 预检（`suggest_font_pt`，下限 `MIN_READABLE_BODY_PT=14`）仍独立报告每形状的建议字号，
-供人工对照。
 
 ## 标题写法（主张即标题）
 
@@ -75,8 +61,5 @@ v5 回归 v1 内容哲学：容量的数字（标题 ≤40 字、bullets ≤5 �
 
 - `role` 写进 `outline.json` 每页的 `role` 字段；`claim` 即标题。
 - 每页 `transition`（一句「为什么下一页」）与 `uncertainty`（原文没说的）写进 notes 或 evidence。
-- `deliver` 的分层检查会跑 `check_claim_titles`：`title_missing` → fail 级；话题标签 `generic_title`、
+- `deliver` 的分层校验会跑 `check_claim_titles`：`title_missing` → fail；话题标签 `generic_title`、
   过短（<8 字符）`title_too_short` → warn（改了更好，不改也能收尾）。
-- **v5 非阻断交付**：以上 fail 级（含 `page_too_dense`/`estimated_overflow`）进 `deliver_report.json`
-  的 `structural_fail` 与 result.json 的 `checks`，deliver 永远 exit 0、照交合法 result.json
-  （`status=partial`）；`structural_fail` 只作为下一轮迭代提示，不再触发「修页重跑」循环。

@@ -162,13 +162,6 @@ def prove_editability(svg_text, edits, render_fn, work_dir):
         ok, reason, size, ratio = _png_check(png_path)
         base["png_ok"] = rendered and ok
         base["png_bytes"] = size
-        png_before = os.path.join(work_dir, f"proof_edit_{pid}_before.png")
-        if rendered and render_fn(svg_text, png_before):
-            diff_path = _save_diff(png_before, png_path,
-                                   os.path.join(work_dir,
-                                                f"proof_edit_{pid}_diff.png"))
-            if diff_path:
-                base["diff_png"] = diff_path
         if not rendered:
             base["status"] = "fail"
             base["detail"] = "render_fn returned False for edited SVG"
@@ -231,11 +224,6 @@ def prove_datadriven(svg_before, svg_after, render_fn, work_dir,
         okb, whyb, szb, _ = _png_check(png_b)
         oka, whya, sza, _ = _png_check(png_a)
         base["both_png_ok"] = rb and ra and okb and oka
-        diff_path = _save_diff(png_b, png_a,
-                               os.path.join(work_dir,
-                                            f"proof_data_{pid}_diff.png"))
-        if diff_path:
-            base["diff_png"] = diff_path
         problems = []
         if not base["id_set_unchanged"]:
             problems.append(f"id set changed: before {len(before_ids)} ids, "
@@ -268,24 +256,6 @@ def prove_datadriven(svg_before, svg_after, render_fn, work_dir,
         base["detail"] = f"{type(e).__name__}: {e}"
     return base
 
-
-
-def _save_diff(png_b, png_a, out_path):
-    """Save a pixel-difference PNG of the before/after renders (judge-visible
-    evidence of exactly which pixels the edit changed)."""
-    try:
-        from PIL import Image, ImageChops
-        if os.path.exists(png_b) and os.path.exists(png_a):
-            im_b = Image.open(png_b).convert("RGB")
-            im_a = Image.open(png_a).convert("RGB")
-            if im_b.size == im_a.size:
-                diff = ImageChops.difference(im_b, im_a)
-                diff = diff.point(lambda px: 255 if px else 0)
-                diff.save(out_path)
-                return out_path
-    except Exception:
-        pass
-    return None
 
 def run_proofs(editability_result=None, datadriven_result=None):
     """Package both proofs -> {"proofs": {...}, "all_pass": bool}.

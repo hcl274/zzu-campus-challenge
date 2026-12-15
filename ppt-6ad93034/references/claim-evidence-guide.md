@@ -1,11 +1,8 @@
 # 主张—证据纪律（把论文变成幻灯片而不编造任何东西）
 
-本文件是写 outline.json 时逐页对照的纪律。工具 `deliver`（内部 `run_checks` 分层校验）
-会把其中可机器检查的部分变成分层检查项：数字溯源（只有 `fabricated` 才 fail 级，其余一律 warn）、
+本文件是**强制**纪律，写 outline.json 时逐页对照。工具 `deliver`（内部 `verify` 分层校验）
+会把其中可机器检查的部分变成分层门：数字溯源（只有 `fabricated` 才 fail，其余一律 warn）、
 主张标题、证据完整性、结构/几何/契约。分层语义见下，**warn 不要求修复、不删数字**。
-v5 口径：写作侧回到 v1 内容哲学（通读全文提炼五维度 + 自写 outline，页容量数字是软建议不是
-硬门）；工具侧 fail 级检查仍然上报，但 **deliver 非阻断**（永远 exit 0，`status=partial` 照交），
-详见文末「与工具的关系」。
 
 ## 唯一规则
 
@@ -26,7 +23,7 @@ v5 口径：写作侧回到 v1 内容哲学（通读全文提炼五维度 + 自�
 | `bound` | 数字出现在本页 `evidence` 的 quote 里 | ok | — |
 | `grounded_elsewhere` | 数字在全语料中，但未绑定本页 quote | warn（`number_not_bound`） | 不要求修复、不删数字；有把握就补一句 quote |
 | `rounded` | 与语料某数字「取整等价」（相对差 ≤1%） | warn（`rounded_number`，报 `nearest_exact`） | 建议换回精确值；不强制 |
-| `fabricated` | 小数/百分数/带单位整数在全语料都找不到 | fail（`fabricated_number`，**v5 起不阻断交付**：进 `structural_fail`，result 照交 `status=partial`） | 先 `grep` source.txt 核对；确无出处→下一轮改回原文措辞或删除该项，**不要动其它正确数字** |
+| `fabricated` | 小数/百分数/带单位整数在全语料都找不到 | fail（`fabricated_number`） | 先 `grep` source.txt 核对；确无出处→改回原文措辞或删除该项，**不要动其它正确数字** |
 | `unverifiable` | 语料抽取不完整（`corpus_ok=false`） | warn（`number_unverifiable`） | 不修复；在 uncertainty 里说明 |
 | `skipped` | 裸整数、年份、图号/表号；**节号（§3.2）与出处标注（[Table 1]/[Fig. 2]）这类定位符上下文排除** | 不检查 | — |
 
@@ -49,7 +46,7 @@ warn 不要求修复、不要求删数字。v4 再加**上下文排除**：`§3.
 | 情况 | 模式 | 做法 |
 |---|---|---|
 | 原始数据在论文/补充材料中列表给出 | 用 `chart`/`table` 重绘 | 轴标签/单位照抄，`chart.source_note` 写「redrawn from Table n」 |
-| 论文已渲染的实验图/机制图 | `figure: {mode: cite-original, ref: "Fig. 2", locator: "Fig. 2 p.3"}` | 引用原图（写清图号、完整图注、来源定位），绝不画近似曲线。**v5 起：prepare 在 PyMuPDF 可用时把论文 PDF 嵌入位图提取到 `work/extracted/figures/`（`extract_pdf_figures`），deliver/build 按 `figure.locator` 页码（`p.N`/`Fig.N`）自动配图嵌入（build_report `op=="embed_figure", mode=="extracted-original"`）；PyMuPDF 不可用或页码匹配不上时降级为本行 cite-original 占位（stdlib 无依赖原则不变，提取失败绝不报错）** |
+| 论文已渲染的实验图/机制图 | `figure: {mode: cite-original, ref: "Fig. 2", locator: "Fig. 2 p.3"}` | 引用原图（写清图号、完整图注、来源定位），绝不画近似曲线 |
 | 图不可读/材料缺失 | **不配图** | 该页无图；notes 写「原文未给出」，在 result.json 写 `uncertainty`；不猜 |
 
 **画出「大致像论文」的曲线、柱高「近似」、或一张看起来像数据的配图，都是编造。**
@@ -76,15 +73,10 @@ warn 不要求修复、不要求删数字。v4 再加**上下文排除**：`§3.
   `figure.mode` 会被 `build` 落成页面 + 证据页脚，并被 `deliver` 的分层校验复核。
 - `evidence` 每条必须：非空 `claim` + 非空 `file` + 非空 `locator`（缺失为 warn `source_incomplete`，
   不阻断交付）。
-- 分层检查里 fail 级只留给：`fabricated_number`、结构/几何/契约（溢出、页过密、缺标题、母版被改、
-  渲染越界）；内容类一律 warn。**v5 起这些 fail 不再阻断交付**：它们进 `deliver_report.json` 的
-  `structural_fail` 与 result.json 的 `checks`，deliver 永远 exit 0、照交合法 result.json
-  （`status=partial`），不再有「exit 1 → 修对应页重跑」的模型修复循环——`structural_fail` 是
-  给下一轮迭代的提示，不是交付闸门。独立 `verify` 子命令仍 exit 1，供开发期自检使用。
-- v5 起这些检查的结果全部进 result.json 评分面：`slides[]` 逐页内嵌（含每页 `numbers` 判定）、
+- 分层门里 fail 只留给：`fabricated_number`、结构/几何/契约（溢出、页过密、缺标题、母版被改、
+  渲染越界）；内容类一律 warn。deliver exit 1 只修对应页、重跑最多一次。
+- v4 起这些检查的结果全部进 result.json 评分面：`slides[]` 逐页内嵌（含每页 `numbers` 判定）、
   `evidence_map`（内嵌 + 落盘 evidence_map.json）、`render.status` 三态（ok/pdf_only_no_png/
   no_renderer）、status 四级（in_progress/partial/failed/complete）——评分器主要读 result.json，
-  每页证据必须落到本体而非仅文件路径。**契约字段双写**：`assemble_result` 把契约顶层字段
-  （如 `status`/`artifacts`）同步镜像到 `output_contract` 子键，防评审读法差异；契约本身含
-  `output_contract` 字段时跳过镜像避免覆盖。
+  每页证据必须落到本体而非仅文件路径。
 - 诚实优先于完成：拿不准就 `partial` + `uncertainty`，不要为了「看起来完成」而编数字或画假图。

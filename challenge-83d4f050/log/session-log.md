@@ -94,3 +94,10 @@
 - 预检：`playground trace validate` 41/41 有效；`submit --dry-run` 通过（12 artifacts、无警告）。
 - 结果：status=submitted，attempt 162836（harness=harbor-lbg，countsTowardQuota=false，hasAutomatedGrader=true）。
 - 测试：run_tests 25 行 + 28 句语料 + 30 特性门禁全绿。
+
+## 2026-12-15 — 迭代5 v4.1 正式提交 attempt 163600
+
+- 提交包：v4.1（61 分回落根因止血：coverage_missing→info+kind别名、--edit-input 崩溃修复、derived/direction_corrected→info、legend 归一化、main() 崩溃兜底、SKILL 七处改写）。
+- 预检：trace validate 47/47 有效；selfcheck PASS；打包 12 文件 239.2KB；dry-run 12 artifacts 无警告。
+- 结果：status=submitted，attempt 163600（countsTowardQuota=false）。
+- 测试：8 正例 + 6 负例 + 9 真实 + 28 句语料 + 34 特性门禁全绿。

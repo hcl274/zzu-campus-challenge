@@ -22,11 +22,10 @@ submission/
 
 `src/` 模块分工：`model.py`（数据模型/关系类型/期刊预设）、`extract.py`（抽取归一化）、
 `layout.py`（确定性布局+区室+反馈环）、`svg.py`（SVG 生成/字节级编辑/保源证明）、
-`chart.py`+`chartverify.py`（图表渲染/反向回读/图例一致）、`ports.py`（根坐标
-端口实测：箭头端点↔节点框、标记语义、穿越检测）、`validate.py`（图面检查）、
+`chart.py`+`chartverify.py`（图表渲染/反向回读/图例一致）、`validate.py`（图面检查）、
 `export.py`（渲染回退链+校验）、`figeye.py`（渲染级几何质检）、`readback.py`
 （逐格式回读矩阵）、`proof.py`（运行时证明）、`review.py`（视觉复核门禁）、
-`runner.py`（编排入口）。另有 `self_check.py`（离线 3 示例自检 → `self_check.json`）。
+`runner.py`（编排入口）。
 
 ## 工作原理（4 步）
 
@@ -80,19 +79,6 @@ rendered_pages），防止"文本抽取看不到箭头/框/分支"造成的结�
   `missing_unit`、布局类（overlap/overflow 等）、印刷密度提示。
 - 修复循环：runner 打印 status 非 success → 读 `checks.issues[]` 按 code 修 spec →
   同一条命令重跑（幂等）；最多 3 轮，之后保留 partial + limits 交付，绝不编造。
-
-## 迭代8 增量（2026-12-15）
-
-- **ports 根坐标几何实测**：每条 edge 起点/终点必须落在 source/target 节点框上
-  （容差 8px）、marker 与语义一致（T-bar 在 target 端）、穿越无关节点的边记 advisory；
-  编辑案例补丁后复测连通性。验证行 `"by":"machine"`。
-- **图表升级**：非对称误差 `err_minus`/`err_plus`；`axes.{x,y}.{min,max,ticks}`
-  显式坐标域/刻度；`x_order:"source"` 保源序；调色板 >6 系列确定性扩展；
-  图例色块↔绘制色 advisory 核对。
-- **证据升级**：runtime proofs 输出前后渲染像素差图（`proofs/*_diff.png`）；
-  `limits_list` 结构化问题列表（与 `limits` 字符串并存）；多页材料出
-  `contact_sheet.png` 页码导航；set_edge 缺 id 时由 from/to 推导；
-  replace_text 索引 1-based 已写进示例。
 
 ## 依赖与字体安装
 

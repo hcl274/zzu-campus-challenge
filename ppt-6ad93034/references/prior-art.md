@@ -7,13 +7,10 @@
 
 1. **编辑隔离**：OOXML 部件级白名单写入，母版/版式/主题字节不变，逐部件指纹可证；
 2. **审计/可核验层**：fail/warn 分层数字溯源、主张标题校验、证据完整性、无渲染溢出预检、
-   可失败的 `verify` 门、可复跑 diff；**v5 起 deliver 非阻断**（永远 exit 0，structural fail 照交
-   `status=partial` 的合法 result.json，独立 `verify` 仍 exit 1 作开发期门）；
-3. **编排省预算**：`prepare`（语料+证据候选+auto-outline+result 骨架先落盘 + **v5 工单识别与
-   PDF 图件提取**）→ 写 outline → `deliver`（build+分层校验+渲染+契约语义映射一条龙），模型侧
-   核心 ≤10 次请求，带预算熔断（≥48 请求或 ≥700s 立即 deliver）；
-4. **v5 版面与契约兜底**：字号阶梯（28/18→12/10pt，下限溢出只 warn 不硬塞）+ 契约字段双写
-   （顶层镜像到 `output_contract` 子键，防评审读法差异）。
+   可失败的 `verify` 门、可复跑 diff；
+3. **编排省预算**：`prepare`（语料+证据候选+auto-outline+result 骨架先落盘）→ 写 outline →
+   `deliver`（build+分层校验+渲染+契约语义映射一条龙），模型侧核心 ≤10 次请求，带预算熔断
+   （≥40 请求或 ≥700s 立即 deliver）。
 
 生成侧的取舍（页序、每条 bullet 写什么）由上层 Agent 依据 `SKILL.md` 与 `references/` 纪律
 产出 `outline.json`/`plan.json`；本仓库工具只负责忠实落盘与分层校验。因此它与「生成方法」类
@@ -29,24 +26,13 @@
    维度一致；`audit_chart_cache` 用于 chart cache 与 workbook 一致性校验（是否接线见 rubric-mapping 标注）。
 4. **可失败的分层 verify 门**：`verify --source/--outline/--baseline`，fail 级（fabricated_number、
    溢出、页过密、缺标题、母版被改、渲染越界）任一不过 exit 1，内容类一律 warn 防误杀；
-   `scripts/selftest.py` + `deck.py selftest` 注入 4 类缺陷证明门是真门。**v5：`deliver` 内的同一套
-   检查不再让 deliver exit 1**——fail 进 `structural_fail`/`checks`，result.json 照交
-   `status=partial`，防「修复循环吃预算 + 误伤内容」；`verify` 作为独立子命令保留 exit 1。
+   `scripts/selftest.py` + `deck.py selftest` 注入 4 类缺陷证明门是真门。
 5. **数字级证据绑定（分层防误杀）**：`verify_numbers_layered` 把页上小数/百分数/带单位整数分层
    判定（bound/grounded_elsewhere/rounded/fabricated/unverifiable），只有全语料
    （paper+task.md+case.json）都找不到的才 fail；`guard_protected_tokens` 拦截编辑中数字/图号/表号的
    无依据增删。
-6. **契约语义映射 + v5 双写**：`assemble_result` 对 output_contract 字段 fold 归一 → 语义注册表填计算值 →
-   按契约默认值/JSON-Schema 强转类型；未命中补 null 并披露，模型零手工组 JSON。v5 起契约顶层字段
-   同步镜像到 `output_contract` 子键（契约本身含同名键时跳过），防评审读法差异。
-7. **v5 工单识别与 PDF 图件提取**：`find_workorder`（`artifacts/slide-workorder.json` 等位置，
-   5 个独立参赛仓库确认的题面输入）+ `workorder_scope` 推导 mode 与 edited_slides 允许范围，
-   落 `work/workorder.json` 并注入 auto-outline 种子；`extract_pdf_figures` 在 PyMuPDF 可用时
-   提取论文 PDF 嵌入位图到 `work/extracted/figures/`，deliver/build 按 `figure.locator` 页码自动
-   配图，无 PyMuPDF 降级 cite-original 占位（stdlib 无依赖原则不变）。
-8. **v5 版面字号阶梯**：`FONT_LADDER`/`fit_font_ladder` 按文本量把标题/正文从 28/18pt 逐级收缩
-   到 12/10pt（对齐 Kevin 83 分包 layout_budget），缩到底仍溢出只 warn `font_ladder_floor`
-   （建议删内容），不再硬塞。
+6. **契约语义映射**：`assemble_result` 对 output_contract 字段 fold 归一 → 语义注册表填计算值 →
+   按契约默认值/JSON-Schema 强转类型；未命中补 null 并披露，模型零手工组 JSON。
 
 ## 与现有方案对照
 
@@ -71,21 +57,16 @@
 ## 本地证据可核验入口（对应上面的主张）
 
 - 母版不变：`python3 scripts/deck.py diff BEFORE.pptx AFTER.pptx --json d.json` → `protected_unchanged`。
-- 数字门真门：`python3 scripts/selftest.py`（7 阶段含 `workorder_detect`/`nonblocking_deliver`，
-  `defect_injection` "detected 4/4"）；
+- 数字门真门：`python3 scripts/selftest.py`（defect_injection "detected 4/4"）；
   `python3 scripts/deck.py selftest --template fixtures/template.pptx --source fixtures/caseA/materials/paper.txt`
   （4 缺陷全部检出）。
 - 数字溯源/页数约束：`python3 scripts/gain_check.py`（见 `references/measured-gain.md`）。
-- 分层数字语义：`scripts/decklib.py` `verify_numbers_layered`（fail 只留给 fabricated，warn 不阻断；
-  v5 起 deliver 内 fail 也不阻断交付）。
+- 分层数字语义：`scripts/decklib.py` `verify_numbers_layered`（fail 只留给 fabricated，warn 不阻断）。
 - 图表/数据绑定：`scripts/decklib.py` `build_chart_part` / `build_chart_xlsx` / `audit_chart_cache`。
-- v5 机制入口：`find_workorder`/`workorder_scope`（工单）、`extract_pdf_figures`/`resolve_figure_path`
-  （PDF 图件）、`fit_font_ladder`（字号阶梯）、`assemble_result` 的 `output_contract` 镜像（双写）。
 
 ## 结论
 
 窄边界 = 「编辑隔离 + 审计/可核验层」，而非「全新生成方法」。在与 python-pptx / PPTAgent /
 PptxGenJS / md2pptx·pandoc·marp / 提示词型 skill 并置时，本方案主张的新增价值集中在：
-可证明的母版不变性、数字级证据绑定、可失败校验门、幂等可复跑；v5 再加工单识别、PDF 图件提取、
-字号阶梯与非阻断交付/契约双写四个工程兜底。其余（生成质量、美学、跨模板泛化）未在本地度量，
-交由平台固定案例与白板裁定。
+可证明的母版不变性、数字级证据绑定、可失败校验门、幂等可复跑；其余（生成质量、美学、跨模板
+泛化）未在本地度量，交由平台固定案例与白板裁定。

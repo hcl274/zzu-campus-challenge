@@ -187,7 +187,6 @@ def normalize_edges(raw_edges, nodes, kind):
             from_port=from_port, to_port=to_port,
             sources=srcs, confidence=e.get("confidence"),
             label=e.get("label"), uncertainty=e.get("uncertainty") or e.get("note"),
-            note=e.get("note"),
             style=e.get("style") or {},
             head=e.get("head"),
             color=e.get("color"),

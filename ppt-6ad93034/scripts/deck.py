@@ -55,9 +55,9 @@ def cmd_inspect(a):
     _dump(rep, a.json)
 
 
-def _fill_by_type(d, idx, ph_type, text, warnings, size_pt=None):
+def _fill_by_type(d, idx, ph_type, text, warnings):
     try:
-        return d.fill_placeholder(idx, ph_type, text, size_pt=size_pt)
+        return d.fill_placeholder(idx, ph_type, text)
     except Exception as e:
         warnings.append({"page": idx, "placeholder": ph_type, "error": str(e)})
         return None
@@ -105,17 +105,13 @@ def _do_build(template, outline, out, work, version_file=None):
         pos = spec.get("position")
         idx = d.add_slide(layout_name=spec.get("layout"), layout_index=spec.get("layout_index"),
                           position=pos)
-        # 主张即标题: claim 优先, 否则回退 title; 字号阶梯按文本量收缩
+        # 主张即标题: claim 优先, 否则回退 title
         title = spec.get("claim") or spec.get("title")
-        ladder = decklib.fit_font_ladder(title, spec.get("bullets"))
-        if ladder["overflow_likely"]:
-            warnings.append({"page": idx, "kind": "font_ladder_floor",
-                             "note": "已用最小字号(12/10pt)仍可能溢出: 建议删减内容而不是硬塞"})
         if title:
             filled = False
             for ph in ("title", "ctrTitle"):
                 try:
-                    d.fill_placeholder(idx, ph, title, size_pt=ladder["title_pt"])
+                    d.fill_placeholder(idx, ph, title)
                     filled = True
                     break
                 except Exception:
@@ -126,7 +122,7 @@ def _do_build(template, outline, out, work, version_file=None):
             _fill_by_type(d, idx, "subTitle", spec["subtitle"], warnings)
         bullets = spec.get("bullets")
         if bullets:
-            _fill_by_type(d, idx, "body", "\n".join(bullets), warnings, size_pt=ladder["body_pt"])
+            _fill_by_type(d, idx, "body", "\n".join(bullets), warnings)
         geom = _default_geom(d, idx)
         if spec.get("image"):
             try:
@@ -157,17 +153,7 @@ def _do_build(template, outline, out, work, version_file=None):
             except Exception as e:
                 warnings.append({"page": idx, "op": "add_chart", "error": str(e)})
         fig = spec.get("figure")
-        fig_dir = os.path.join(work, "extracted", "figures") if work else None
-        fig_path = decklib.resolve_figure_path(spec, fig_dir, work)
-        if fig_path:
-            try:
-                sid = d.add_image(idx, fig_path, spec.get("x", geom["x"]), spec.get("y", geom["y"]),
-                                  spec.get("cx", geom["cx"]), spec.get("cy", geom["cy"]))
-                changes.append({"op": "embed_figure", "page": idx, "shape_id": sid,
-                                "path": fig_path, "mode": "extracted-original"})
-            except Exception as e:
-                warnings.append({"page": idx, "op": "embed_figure", "error": str(e)})
-        elif isinstance(fig, dict) and fig.get("mode") == "cite-original":
+        if isinstance(fig, dict) and fig.get("mode") == "cite-original":
             try:
                 sid = d.add_figure_placeholder(idx, fig.get("ref"), fig.get("source", ""),
                                                fig.get("caption", ""), fig.get("locator", ""),
@@ -501,49 +487,7 @@ def cmd_prepare(a):
         json.dumps(candidates, ensure_ascii=False, indent=2), encoding="utf-8")
     tmap = decklib.template_map(a.template)
     Path(work, "template-map.json").write_text(json.dumps(tmap, ensure_ascii=False, indent=2), encoding="utf-8")
-    # v5: 工单识别(artifacts/slide-workorder.json) + PDF 图件提取(可选 PyMuPDF)
-    input_dirs = []
-    for p in (a.case, a.task, a.template, a.materials):
-        if p and os.path.exists(str(p)):
-            base = str(p) if os.path.isdir(str(p)) else os.path.dirname(str(p))
-            if base not in input_dirs:
-                input_dirs.append(base)
-    wo = decklib.find_workorder(input_dirs)
-    workorder_info = None
-    if wo:
-        scope = decklib.workorder_scope(wo.get("raw") or {})
-        workorder_info = {"path": wo["path"], "mode": wo["mode"], "summary": wo["summary"],
-                          "scope": scope}
-        Path(work, "workorder.json").write_text(
-            json.dumps({"found": True, **workorder_info, "raw": wo["raw"]},
-                       ensure_ascii=False, indent=2), encoding="utf-8")
-    figures = []
-    fig_report = {"available": False, "note": "无 PDF 材料"}
-    pdf_candidates = [str(src.get("file") or "") for src in corpus["sources"]
-                      if str(src.get("file") or "").lower().endswith(".pdf")]
-    for base in input_dirs + ([a.materials] if a.materials and os.path.isdir(str(a.materials)) else []):
-        try:
-            for f in os.listdir(str(base)):
-                if f.lower().endswith(".pdf"):
-                    pdf_candidates.append(os.path.join(str(base), f))
-        except Exception:
-            pass
-    for f in sorted(set(pdf_candidates)):
-        if not os.path.isfile(f):
-            continue
-        fig_dir = os.path.join(work, "extracted", "figures")
-        fig_report = decklib.extract_pdf_figures(f, fig_dir)
-        figures = fig_report.get("figures", [])
-        if fig_report.get("available"):
-            fig_report["pdf"] = f
-            break
     auto = decklib.build_auto_outline(case, a.template, candidates, corpus, task_path=a.task)
-    if workorder_info:
-        auto["workorder"] = workorder_info
-        if workorder_info["scope"].get("edited_slides"):
-            auto["edited_slides"] = workorder_info["scope"]["edited_slides"]
-        if workorder_info.get("mode"):
-            auto["mode"] = workorder_info["mode"]
     Path(work, "auto-outline.json").write_text(json.dumps(auto, ensure_ascii=False, indent=2), encoding="utf-8")
     skeleton = decklib.write_result_skeleton(case, a.outputs)
     rep = {
@@ -552,19 +496,14 @@ def cmd_prepare(a):
         "corpus_ok": corpus["ok"],
         "corpus_files": corpus["sources"],
         "candidates": len(candidates),
-        "workorder": workorder_info,
-        "figure_extraction": {"available": fig_report.get("available"), "count": len(figures),
-                              "note": fig_report.get("note")},
         "work": {
-            "source.txt": "原文语料(数字溯源/证据核对用; 通读提炼, 不要只 grep)",
+            "source.txt": "原文语料(数字溯源/证据核对用, 不要全文读, 用 grep)",
             "evidence-candidates.json": "句子级证据候选(含 quote + file/page locator)",
             "template-map.json": "模板尺寸 + 版式 + 占位符",
             "auto-outline.json": "outline 草稿(role/layout 已排好, 逐页填入 claim/bullets/notes/evidence 即可)",
-            "workorder.json": "slide-workorder.json 工单识别结果(存在时)",
-            "extracted/figures/": "论文嵌入位图提取(PyMuPDF 可用时, figure 页按 locator 自动配图)",
         },
         "result_skeleton": skeleton,
-        "next": "1) 读 auto-outline.json 并逐页填入内容(核心智力产出); 2) deck.py deliver ... 一条龙收尾",
+        "next": "1) 读 auto-outline.json 并逐页填入内容(唯一智力产出); 2) deck.py deliver ... 一条龙收尾",
     }
     _dump(rep, a.json)
 
@@ -744,8 +683,8 @@ def cmd_deliver(a):
     Path(a.outputs, "deliver_report.json").write_text(json.dumps(rep, ensure_ascii=False, indent=2),
                                                       encoding="utf-8")
     _dump(rep, a.json)
-    # v5: 非阻断交付 — 有 structural fail 也交合法 result.json(status=partial 已定),
-    # 不再 exit 1 触发模型修复循环(修复循环吃预算且易误伤内容)
+    if not vrep["ok"]:
+        sys.exit(1)
 
 
 # ----------------------------------------------------------------------------
