@@ -1,4 +1,4 @@
-# 调试手册（runbook）：分阶段排查（对齐 v4 SKILL.md 五步流程与 §0 协议）
+# 调试手册（runbook）：分阶段排查（对齐 v5 SKILL.md 五步流程与 §0 协议）
 
 ## 0. 工作流与总原则（命令均在仓库根 `ppt-6ad93034/` 下执行）
 
@@ -9,6 +9,8 @@
 ls -la /input/ && cat /input/case.json && cat /input/task.md
 
 # Step 2 · prepare（1 条命令）：材料语料 + 证据候选 + 模板图 + auto-outline 草稿 + result.json 骨架
+#          + v5: 工单识别(artifacts/slide-workorder.json → work/workorder.json, 注入 mode/edited_slides)
+#          + v5: PDF 图件提取(PyMuPDF 可用时 → work/extracted/figures/)
 python3 scripts/deck.py prepare --case /input/case.json --task /input/task.md \
     --template TEMPLATE.pptx --materials MATERIALS_DIR --work work/ --outputs output/ --json work/prepare.json
 
@@ -36,12 +38,15 @@ python3 scripts/deck.py deliver --case /input/case.json --task /input/task.md \
 总原则：
 
 - 每个命令结束看 `[exit code: N]`；`verify`/`selftest` 非 0 必须处置；报告用 `--json` 落盘后 `read`
-  文件核对，不要只看 stdout 尾部。
+  文件核对，不要只看 stdout 尾部。**注意 v5：`deliver` 永远 exit 0**——exit 0 不代表全绿，
+  要先读 `work/deliver.json` 的 `structural_fail` 再判断要不要修。
 - 幂等：改 outline/plan 后从**原始输入**重跑，不要对上次输出再编辑（避免累积插页）。
 - **预算熔断（硬规则）**：已用 **≥48 次请求** 或 **≥700 秒** → 立即对当前 outline 跑 `deliver` 并结束；
   partial 是有效交付。result.json 骨架在 prepare 已落盘，任何一步失败都保留骨架、在 uncertainty 里
   说明失败点，不要重头再来。
-- 修复循环只允许一次：deliver 的 structural_fail 修一轮即可，修不好就带 partial + uncertainty 交付。
+- **v5 非阻断交付**：deliver 有 structural fail 也照交合法 result.json（`status=partial`），
+  **不再有「exit 1 → 修对应页重跑」的修复循环**。修一轮是可选动作（预算富余且 fail 明确时
+  可修一轮再 deliver），不修也照交。
 - 收尾确认 `/app/output/` 有 result.json、deck.pptx、deck.v1.json、evidence_map.json、render/ 后结束。
 
 ## 1. 环境检查
@@ -74,6 +79,8 @@ python3 scripts/deck.py build TEMPLATE outline.json out.pptx --work work/
 | `ValueError: chart 数据维度不一致` / `chart 数值必须为有限数` | `chart.series[].values` 长度≠categories，或含非数/NaN/inf | 修正 outline chart，只放真实数值 |
 | `add_image`/`warnings[].op=="add_image"` 报错 | 图片路径不存在 | 检查 `/input` 图件路径 |
 | `warnings[].placeholder=="title/ctrTitle"` 无标题占位符 | 版式无 title/ctrTitle 占位符 | 换版式，或在 notes 说明偏差 |
+| `warnings[].kind=="font_ladder_floor"`（v5） | `fit_font_ladder` 已缩到 12/10pt 仍可能溢出 | **建议删减内容**而不是硬塞；不阻断构建 |
+| `changes[].op=="embed_figure"` / `"figure_placeholder"`（v5） | figure 页按 locator 页码命中 `work/extracted/figures/` 嵌入提取图；未命中走 cite-original 占位 | 命中即论文真实位图；未命中是诚实降级，非失败 |
 | `build_report.json.warnings` 非空 | 各页占位符/图片/表格/图表/备注写入失败 | 逐条读 warnings，核销后重跑 |
 
 `build_report.json` 字段：`status/mode/warnings/changes/evidence/estimate_overflow/page_capacity/claim_titles`
@@ -81,6 +88,14 @@ python3 scripts/deck.py build TEMPLATE outline.json out.pptx --work work/
 （deliver 内建 build，`build_report.json` 照常落盘到 `--work`。）
 
 ## 3. edit 常见失败与处置（source-preserving 编辑路径）
+
+**v5 工单识别（先于 inspect 排查）**：prepare 自动在输入目录找 `artifacts/slide-workorder.json`
+（及 `slide-workorder.json`/`workorder.json`/`artifacts/workorder.json`，5 个独立参赛仓库确认的
+题面输入），解析 `mode`（create/edit/adapt）与允许改动页集合（`workorder_scope`：`slides/pages/
+target_slides/edited_slides` 及 `changes[].target.page`，0 基页码 +1 转 1 基页号），落
+`work/workorder.json`，并把 `mode`/`edited_slides` 注入 `work/auto-outline.json` 种子——
+编辑路径的 plan 顶层 `edited_slides` 必须落在该范围内。工单 JSON 解析失败时
+`workorder.json` 记 `found=true, mode=null` 并提示直接 `cat` 阅读。
 
 ```bash
 python3 scripts/deck.py inspect START.pptx --json work/index.json
@@ -102,7 +117,7 @@ python3 scripts/deck.py edit START.pptx plan.json out.pptx --work work/
 `deliver --edited` 把这些并入 result.json 的 `edit_log`（versions/diffs/preserved_slides/edited_slides），
 并把 diff.json 复制到 outputs。母版/版式/主题哈希在 diff 中必须不变。
 
-## 4. verify 各检查项含义与清零（分层：fail 阻断，warn 不阻断）
+## 4. verify 各检查项含义与清零（分层：fail 级 vs warn；独立 verify fail 才 exit 1，deliver 内 v5 非阻断）
 
 ```bash
 python3 scripts/deck.py verify out.pptx --source work/source.txt --outline outline.json \
@@ -118,18 +133,20 @@ python3 scripts/deck.py verify out.pptx --source work/source.txt --outline outli
 | `rounded_number` | warn | 与语料数字「取整等价」（相对差 ≤1%，报 `nearest_exact`） | 建议换回精确值；不改也能收尾 |
 | `number_not_bound` | warn | 数字在语料中但未绑定本页 evidence quote | 有把握就给该页 evidence 补一句 quote；不要求修复 |
 | `number_unverifiable` | warn | 语料抽取不完整（`corpus_ok=false`），无法核对 | 不修复；result 的 uncertainty 说明 |
-| `title_missing` | **fail** | 某页无 claim/title | 每页 `claim` 写一句可证伪结论（≤40 字） |
+| `title_missing` | **fail** | 某页无 claim/title | 每页 `claim` 写一句可证伪结论（长度是软建议，尽量短） |
 | `generic_title` / `title_too_short` | warn | 标题是话题标签（`decklib.GENERIC_TITLES`）/ 标题 <8 字符 | 改为页级主张句 |
 | `claim_missing` / `sources_missing` / `source_incomplete` | warn | outline 顶层 evidence 条目缺 claim / 缺 sources / source 缺 file 或 locator | evidence 每条补 `claim` + `source.file` + `source.locator` |
-| `estimated_overflow` | **fail** | `estimate_overflow_report` 非空（kind `estimated_text_overflow`，带 `suggest_pt`） | 缩短文案/加框高/调字号，但**不低过 14pt**（`MIN_READABLE_BODY_PT`） |
-| `page_too_dense` | **fail** | 单页可见文字 > 420 字符（`MAX_PAGE_CHARS`，排除 evidence-footer/figure-placeholder） | 拆页或删次要要点 |
+| `estimated_overflow` | **fail** | `estimate_overflow_report` 非空（kind `estimated_text_overflow`，带 `suggest_pt`，建议值下限 `MIN_READABLE_BODY_PT=14`） | build 已按 v5 字号阶梯（28/18→12/10pt）自动收缩过字号；仍溢出→删减内容，不要继续硬缩 |
+| `page_too_dense` | **fail** | 单页可见文字 > 420 字符（`MAX_PAGE_CHARS`，排除 evidence-footer/figure-placeholder） | 拆页或删次要要点（v5 起 420 是检查线不是写作硬规，报出来是「文字墙」提示） |
 | `protected_changed` | **fail** | 仅 `--baseline` 下：母版/版式/主题/notesMaster/handoutMaster 部件指纹与基线不一致 | 正常流程不应出现；确认 baseline 是同一模板且未手工改 XML |
 | `evidence_footer_missing` / `evidence_footer_no_locator` | warn | 证据页脚缺失 / 在场但无 locator | 给该页 evidence 补 locator；不阻断 |
 | `rendered_overflow` | **fail** | 仅 deliver 渲染后：PDF bbox 越界（`overflow_right`/`overflow_bottom`，容差 6pt） | 缩文案/调几何后重跑 deliver |
 
-fail 级任一未清零 → `{"status":"fail"}` 且 exit 1（deliver 的 `deliver_report.json` 里见
-`structural_fail` 列表，**只修对应页、重跑最多一次**）。warn 级不改也能收尾；无法清零则如实降
-`status: partial`（写明缺什么为什么）并写 uncertainty（见 `references/failure-modes.md`）。
+独立 `verify` 子命令：fail 级任一未清零 → `{"status":"fail"}` 且 exit 1（开发期门）。
+**deliver 内的同一套检查（v5 非阻断）**：fail 只进 `deliver_report.json` 的 `structural_fail` 与
+result.json 的 `checks`，deliver **永远 exit 0**、照交合法 result.json（`status=partial`），
+不再触发「修对应页重跑」的修复循环；`structural_fail` 是下一轮迭代提示。warn 级不改也能收尾；
+status 四级与 uncertainty 如实写（见 `references/failure-modes.md`）。
 
 ## 5. render 失败降级与三态
 
@@ -163,6 +180,9 @@ python3 scripts/deck.py finalize case.json outputs.json result.json   # 单独�
   填入计算值（case_id/status/pptx/pdf/png/slides/outline/evidence/checks/uncertainty/exceptions/
   changes/notes/sources/artifacts/protected 等），再按契约默认值类型强转（`_coerce`）；未命中的字段补
   null 并披露。
+- **v5 契约字段双写**：`assemble_result` 把契约顶层字段同步镜像到 `output_contract` 子键
+  （`output_contract_fields` 列出字段名），防评审读法差异；契约本身含 `output_contract` 字段时
+  跳过镜像避免覆盖。排查时两侧都应一致（`selftest.py` 的 `nonblocking_deliver` 阶段断言此一致）。
 - v4 评分面扩展（评分器主要读 result.json，逐项核对）：`deck` 块（file/slides/builder/
   page_plan_summary/versions）、`slides[]` 逐页内嵌（no/role/title/claim/bullets/figure/chart/notes/
   evidence/numbers）、`evidence_map`（内嵌 + `outputs/evidence_map.json` 落盘）、`edit_log`
@@ -177,7 +197,7 @@ python3 scripts/deck.py finalize case.json outputs.json result.json   # 单独�
 
 ```bash
 cd ppt-6ad93034
-python3 scripts/selftest.py    # 5 阶段: prepare→write_outline→deliver→result_contract→缺陷注入 4/4
+python3 scripts/selftest.py    # 7 阶段: prepare→write_outline→deliver→result_contract→workorder_detect→nonblocking_deliver→缺陷注入 4/4
 python3 scripts/gain_check.py  # skill vs 段落搬运代理的结构指标
 
 # 底层缺陷注入门（单独跑）
@@ -188,13 +208,17 @@ python3 scripts/deck.py selftest --template fixtures/template.pptx \
 python3 scripts/make_fixtures.py --base-talk ../challenge-20870c35/examples/output/talk.pptx --out-dir fixtures
 ```
 
-- `selftest.py` exit 0（2026-12-14 本地复跑）：5 阶段全绿——`prepare`（corpus_ok + result.json 骨架落盘）、
-  `write_outline`、`deliver`（build+校验+渲染）、`result_contract`（case_id + slides[] 内嵌 + deck +
-  evidence_map + render.status 三态 + deck.v1.json 快照齐备）、`defect_injection`（"detected 4/4"：
+- `selftest.py` exit 0（2026-12-15 本地复跑）：**7 阶段**全绿——`prepare`（corpus_ok + result.json
+  骨架落盘）、`write_outline`、`deliver`（build+校验+渲染，structural=0）、`result_contract`
+  （case_id + slides[] 内嵌 + deck + evidence_map + render.status 三态 + deck.v1.json 快照齐备）、
+  `workorder_detect`（工单 mode=edit + edited_slides 非空）、`nonblocking_deliver`（deliver exit 0 +
+  result.json 合法 + 契约双写镜像一致）、`defect_injection`（"detected 4/4"：
   `fabricated_number` / `generic_title` / `source_incomplete` / `page_too_dense`）。
-- `gain_check.py` exit 0（2026-12-14 本地复跑）：skill `slides=8` vs proxy `17`，
+- `gain_check.py` exit 0（2026-12-15 本地复跑）：skill `slides=8` vs proxy `17`，
   `slides_over_constraint` 0 vs 17、`fabricated_numbers=0`、`result_contract_preserved=true`、
   `verify_status="ok"`；`official_score: null`。详见 `references/measured-gain.md`。
+- fixture 合格链 `verify`（2026-12-15 本地）：`status=pass`、fail 0、warn 16 条全部为
+  `number_not_bound`——分层防误杀：真实数字不误杀，绑定不完备只提示。
 - 真实论文双路径实测（非官方案例）：以 [Attention Is All You Need](https://arxiv.org/abs/1706.03762)
   跑生成路径（Step 1–5 全链）与编辑路径（inspect → plan（`edited_slides` 声明）→ edit →
   deliver --edited），核对 result.json 评分面、deck.v1.json/evidence_map.json、

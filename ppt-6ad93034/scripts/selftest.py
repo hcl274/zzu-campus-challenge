@@ -108,6 +108,64 @@ def main():
     stages.append({"stage": "deliver", "ok": deliver_ok, "detail": detail})
     stages.append({"stage": "result_contract", "ok": result_ok, "detail": rdetail})
 
+    # 5) v5 契约: 工单识别 + 非阻断交付(exit 0) + 契约字段双写
+    wo_dir = work / "wo"
+    (wo_dir / "artifacts").mkdir(parents=True)
+    (wo_dir / "case.json").write_text(json.dumps({
+        "case_id": "selftest-wo-1",
+        "task_instruction": "按工单修改起点 deck",
+        "output_contract": {"case_id": "string", "status": "string", "editable_source": "string",
+                            "export_artifact": "string", "content_map": "object",
+                            "page_evidence_map": "object", "render_and_version_log": "object",
+                            "compliance_checks": "object", "exceptions": "array"},
+        "constraints": {"audience": "答辩"}}), encoding="utf-8")
+    (wo_dir / "task.md").write_text("按 artifacts/slide-workorder.json 修改第 2、4 页。", encoding="utf-8")
+    (wo_dir / "artifacts" / "slide-workorder.json").write_text(json.dumps({
+        "mode": "edit", "case_id": "selftest-wo-1",
+        "slides": [1, 3],
+        "changes": [{"op": "set_text", "target": {"page": 1}, "requirement": "改标题"},
+                    {"op": "set_notes", "target": {"page": 3}, "requirement": "改备注"}]}), encoding="utf-8")
+    wo_out = work / "outputs-wo"
+    wo_out.mkdir()
+    pw = run([sys.executable, deck, "prepare", "--case", str(wo_dir / "case.json"),
+              "--task", str(wo_dir / "task.md"), "--template", str(tpl),
+              "--materials", str(materials), "--work", str(work / "wow"),
+              "--outputs", str(wo_out), "--json", str(work / "prepare-wo.json")])
+    wo_ok = False
+    wo_detail = "prepare failed"
+    if (work / "prepare-wo.json").exists():
+        pr = json.loads((work / "prepare-wo.json").read_text(encoding="utf-8"))
+        ao = json.loads((work / "wow" / "auto-outline.json").read_text(encoding="utf-8"))
+        wo_ok = (pw.returncode == 0 and pr.get("workorder", {}).get("mode") == "edit"
+                 and len(ao.get("edited_slides", [])) > 0)
+        wo_detail = "mode=%s edited_slides=%s" % (pr.get("workorder", {}).get("mode"),
+                                                  ao.get("edited_slides"))
+    stages.append({"stage": "workorder_detect", "ok": wo_ok, "detail": wo_detail})
+
+    # 非阻断交付: 向 outline 注入编造数字 → deliver 必须 exit 0 且 result.json 合法 + 双写
+    if outline_path.exists():
+        inj = json.loads(outline_path.read_text(encoding="utf-8"))
+        inj["slides"][0]["bullets"] = ["编造数字 123.45 不得阻断交付"]
+        outline_path.write_text(json.dumps(inj, ensure_ascii=False, indent=2), encoding="utf-8")
+    nb_out = work / "outputs-nb"
+    nb_out.mkdir()
+    dnb = run([sys.executable, deck, "deliver", "--case", str(case), "--task", str(task),
+               "--template", str(tpl), "--outline", str(outline_path),
+               "--work", str(work / "nb"), "--outputs", str(nb_out),
+               "--json", str(work / "deliver-nb.json")])
+    nb_ok = False
+    nb_detail = "deliver failed"
+    if (nb_out / "result.json").exists():
+        rr = json.loads((nb_out / "result.json").read_text(encoding="utf-8"))
+        mirror = rr.get("output_contract") if isinstance(rr.get("output_contract"), dict) else {}
+        mirror_ok = bool(mirror) and all(mirror.get(k) == rr.get(k) for k in mirror
+                                         if k not in ("exceptions", "compliance_checks")
+                                         and rr.get(k) is not None)
+        nb_ok = (dnb.returncode == 0 and rr.get("status") in ("complete", "partial")
+                 and mirror_ok)
+        nb_detail = "exit=%d status=%s 双写=%d键" % (dnb.returncode, rr.get("status"), len(mirror))
+    stages.append({"stage": "nonblocking_deliver", "ok": nb_ok, "detail": nb_detail})
+
     # 4) 注入缺陷: 编造数字 / 标签标题 / 证据缺失 / 页过密(deck.py selftest 内部做)
     s = run([sys.executable, deck, "selftest", "--template", str(tpl), "--source", str(paper),
              "--json", str(work / "selftest.json")])
