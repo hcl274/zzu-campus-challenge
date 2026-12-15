@@ -1,0 +1,74 @@
+{
+  "skill": "scientific-diagram",
+  "synthetic_examples_only": true,
+  "passed": true,
+  "cases": [
+    {
+      "case": "mechanism_synthetic",
+      "exit_code": 0,
+      "status": "success",
+      "case_status": "complete",
+      "files": [
+        "REPORT.md",
+        "contract_check.json",
+        "figure.pdf",
+        "figure.png",
+        "figure.svg",
+        "materials.json",
+        "preflight.json",
+        "probe.json",
+        "proofs",
+        "provenance.json",
+        "result.json",
+        "source_check.json",
+        "spec.json"
+      ],
+      "stderr_tail": ""
+    },
+    {
+      "case": "chart_synthetic",
+      "exit_code": 0,
+      "status": "success",
+      "case_status": "complete",
+      "files": [
+        "REPORT.md",
+        "contract_check.json",
+        "data_map.json",
+        "figure.pdf",
+        "figure.png",
+        "figure.svg",
+        "materials.json",
+        "proofs",
+        "result.json",
+        "source_check.json",
+        "spec.json"
+      ],
+      "stderr_tail": ""
+    },
+    {
+      "case": "edit_synthetic",
+      "exit_code": 0,
+      "status": "success",
+      "case_status": "complete",
+      "files": [
+        "REPORT.md",
+        "changes.json",
+        "contract_check.json",
+        "edit_provenance.json",
+        "figure.pdf",
+        "figure.png",
+        "figure.svg",
+        "original.svg",
+        "proofs",
+        "result.json",
+        "spec.json"
+      ],
+      "stderr_tail": ""
+    }
+  ],
+  "expected": {
+    "mechanism_synthetic": "success",
+    "chart_synthetic": "success",
+    "edit_synthetic": "success"
+  }
+}

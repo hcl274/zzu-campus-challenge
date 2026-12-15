@@ -156,3 +156,23 @@
 **迭代内发现并修复的缺陷**（均为自测发现，未上评测）：① group 重复 id 静默删节点；② 逗号分隔 transform 致节点错位；③ tspan/CDATA 半编辑（只改元数据）；④ 注释/CDATA 幻影 id 假 ambiguous；⑤ chart "N/A" 使 build_chart_scales TypeError；⑥ proof 扰动断言对同 y 值 mark 误报；⑦ 无 transform+dx/dy 被过严拒绝为 noop（实际 translate(dx,dy) 是精确语义，仅未知 transform 形态才 noop）；⑧ pdf_no_text_layer 对稀疏文本图（1 柱）误报；⑨ proofs 拷贝先于 result.json 序列化导致 proofs_artifacts 缺失；⑩ 选页吃 spec JSON 被引文 Fig 编号污染（改为只吃 task 文本）；⑪ 导出 verify 无 note 键时 contract_check 判 ok 条件修正。
 
 **回归**：5 合成 + 6 真实 + 3 对抗 + 9 项迭代7 负例全绿；子代理 63 断言 + 字节一致性 + SKILL 示例经 runner 运行成功；固定命令（无 --spec）验证通过；`review.py` 32/32。
+
+## 11. 第七轮调研：公开榜单逆映射 + 高分仓库精读（迭代 8）
+
+**重大情报突破**：`https://play.bohrium.com/api/challenges/challenge-98e5a474/attempts?page=N` 免鉴权返回全部 1500+ 提交（score/author/detail）。据此完成：
+- **分数分布**（快照 1501 条）：median 63.67 / p75 70.33 / p90 73.33 / p95 75.67 / p99 77.67 / max 80.0；我队 72 ≈ p86，前沿在 78–80。
+- **分数→仓库映射**：79.0 shaxiaoguang↔bohrium-cugb-round2-skills；76.67 jiang↔cugb-p2-scientific-skills；75.67↔small-mouse-zjc；75.33 大牛同学↔NCW-0218；72.33 spaceburial↔sourcebound-schematic。前三名（80.0/79.33）无公开仓库。
+- **判分机制**：score=harbor_reward×100=3 案例均值（每案例整数 0–80）；判词「Solid—refine」覆盖 60–80 段且恒定（835 例），文字反馈零信息——区分度只在数值；可靠10+生态10+GitHub5 无证据进入数值。
+- **策略证据**：头部账号 9–12 投、单账号 std≈7.7、取最高（第1名 24h 内 0→80）；「83分公式」六要素=协议置顶/骨架先行每步写盘/逐条三元组校验/闸门状态枚举/证据逐字摘录(≤30字)+定位/status 诚实四级；76.67 标杆仅 91 行 SKILL/5 文件/命令式五步。
+
+**高分仓库共性（4 个 75.3–79 仓库精读）**：
+- shaxia79：6 步命令式、每步一个确定性脚本；`ports_audit.py` 用浏览器 CTM 逆矩阵把箭头端点反算回根坐标、逐对欧氏距离超容差判错；`evidence.py` 数字整 token 防截取（防"4"从"40"截出）+ Decimal 复算派生值；`svg_proof` 前后渲染像素差；`--before/--protect` 保源。
+- jiang76.7：字节区间 locator+哈希 sidecar；静态设计审计（穿节点/交叉/对比度/非色线索）。
+- 共性结论：**几何实测（箭头↔节点）+ 逐条机器可核验 + 命令式简 SKILL**，且其最终版主动回退了过度复杂机制（observation-first/chart-binding/whole_text 校验）。
+
+**迭代 8 采纳**（对照我方差距表）：
+1. **ports.py 根坐标几何实测**（新增，纯 Python 无浏览器依赖）：edge 起/终点↔声明节点框容差 8px、marker 语义核对、穿越无关节点的 advisory；编辑案例补丁后复测连通性。正/负例验证通过（断线 500px 偏移被捕获）。
+2. **SKILL.md 恢复合并**：迭代5 的 9 项「照着做」段落（双模式编辑、11-op 示例、渲染后核对清单、契约枚举、最小 spec、SVG 硬规则、layout_type 规则、style+PALETTE、先落盘兜底）并入迭代7 机制，528→453 行 + resources/references.md 收纳大表；子代理修正 7 处 SKILL↔代码不一致。
+3. **图表升级**：err_minus/err_plus 非对称误差、axes 显式坐标域/刻度、x_order:"source"、>6 系列确定性调色板、图例色块↔绘制色 advisory。
+4. **证据升级**：runtime proofs 前后渲染像素差图（proofs/*_diff.png）、limits_list 结构化恢复（与字符串并存）、多页材料 contact_sheet.png、set_edge 缺 id 从 from/to 推导、replace_text 1-based 索引写进示例、self_check.py（3 合成示例离线自检→self_check.json）、root 重复 summary 去重。
+5. **决策**：不做 observation-first/chart-binding 等重机制（对手最终版回退教训 + 迭代6/7 连续下降归因）；多投策略留待用户批准（本轮不提交）。

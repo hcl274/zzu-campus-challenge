@@ -123,3 +123,11 @@
 - **资格核对**：挑战 status=open、roundEndAt=null、conditions=null；本题已出分 3 次（10 次额度内）；GitHub 链接匿名可达且远端 SKILL.md 与本地 sha256 一致。
 - **结果**：attempt_id=162834，status=submitted/queued，2026-12-14T15:10:51Z；查询命令 `playground status --attempt-id 162834`（或 `playground attempt list --challenge-id challenge-98e5a474`）。
 - **日志位置**：`log/session-log.md`（本条目）、`log/submission-trace.jsonl`（52 事件）、`RESEARCH.md`§10、`SKILL-DETAILS.md` 迭代 7；沙箱临时日志 `/tmp/dry7.log`、`/tmp/submit7.log`（随会话回收）。
+
+## 迭代 8：公开榜单逆映射 + ports 几何实测 + SKILL 恢复合并（未提交，仅推 GitHub）（2026-12-15）
+
+- **出分背景**：迭代7（162834）=69.6667。历史：65.33→72→70→69.67，最高仍 72。连续两轮下降 → 归因转向"迭代5 的照着做段落被删 + 对手高分仓库的可核验证据差"。
+- **调研**：公开 attempts API 全量分数（distribution 写入 RESEARCH §11）+ 分数→仓库逆映射 + 4 个高分仓库精读 + 迭代5/当前 A/B 回归（11/11 状态一致，结论见 §11）。
+- **实施**：ports.py 几何实测；SKILL.md 恢复合并 453 行+references.md；图表非对称误差/axes/x_order/调色板；proofs 像素差图；limits_list；contact_sheet；set_edge id 推导；self_check.py 3/3；README/SKILL/references 同步。
+- **验证**：全量回归 + 对抗负例 + 端口审计正/负例 + 联系人表两页 PDF 均通过；review.py 32/32。
+- **未提交评测**（按本轮要求）；多投取最高策略已写入 §11 供后续决策。

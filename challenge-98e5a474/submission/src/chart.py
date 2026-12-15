@@ -105,7 +105,7 @@ def _sanitize_series(chart, sink=None):
 
 
 def _series_rows(chart):
-    """Return [(series_name, [{x,y,err,n,source,record}])] with numeric y.
+    """Return [(series_name, [{x,y,err,err_minus,err_plus,n,source,record}])].
 
     ``record`` is the row's 1-based ordinal in the series' ``rows`` list of
     the spec (counting rows that were skipped for a missing y), so every mark
@@ -113,16 +113,36 @@ def _series_rows(chart):
     """
     out = []
     for s in chart.get("series", []):
+        if not isinstance(s, dict):
+            continue
         rows = []
         for i, r in enumerate(s.get("rows", [])):
+            if not isinstance(r, dict):
+                continue
             y = _num(r.get("y"))
             if y is None:
                 continue
-            rows.append({"x": r.get("x"), "y": y,
-                         "err": _num(r.get("err")), "n": r.get("n"),
+            err = _num(r.get("err"))
+            rows.append({"x": r.get("x"), "y": y, "err": err,
+                         "err_minus": _num(r.get("err_minus", err)),
+                         "err_plus": _num(r.get("err_plus", err)),
+                         "n": r.get("n"),
                          "source": r.get("source") or r.get("evidence"),
                          "record": i + 1})
         out.append((s.get("name", "series"), rows))
+    return out
+
+
+def _palette(n):
+    """Deterministic, distinguishable palette beyond the base 6 colors."""
+    base = ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#56B4E9", "#E69F00"]
+    if n <= len(base):
+        return base[:max(1, n)]
+    out = list(base)
+    for i in range(len(base), n):
+        h = (137.5 * (i - len(base)) + 25) % 360
+        lv = 42 + 14 * ((i - len(base)) % 3)
+        out.append(f"hsl({h:.0f},{70 - 10 * ((i - len(base)) % 3)}%,{lv}%)")
     return out
 
 
@@ -206,7 +226,8 @@ def build_chart_scales(chart_spec):
     xs = [r.get("x") for r in rows if r.get("x") is not None]
     ys = [_num(r.get("y")) for r in rows]
     ys = [v for v in ys if v is not None]
-    errs = [_num(r.get("err")) for r in rows if r.get("err") is not None]
+    errs = [_num(r.get("err_plus", r.get("err"))) for r in rows
+            if _num(r.get("err_plus", r.get("err"))) is not None]
     errs = [v for v in errs if v is not None]
     if y_scale == "log" and any(v <= 0 for v in ys):
         y_scale = "linear"
@@ -272,13 +293,15 @@ def build_data_map(chart):
             # per-field evidence passthrough (x_source/y_source/err_source/n_source)
             row0 = rows0[r["record"] - 1] if r["record"] - 1 < len(rows0) else {}
             field_evidence = {}
-            for f in ("x", "y", "err", "n"):
+            for f in ("x", "y", "err", "err_minus", "err_plus", "n"):
                 fe = row0.get(f"{f}_source")
                 if fe:
                     field_evidence[f] = fe
             out.append({
                 "series": name, "series_index": si, "row_index": ri,
-                "x": r["x"], "y": r["y"], "error": r["err"], "n": r["n"],
+                "x": r["x"], "y": r["y"], "error": r["err"],
+                "error_minus": r["err_minus"], "error_plus": r["err_plus"],
+                "n": r["n"],
                 "element_id": f"mark-{si}-{ri}",
                 "source": r["source"],
                 "source_records": r["record"],
@@ -309,6 +332,20 @@ def render_chart_svg(chart, width=680, height=440, sink=None):
     _sanitize_series(chart, sink)
     ctype = _chart_type(chart, sink)
     y_scale = _y_scale(chart, sink)
+    axes = chart.get("axes") or {}
+    axes = axes if isinstance(axes, dict) else {}
+    axes_x = axes.get("x") if isinstance(axes.get("x"), dict) else {}
+    axes_y = axes.get("y") if isinstance(axes.get("y"), dict) else {}
+    x_order = chart.get("x_order", "sorted")
+    def _ticks_of(spec):
+        out = []
+        for t in spec.get("ticks") or []:
+            v = _num(t)
+            if v is not None:
+                out.append(float(v))
+        return out
+    x_ticks = _ticks_of(axes_x)
+    y_ticks = _ticks_of(axes_y)
     title = chart.get("title", "")
     x_unit = str(chart.get("x_unit") or "")
     y_unit = str(chart.get("y_unit") or "")
@@ -335,10 +372,19 @@ def render_chart_svg(chart, width=680, height=440, sink=None):
         cat_x = sorted({_num(x) for x in cat_x})
         numeric_x = False
     if numeric_x and not grouped_family:
-        xs_num = sorted({_num(x) for x in cat_x})
+        if x_order == "source":
+            xs_num = [x for x in cat_x]
+        else:
+            xs_num = sorted({_num(x) for x in cat_x})
         xmin, xmax = (xs_num[0], xs_num[-1]) if xs_num else (0, 1)
         if xmin == xmax:
             xmax = xmin + 1
+        ov_min, ov_max = _num(axes_x.get("min")), _num(axes_x.get("max"))
+        if ov_min is not None and ov_max is not None and ov_min < ov_max:
+            xmin, xmax = ov_min, ov_max
+        elif ov_min is not None and ov_max is not None and sink is not None:
+            sink.append({"level": "advisory", "code": "chart_axis_override_dropped",
+                         "msg": "axes.x min/max override ignored (min>=max or missing)"})
         def xpos(v):
             return margin["l"] + (float(v) - xmin) / (xmax - xmin) * pw
     else:
@@ -347,7 +393,8 @@ def render_chart_svg(chart, width=680, height=440, sink=None):
             i = cat_x.index(v) if v in cat_x else 0
             return margin["l"] + (i + 0.5) / n * pw
     all_y = [r["y"] for _, rows in series for r in rows]
-    all_err = [r["y"] + (r["err"] or 0) for _, rows in series for r in rows if r["err"] is not None]
+    all_err = [r["y"] + (r["err_plus"] if r["err_plus"] is not None else 0)
+               for _, rows in series for r in rows]
     stack_tops = []
     if ctype == "stacked_bar":
         cums = {}
@@ -366,10 +413,17 @@ def render_chart_svg(chart, width=680, height=440, sink=None):
         lo_exp, hi_exp = _log_span(all_y, all_err + stack_tops)
         ymin = 10 ** lo_exp
         ymax = 10 ** hi_exp
+        ov_min, ov_max = _num(axes_y.get("min")), _num(axes_y.get("max"))
+        if ov_min is not None and ov_max is not None and 0 < ov_min < ov_max:
+            ymin, ymax = ov_min, ov_max
+            lo_exp, hi_exp = math.floor(math.log10(ymin)), math.ceil(math.log10(ymax))
         def ypos(v):
             return margin["t"] + (1 - (math.log10(float(v)) - lo_exp) / (hi_exp - lo_exp)) * ph
     else:
         ymin, ymax = 0, max(all_y + all_err + stack_tops + [1]) * 1.15
+        ov_min, ov_max = _num(axes_y.get("min")), _num(axes_y.get("max"))
+        if ov_min is not None and ov_max is not None and ov_min < ov_max:
+            ymin, ymax = ov_min, ov_max
         def ypos(v):
             return margin["t"] + (1 - (float(v) - ymin) / (ymax - ymin)) * ph
     baseline = ypos(ymin) if y_scale == "log" else ypos(0)
@@ -387,7 +441,15 @@ def render_chart_svg(chart, width=680, height=440, sink=None):
     parts.append(f'<line x1="{margin["l"]}" y1="{margin["t"]}" x2="{margin["l"]}" y2="{height-margin["b"]}"/>')
     parts.append(f'<line x1="{margin["l"]}" y1="{height-margin["b"]}" x2="{width-margin["r"]}" y2="{height-margin["b"]}"/>')
     # y ticks
-    if y_scale == "log":
+    if y_ticks:
+        for v in y_ticks:
+            if v < ymin or v > ymax:
+                continue
+            y = ypos(v)
+            parts.append(f'<line x1="{margin["l"]-4}" y1="{y}" x2="{margin["l"]}" y2="{y}"/>')
+            parts.append(f'<text x="{margin["l"]-8}" y="{y+4}" text-anchor="end" font-size="10" '
+                         f'font-family="{FONT}" fill="#333">{v:.4g}</text>')
+    elif y_scale == "log":
         for i in range(lo_exp, hi_exp + 1):
             v = 10 ** i
             y = ypos(v)
@@ -408,6 +470,14 @@ def render_chart_svg(chart, width=680, height=440, sink=None):
             x = margin["l"] + (i + 0.5) / n * pw
             parts.append(f'<text x="{x}" y="{height-margin["b"]+16}" text-anchor="middle" '
                          f'font-size="10" font-family="{FONT}" fill="#333">{_esc(xv)}</text>')
+    elif x_ticks:
+        for v in x_ticks:
+            if v < xmin or v > xmax:
+                continue
+            x = xpos(v)
+            parts.append(f'<line x1="{x}" y1="{height-margin["b"]}" x2="{x}" y2="{height-margin["b"]+4}"/>')
+            parts.append(f'<text x="{x}" y="{height-margin["b"]+16}" text-anchor="middle" '
+                         f'font-size="10" font-family="{FONT}" fill="#333">{v:.4g}</text>')
     parts.append('</g>')
     # axis labels
     if ylab:
@@ -417,7 +487,25 @@ def render_chart_svg(chart, width=680, height=440, sink=None):
         parts.append(f'<text x="{margin["l"]+pw/2}" y="{height-16}" text-anchor="middle" '
                      f'font-size="12" font-family="{FONT}" fill="#111">{_esc(xlab)}</text>')
     # marks
-    colors = ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#56B4E9", "#E69F00"]
+    colors = _palette(max(1, len(series)))
+    def errbar(cx, y, r):
+        """Asymmetric error bar: err_minus below, err_plus above the value."""
+        eps = r["err_plus"] if r["err_plus"] is not None else r["err"]
+        ems = r["err_minus"] if r["err_minus"] is not None else r["err"]
+        if y_scale == "log" and ems is not None and r["y"] - ems <= 0:
+            ems = None
+        out = []
+        if eps is not None and eps > 0:
+            yt = ypos(r["y"] + eps)
+            out.append(f'<line x1="{cx:.1f}" y1="{y:.1f}" x2="{cx:.1f}" y2="{yt:.1f}" '
+                       f'stroke="#333" stroke-width="1"/>')
+            out.append(f'<line x1="{cx-3:.1f}" y1="{yt:.1f}" x2="{cx+3:.1f}" y2="{yt:.1f}" stroke="#333"/>')
+        if ems is not None and ems > 0:
+            yb = ypos(r["y"] - ems)
+            out.append(f'<line x1="{cx:.1f}" y1="{y:.1f}" x2="{cx:.1f}" y2="{yb:.1f}" '
+                       f'stroke="#333" stroke-width="1"/>')
+            out.append(f'<line x1="{cx-3:.1f}" y1="{yb:.1f}" x2="{cx+3:.1f}" y2="{yb:.1f}" stroke="#333"/>')
+        return out
     parts.append('<g id="layer-marks">')
     if ctype == "bar":
         nseries = len(series)
@@ -433,12 +521,7 @@ def render_chart_svg(chart, width=680, height=440, sink=None):
                 parts.append(f'<g id="mark-{si}-{ri}"' + _mark_attrs(name, r) + '>')
                 parts.append(f'<rect x="{bx:.1f}" y="{min(y,y0):.1f}" width="{bw:.1f}" '
                              f'height="{abs(y0-y):.1f}" fill="{color}" stroke="none"/>')
-                if r["err"] is not None:
-                    ey = ypos(r["y"] + r["err"])
-                    cx = bx + bw / 2
-                    parts.append(f'<line x1="{cx:.1f}" y1="{y:.1f}" x2="{cx:.1f}" y2="{ey:.1f}" '
-                                 f'stroke="#333" stroke-width="1"/>')
-                    parts.append(f'<line x1="{cx-3:.1f}" y1="{ey:.1f}" x2="{cx+3:.1f}" y2="{ey:.1f}" stroke="#333"/>')
+                parts += errbar(bx + bw / 2, y, r)
                 parts.append('</g>')
     elif grouped_family:
         n = max(1, len(cat_x))
@@ -461,12 +544,7 @@ def render_chart_svg(chart, width=680, height=440, sink=None):
                     parts.append(f'<g id="mark-{si}-{ri}"' + _mark_attrs(name, r) + '>')
                     parts.append(f'<rect x="{bx:.1f}" y="{min(y,y0):.1f}" width="{bw:.1f}" '
                                  f'height="{abs(y0-y):.1f}" fill="{color}" stroke="none"/>')
-                    if r["err"] is not None:
-                        ey = ypos(r["y"] + r["err"])
-                        cx = bx + bw / 2
-                        parts.append(f'<line x1="{cx:.1f}" y1="{y:.1f}" x2="{cx:.1f}" y2="{ey:.1f}" '
-                                     f'stroke="#333" stroke-width="1"/>')
-                        parts.append(f'<line x1="{cx-3:.1f}" y1="{ey:.1f}" x2="{cx+3:.1f}" y2="{ey:.1f}" stroke="#333"/>')
+                    parts += errbar(bx + bw / 2, y, r)
                 else:  # stacked_bar: segments accumulate bottom-up per x
                     key = repr(r["x"])
                     base = cums.get(key, 0.0)
@@ -479,11 +557,13 @@ def render_chart_svg(chart, width=680, height=440, sink=None):
                     parts.append(f'<rect x="{bx:.1f}" y="{min(yt,yb):.1f}" width="{bw:.1f}" '
                                  f'height="{abs(yb-yt):.1f}" fill="{color}" stroke="#fff" '
                                  f'stroke-width="1" data-series="{_esc(name)}"/>')
-                    if r["err"] is not None:
-                        ey = ypos(base + r["y"] + r["err"])
+                    eps = r["err_plus"] if r["err_plus"] is not None else r["err"]
+                    if eps is not None and eps > 0:
+                        ey = ypos(base + r["y"] + eps)
                         cx = bx + bw / 2
                         parts.append(f'<line x1="{cx:.1f}" y1="{yt:.1f}" x2="{cx:.1f}" y2="{ey:.1f}" '
                                      f'stroke="#333" stroke-width="1"/>')
+                        parts.append(f'<line x1="{cx-3:.1f}" y1="{ey:.1f}" x2="{cx+3:.1f}" y2="{ey:.1f}" stroke="#333"/>')
                 parts.append('</g>')
     else:  # line / scatter
         for si, (name, rows) in enumerate(series):
@@ -495,9 +575,7 @@ def render_chart_svg(chart, width=680, height=440, sink=None):
             for ri, (r, (x, y)) in enumerate(zip(rows, pts)):
                 parts.append(f'<g id="mark-{si}-{ri}"' + _mark_attrs(name, r) + '>')
                 parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="3.2" fill="{color}" stroke="#fff" stroke-width="0.8"/>')
-                if r["err"] is not None:
-                    ey = ypos(r["y"] + r["err"])
-                    parts.append(f'<line x1="{x:.1f}" y1="{y:.1f}" x2="{x:.1f}" y2="{ey:.1f}" stroke="#333" stroke-width="1"/>')
+                parts += errbar(x, y, r)
                 parts.append('</g>')
     parts.append('</g>')
     # legend (one entry per series that actually drew marks)
