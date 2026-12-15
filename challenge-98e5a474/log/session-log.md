@@ -131,3 +131,10 @@
 - **实施**：ports.py 几何实测；SKILL.md 恢复合并 453 行+references.md；图表非对称误差/axes/x_order/调色板；proofs 像素差图；limits_list；contact_sheet；set_edge id 推导；self_check.py 3/3；README/SKILL/references 同步。
 - **验证**：全量回归 + 对抗负例 + 端口审计正/负例 + 联系人表两页 PDF 均通过；review.py 32/32。
 - **未提交评测**（按本轮要求）；多投取最高策略已写入 §11 供后续决策。
+
+## 迭代 8 正式提交（attempt 163617）（2026-12-15）
+
+- **官方预检**：`playground submit --dry-run` 通过——bundle 1,255,088 B、sha256 606e0d04…；outputs/=results/ 26 文件（SKILL.md、README、LICENSE、GITHUB_URL.txt、self_check.py、self_check.json、resources/2、examples/3、src/14），无二进制/无 pycache；skills/manifest.json 记录 SKILL.md sha256=49a6ea4c…；敏感信息扫描零命中；trace 60 事件 valid。
+- **资格核对**：挑战 status=open、无截止、无条件阻断；已出分 4 次（额度内）；GitHub SKILL.md 经 API 复核与本地一致（并行会话曾回退远端 SKILL.md 至迭代7 版，已重新应用迭代8 提交 c66fdc4）。
+- **结果**：attempt_id=163617，status=submitted/queued；查询 `playground status --attempt-id 163617`。
+- **日志位置**：`log/session-log.md`（本条目）、`log/submission-trace.jsonl`（62 事件）、`RESEARCH.md`§11、`SKILL-DETAILS.md` 迭代 8。
